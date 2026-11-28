@@ -1,0 +1,59 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <title>洛映 自定义首页示例</title>
+  <style>
+    :root { --accent: #66ccff; }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0; height: 100vh; display: flex; flex-direction: column;
+      align-items: center; justify-content: center;
+      font-family: "Microsoft YaHei UI", system-ui, sans-serif;
+      background: #f6f9fc; color: #1f2937;
+      transition: background 0.2s ease;
+    }
+    body[data-dragging="true"] {
+      background: color-mix(in srgb, var(--accent) 14%, #ffffff);
+      outline: 3px dashed var(--accent); outline-offset: -14px;
+    }
+    .mascot { width: 180px; height: 180px; object-fit: contain; transition: transform 0.2s ease; }
+    body[data-dragging="true"] .mascot { transform: scale(1.08) translateY(-4px); }
+    h1 { margin: 12px 0 8px; letter-spacing: 0.25em; font-weight: 600; }
+    p { margin: 0 0 20px; color: #64748b; }
+    button {
+      padding: 10px 22px; border: none; border-radius: 999px; cursor: pointer;
+      background: var(--accent); color: #fff; font-size: 14px; font-weight: 600;
+    }
+  </style>
+</head>
+<body>
+  <h1 id="title">洛 映</h1>
+  <img id="mascot" class="mascot" src="../mascot/mascot-idle.png" alt="mascot" />
+  <p id="hint">请将文件拖到窗口内以打开</p>
+  <button id="pick">选择文件</button>
+  <script>
+    // 宿主通过 postMessage 同步拖拽状态与主题色
+    window.addEventListener('message', (event) => {
+      const msg = event.data;
+      if (!msg || msg.source !== 'luocast-host') return;
+      if (msg.type === 'theme') {
+        document.documentElement.style.setProperty('--accent', msg.accent);
+      }
+      if (msg.type === 'drag-state') {
+        const active = msg.state === 'enter' || msg.state === 'over';
+        document.body.dataset.dragging = String(active);
+        document.getElementById('mascot').src = active
+          ? '../mascot/mascot-drag.png'
+          : '../mascot/mascot-idle.png';
+        document.getElementById('hint').textContent = active
+          ? '松手即可打开课件！'
+          : '请将文件拖到窗口内以打开';
+      }
+    });
+    document.getElementById('pick').addEventListener('click', () => {
+      window.parent.postMessage({ source: 'luocast-home', type: 'pick-file' }, '*');
+    });
+  </script>
+</body>
+</html>

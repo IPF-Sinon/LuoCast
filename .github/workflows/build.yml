@@ -179,8 +179,8 @@ jobs:
             problems.push('lite config must not bundle the engine, found ' + JSON.stringify(engineEntry))
           }
 
-          if (lite.mainBinaryName !== 'PPTPlayer') {
-            problems.push('mainBinaryName must be PPTPlayer so the installer writes PPTPlayer.exe')
+          if (lite.mainBinaryName !== 'LuoCast') {
+            problems.push('mainBinaryName must be LuoCast so the installer writes LuoCast.exe')
           }
 
           const nsis = lite.bundle?.windows?.nsis ?? {}
@@ -327,7 +327,7 @@ jobs:
           $sha = (Get-FileHash -Path $zip -Algorithm SHA256).Hash.ToLower()
           $size = (Get-Item $zip).Length
           $manifest = Get-Content resources/engine.json -Raw | ConvertFrom-Json
-          $manifest.engineZipUrl = "https://github.com/IPF-Sinon/PPT-Player/releases/latest/download/PPTPlayer-Engine-$version-win-x64.zip"
+          $manifest.engineZipUrl = "https://github.com/IPF-Sinon/LuoCast/releases/latest/download/LuoCast-Engine-$version-win-x64.zip"
           $manifest.engineZipSha256 = $sha
           $manifest.engineZipBytes = $size
           $manifest | ConvertTo-Json -Depth 10 | Set-Content resources/engine.json -Encoding utf8
@@ -413,7 +413,7 @@ jobs:
             }
           }
           Write-Host ("engine material removed from the release directory: " + $swept + " MB")
-          $exe = 'src-tauri/target/release/PPTPlayer.exe'
+          $exe = 'src-tauri/target/release/LuoCast.exe'
           if (Test-Path $exe) {
             Write-Host ("existing binary: " + [math]::Round((Get-Item $exe).Length / 1MB, 1) + " MB")
           }
@@ -440,7 +440,7 @@ jobs:
           # The renderer reporting in is the only accepted proof: a window exists
           # before the renderer runs, so a build that panics during setup still has
           # one for a moment and would otherwise look like a pass.
-          & ./scripts/smoke-test.ps1 -Exe 'src-tauri/target/release/PPTPlayer.exe' -Label 'lite'
+          & ./scripts/smoke-test.ps1 -Exe 'src-tauri/target/release/LuoCast.exe' -Label 'lite'
 
       - name: Package lite artifacts
         shell: pwsh
@@ -482,22 +482,22 @@ jobs:
               ForEach-Object { Write-Host ('  ' + $_.Name + ': ' + [math]::Round($_.Length / 1MB, 1) + ' MB') }
             throw ('lite installer is ' + $liteMb + ' MB, the budget is 20 MB')
           }
-          Copy-Item $installer.FullName 'artifacts/PPTPlayer-Setup-x64-lite.exe' -Force
+          Copy-Item $installer.FullName 'artifacts/LuoCast-Setup-x64-lite.exe' -Force
 
           $stage = Join-Path ${{ runner.temp }} 'lite-zip'
           if (Test-Path $stage) { Remove-Item -Recurse -Force $stage }
           New-Item -ItemType Directory -Force -Path $stage | Out-Null
-          Copy-Item 'src-tauri/target/release/PPTPlayer.exe' $stage
+          Copy-Item 'src-tauri/target/release/LuoCast.exe' $stage
           if (Test-Path 'src-tauri/target/release/resources') {
             Copy-Item 'src-tauri/target/release/resources' $stage -Recurse
           }
-          Compress-Archive -Path (Join-Path $stage '*') -DestinationPath 'artifacts/PPTPlayer-x64-lite.zip' -CompressionLevel Optimal -Force
+          Compress-Archive -Path (Join-Path $stage '*') -DestinationPath 'artifacts/LuoCast-x64-lite.zip' -CompressionLevel Optimal -Force
 
           # The lite package must not carry an engine. If it does, the two variants
           # have collapsed into one and the on-demand download path is dead code.
           $check = Join-Path ${{ runner.temp }} 'lite-check'
           if (Test-Path $check) { Remove-Item -Recurse -Force $check }
-          Expand-Archive -Path 'artifacts/PPTPlayer-x64-lite.zip' -DestinationPath $check -Force
+          Expand-Archive -Path 'artifacts/LuoCast-x64-lite.zip' -DestinationPath $check -Force
           if (Test-Path (Join-Path $check 'lo')) { throw 'lite zip contains a bundled engine' }
           if (Test-Path (Join-Path $check 'resources/lo')) { throw 'lite zip contains a bundled engine' }
           Write-Host 'lite artifacts verified'
@@ -513,7 +513,7 @@ jobs:
             Move-Item -Path $park -Destination 'resources/lo'
             Write-Host 'engine restored for the full build'
           }
-          # Both variants produce PPTPlayer_<version>_x64-setup.exe, so the lite
+          # Both variants produce LuoCast_<version>_x64-setup.exe, so the lite
           # installer is still sitting in this folder. Clearing it first means the
           # full packaging step can only ever pick up the full build's output.
           if (Test-Path 'src-tauri/target/release/bundle/nsis') {
@@ -543,7 +543,7 @@ jobs:
         run: |
           # Same gate as lite: only the renderer reporting in counts. Accepting a
           # window handle let a build that panics during setup look like a pass.
-          & ./scripts/smoke-test.ps1 -Exe 'src-tauri/target/release/PPTPlayer.exe' -Label 'full'
+          & ./scripts/smoke-test.ps1 -Exe 'src-tauri/target/release/LuoCast.exe' -Label 'full'
 
       - name: Package full artifacts
         if: steps.engine.outputs.present == 'true'
@@ -554,14 +554,14 @@ jobs:
           $fullMb = [math]::Round($installer.Length / 1MB, 2)
           Write-Host ('full installer: {0} MB' -f $fullMb)
           ('FULL_INSTALLER_MB=' + $fullMb) | Out-File -FilePath $env:GITHUB_STEP_SUMMARY -Append -Encoding utf8
-          Copy-Item $installer.FullName 'artifacts/PPTPlayer-Setup-x64-full.exe' -Force
+          Copy-Item $installer.FullName 'artifacts/LuoCast-Setup-x64-full.exe' -Force
 
           $stage = Join-Path ${{ runner.temp }} 'full-zip'
           if (Test-Path $stage) { Remove-Item -Recurse -Force $stage }
           New-Item -ItemType Directory -Force -Path $stage | Out-Null
-          Copy-Item 'src-tauri/target/release/PPTPlayer.exe' $stage
+          Copy-Item 'src-tauri/target/release/LuoCast.exe' $stage
           Copy-Item 'src-tauri/target/release/lo' $stage -Recurse
-          Compress-Archive -Path (Join-Path $stage '*') -DestinationPath 'artifacts/PPTPlayer-x64-full.zip' -CompressionLevel Optimal -Force
+          Compress-Archive -Path (Join-Path $stage '*') -DestinationPath 'artifacts/LuoCast-x64-full.zip' -CompressionLevel Optimal -Force
           Write-Host 'full artifacts packaged'
 
       - name: Report artifact sizes
@@ -587,7 +587,7 @@ jobs:
             exit 0
           }
           $version = (Get-Content resources/engine.json -Raw | ConvertFrom-Json).version
-          $target = "artifacts/PPTPlayer-Engine-$version-win-x64.zip"
+          $target = "artifacts/LuoCast-Engine-$version-win-x64.zip"
           Copy-Item $zip $target -Force
           Write-Host ('engine package: {0} MB' -f [math]::Round((Get-Item $target).Length / 1MB, 1))
 
@@ -645,20 +645,20 @@ jobs:
           # without it must still publish the lite build rather than fail here.
           fail_on_unmatched_files: false
           files: |
-            artifacts/PPTPlayer-Setup-x64-lite.exe
-            artifacts/PPTPlayer-x64-lite.zip
-            artifacts/PPTPlayer-Setup-x64-full.exe
-            artifacts/PPTPlayer-x64-full.zip
-            artifacts/PPTPlayer-Engine-*.zip
+            artifacts/LuoCast-Setup-x64-lite.exe
+            artifacts/LuoCast-x64-lite.zip
+            artifacts/LuoCast-Setup-x64-full.exe
+            artifacts/LuoCast-x64-full.zip
+            artifacts/LuoCast-Engine-*.zip
             artifacts/sha256sums.txt
           body: |
             Tauri 2 shell, replacing the Electron runtime.
 
-            Lite (PPTPlayer-Setup-x64-lite.exe): the app alone. It opens PDF and PPTX
+            Lite (LuoCast-Setup-x64-lite.exe): the app alone. It opens PDF and PPTX
             directly; other formats offer to download the compatibility engine on
             first use.
 
-            Full (PPTPlayer-Setup-x64-full.exe): ships the pruned LibreOffice engine,
+            Full (LuoCast-Setup-x64-full.exe): ships the pruned LibreOffice engine,
             so every format works offline.
 
             sha256sums.txt covers every file above.

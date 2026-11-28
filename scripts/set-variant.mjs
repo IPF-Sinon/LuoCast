@@ -22,12 +22,12 @@ meta.variant = variant
 
 if (variant === 'lite') {
   const version = process.env.GITHUB_REF_NAME ?? 'v0.0.0'
-  const repo = process.env.GITHUB_REPOSITORY ?? 'IPF-Sinon/PPT-Player'
+  const repo = process.env.GITHUB_REPOSITORY ?? 'IPF-Sinon/LuoCast'
   // The engine asset is published alongside the app in the same release.
   meta.engineZipUrl =
     process.env.ENGINE_ZIP_URL ??
     'https://github.com/' + repo + '/releases/download/' + version +
-    '/PPTPlayer-Engine-' + meta.version + '-win-x64.zip'
+    '/LuoCast-Engine-' + meta.version + '-win-x64.zip'
   meta.engineZipSha256 = process.env.ENGINE_ZIP_SHA256 ?? meta.engineZipSha256 ?? ''
   meta.engineZipBytes = Number(process.env.ENGINE_ZIP_BYTES ?? meta.engineZipBytes ?? 0)
 } else {

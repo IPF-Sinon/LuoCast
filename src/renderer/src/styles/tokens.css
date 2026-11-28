@@ -15,9 +15,16 @@
   --line: #e5e7eb;
   --line-strong: #d1d5db;
 
-  --accent: #2563eb;
-  --accent-soft: #eff6ff;
-  --accent-strong: #1d4ed8;
+  /* The accent is derived from one user-chosen colour rather than set four times.
+     --accent-base is the only value written at runtime; the rest are computed from it,
+     so changing the theme colour cannot leave one surface out of step. The 82% mix with
+     a deep blue keeps white text on a filled button legible even when the base is a pale
+     colour like 天依蓝, which on its own is far too light for that. */
+  --accent-base: #66ccff;
+  --accent: color-mix(in srgb, var(--accent-base) 82%, #0284c7);
+  --accent-soft: color-mix(in srgb, var(--accent-base) 14%, #ffffff);
+  --accent-border: color-mix(in srgb, var(--accent-base) 45%, #ffffff);
+  --accent-strong: color-mix(in srgb, var(--accent-base) 70%, #0369a1);
 
   --danger: #dc2626;
   --warn: #b45309;

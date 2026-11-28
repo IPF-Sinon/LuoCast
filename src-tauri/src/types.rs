@@ -158,7 +158,12 @@ pub struct AppSettings {
     pub bindings: Bindings,
     /// Start with Windows to preload the webview.
     pub autostart: bool,
+    /// The accent colour the whole UI derives from.
+    pub theme_color: String,
 }
+
+/// 天依蓝. The default accent, and what the reset button restores.
+pub const DEFAULT_THEME_COLOR: &str = "#66CCFF";
 
 /// What a file is for the purpose of choosing a view.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -265,6 +270,7 @@ impl Default for AppSettings {
             ink_on_exit: InkOnExit::Ask,
             bindings: Bindings::default(),
             autostart: false,
+            theme_color: DEFAULT_THEME_COLOR.to_string(),
         }
     }
 }
@@ -411,4 +417,5 @@ pub struct SettingsPatch {
     pub ink_on_exit: Option<InkOnExit>,
     pub bindings: Option<Bindings>,
     pub autostart: Option<bool>,
+    pub theme_color: Option<String>,
 }

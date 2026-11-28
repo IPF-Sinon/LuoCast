@@ -100,6 +100,8 @@ export interface AppSettings {
   bindings: Record<DocumentCategory, CategoryBinding>
   /** Start with Windows to preload the webview, so a later launch is instant. */
   autostart: boolean
+  /** The accent colour the whole UI derives from. Defaults to 天依蓝. */
+  themeColor: string
 }
 
 /** What a file is for the purpose of choosing a view. */

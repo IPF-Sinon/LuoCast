@@ -69,6 +69,9 @@ pub fn apply_patch(current: &mut AppSettings, patch: SettingsPatch) {
     if let Some(v) = patch.autostart {
         current.autostart = v;
     }
+    if let Some(v) = patch.theme_color {
+        current.theme_color = v;
+    }
 }
 
 /// Read settings from arbitrary JSON, keeping a default for anything unusable.
