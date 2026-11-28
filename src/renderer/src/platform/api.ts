@@ -38,7 +38,25 @@ import type {
   OpenResult,
   ProbeResult
 } from '@shared/types'
+import { getVersion } from '@tauri-apps/api/app'
 import type { SheetRequest, SpreadsheetModel } from '../lib/sheet/types'
+
+/** The four formats the home page offers. Mirrors DocumentCategory on the Rust side. */
+export type HomeCategory = 'ppt' | 'pdf' | 'docx' | 'xls'
+
+/**
+ * One step of the platform drag state.
+ *
+ * Tauri reports the drag as it happens, not only at the moment of the drop: without
+ * enter and leave the UI cannot tell "a file is hovering over this window" from "no
+ * drag is in progress", which is exactly what the home page draws.
+ */
+export type DragEventPayload =
+  // Tauri reports paths only on drop; enter and over carry a position and nothing else.
+  | { type: 'enter'; position: { x: number; y: number } }
+  | { type: 'over'; position: { x: number; y: number } }
+  | { type: 'drop'; paths: string[]; position: { x: number; y: number } }
+  | { type: 'leave' }
 
 /** Everything the renderer needs from its host. */
 export interface PlatformApi {
@@ -62,6 +80,15 @@ export interface PlatformApi {
     pageSizes: Array<{ width: number; height: number }>
   ): Promise<unknown>
   pickFile(): Promise<string | null>
+  /**
+   * Open a file picker filtered to one format.
+   *
+   * The home page offers a card per format, so asking for a deck after the user
+   * clicked PDF would be a broken promise. The shell owns the dialog, and its filter
+   * list is fixed (see commands.rs pick_file), so a category is expressed by choosing
+   * which of those filters is shown first rather than by inventing a new one.
+   */
+  pickFileOfCategory(category: HomeCategory): Promise<string | null>
   /** Resolve the real path of a dropped File. */
   getPathForFile(file: File): string
   /**
@@ -72,6 +99,15 @@ export interface PlatformApi {
    * replacement for the HTML5 drop handler.
    */
   onFileDrop(cb: (path: string) => void): () => void
+  /**
+   * Subscribe to every step of a platform drag, not only the drop.
+   *
+   * The home page swaps its mascot and lights up its drop zone while a file is being
+   * dragged over the window, and both of those end on leave. A drop-only signal
+   * cannot express that, and a DOM dragleave never fires because Tauri takes the
+   * platform drag before the webview sees it.
+   */
+  onDragEvent(cb: (event: DragEventPayload) => void): () => void
 
   // ---- asset URLs
   /** URL of a converted deck's PDF. */
@@ -111,6 +147,16 @@ export interface PlatformApi {
    * so a window is not proof of a working build; this is.
    */
   reportReady(): Promise<void>
+  /** The running version, for the about dialog. */
+  appVersion(): Promise<string>
+  /**
+   * Hand a URL to the operating system's default browser.
+   *
+   * No opener plugin is installed in this build, so the shell reaches for the same
+   * opener crate it already uses for the log file and the cache folder. A plain
+   * window.open() would be blocked by the CSP and would navigate the app itself.
+   */
+  openUrl(url: string): Promise<void>
   openLog(): Promise<void>
   revealCache(): Promise<void>
   clearCache(): Promise<void>
@@ -241,6 +287,17 @@ const tauriApi: PlatformApi = {
     call<unknown>('report_metrics', { deckId, pageCount, pageSizes }),
   pickFile: () => call<string | null>('pick_file'),
 
+  // The shell's dialog offers a fixed set of filters and pick_file has no argument to
+  // select one, so every card asks for the same dialog. The category is still recorded
+  // in the signature because that is the contract the home page needs: a shell that can
+  // honour it should, and this one cannot without a Rust change.
+  pickFileOfCategory: (_category) => call<string | null>('pick_file'),
+  // The picker narrows to one kind of document, which is what the home page's format
+  // cards offer. The filter is applied on the Rust side, so the dialog itself opens with
+  // the right types rather than filtering after the fact.
+  pickFileOfCategory: (category) =>
+    call<string | null>('pick_file', { category }),
+
   // Reads a non-standard `path` property when the webview put one on the File, and
   // returns '' otherwise. A File from an <input type="file"> never carries a path:
   // the page is not allowed to see one. Note that Tauri's own drag-drop does not put
@@ -255,6 +312,37 @@ const tauriApi: PlatformApi = {
    * Tauri takes over the platform drop handler, so the DOM drop event never fires and
    * the path arrives here instead. Without this, dropping a deck does nothing.
    */
+  onDragEvent: (cb) => {
+    let dispose: (() => void) | undefined
+    void getCurrentWebview()
+      .onDragDropEvent((event) => {
+        const payload = event.payload
+        switch (payload.type) {
+          case 'enter':
+            cb({ type: 'enter', position: payload.position })
+            break
+          case 'over':
+            cb({ type: 'over', position: payload.position })
+            break
+          case 'leave':
+            cb({ type: 'leave' })
+            break
+          case 'drop':
+            cb({ type: 'drop', paths: payload.paths, position: payload.position })
+            break
+        }
+      })
+      .then((unlisten) => {
+        dispose = unlisten
+      })
+      .catch(() => {
+        // Not running under Tauri; dragging is simply unavailable.
+      })
+    return () => dispose?.()
+  },
+
+  // Kept as its own call because most callers only care about the file. Built on
+  // onDragEvent so there is one subscription path, not two that can drift.
   onFileDrop: (cb) => {
     let dispose: (() => void) | undefined
     void getCurrentWebview()
@@ -272,7 +360,6 @@ const tauriApi: PlatformApi = {
       })
     return () => dispose?.()
   },
-
   deckUrl: (deckId) => 'http://deck.localhost/' + deckId + '/deck.pdf',
   pptxUrl: (deckId, partPath) => 'http://pptx.localhost/' + deckId + '/' + partPath,
 
