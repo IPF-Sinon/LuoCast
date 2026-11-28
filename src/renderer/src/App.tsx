@@ -21,6 +21,23 @@ export default function App() {
     void platform().reportReady()
   }, [])
 
+  // The accent is written once, here, and every other colour is mixed from it. Applying
+  // it at mount as well as on change means a restart paints the chosen colour on the
+  // first frame instead of flashing the default first.
+  useEffect(() => {
+    const apply = (colour: string): void => {
+      if (!colour) return
+      document.documentElement.style.setProperty('--accent-base', colour)
+    }
+    void platform()
+      .getSettings()
+      .then((settings) => apply(settings.themeColor))
+      .catch(() => {
+        // Outside Tauri the stylesheet default stands.
+      })
+    return platform().onSettingsChanged((settings) => apply(settings.themeColor))
+  }, [])
+
   if (mode === 'preview') return <PreviewPage />
   // Playback is loaded on demand: it is only reachable once a deck is open, so its
   // bundle must not weigh on the first paint.

@@ -4,6 +4,15 @@ import { zh } from '@shared/strings.zh'
 import { Close } from './icons'
 import { platform } from '../platform/api'
 
+/** The accent colours offered as one-click presets. */
+const THEME_PRESETS = [
+  { name: '天依蓝', color: '#66CCFF' },
+  { name: '经典蓝', color: '#2563EB' },
+  { name: '薄荷青', color: '#39C5BB' },
+  { name: '樱花粉', color: '#FB7185' },
+  { name: '晴空紫', color: '#8B5CF6' }
+]
+
 /** The categories a user can bind, with the label shown beside each. */
 const CATEGORY_LABELS: Array<{ key: DocumentCategory; label: string }> = [
   { key: 'ppt', label: '演示文稿' },
@@ -253,6 +262,185 @@ export function SettingsSheet({ open, onClose, onSaved }: SettingsSheetProps) {
               onChange={(e) => void patch({ autostart: e.target.checked })}
             />
           </div>
+
+          <div className="sheet-row">
+            <div>
+              <label>主题色</label>
+              <p className="sheet-hint">界面强调色，默认天依蓝</p>
+            </div>
+            <div className="sheet-actions">
+              <div className="theme-swatches">
+                {THEME_PRESETS.map((preset) => (
+                  <button
+                    type="button"
+                    key={preset.color}
+                    className="theme-swatch"
+                    style={{ background: preset.color }}
+                    title={preset.name}
+                    aria-label={preset.name}
+                    data-testid={'theme-' + preset.name}
+                    data-active={
+                      (settings?.themeColor ?? '').toLowerCase() === preset.color.toLowerCase()
+                    }
+                    disabled={busy || !settings}
+                    onClick={() => void patch({ themeColor: preset.color })}
+                  />
+                ))}
+                <input
+                  type="color"
+                  className="theme-picker"
+                  aria-label="自定义主题色"
+                  data-testid="theme-custom"
+                  value={settings?.themeColor ?? '#66CCFF'}
+                  disabled={busy || !settings}
+                  onChange={(e) => void patch({ themeColor: e.target.value })}
+                />
+                <button
+                  type="button"
+                  className="btn"
+                  disabled={busy || !settings}
+                  onClick={() => void patch({ themeColor: '#66CCFF' })}
+                >
+                  恢复天依蓝
+                </button>
+              </div>
+            </div>
+          </div>
+
+          <div className="sheet-row">
+            <div>
+              <label htmlFor="home-mode">首页</label>
+              <p className="sheet-hint">内置首页，或用你自己的 HTML 替换</p>
+            </div>
+            <select
+              id="home-mode"
+              className="sheet-select"
+              data-testid="home-mode"
+              value={settings?.home?.mode ?? 'builtin'}
+              disabled={busy || !settings}
+              onChange={(e) =>
+                void patch({
+                  home: {
+                    ...settings!.home,
+                    mode: e.target.value === 'custom-html' ? 'custom-html' : 'builtin'
+                  }
+                })
+              }
+            >
+              <option value="builtin">内置首页</option>
+              <option value="custom-html">自定义 HTML</option>
+            </select>
+          </div>
+
+          {settings?.home?.mode === 'custom-html' ? (
+            <div className="sheet-row">
+              <div>
+                <label>首页文件</label>
+                <p className="sheet-hint">
+                  {settings.home.customHtmlPath || '未选择，将回退到内置首页'}
+                </p>
+              </div>
+              <div className="sheet-actions">
+                <button
+                  type="button"
+                  className="btn"
+                  disabled={busy}
+                  data-testid="home-pick-html"
+                  onClick={() =>
+                    void (async () => {
+                      const picked = await platform().pickHomeHtml()
+                      if (picked) await patch({ home: { ...settings.home, customHtmlPath: picked } })
+                    })()
+                  }
+                >
+                  选择 HTML
+                </button>
+              </div>
+            </div>
+          ) : (
+            <>
+              <div className="sheet-row">
+                <div>
+                  <label htmlFor="home-title">首页标题</label>
+                  <p className="sheet-hint">留空使用默认「洛 映」</p>
+                </div>
+                <input
+                  id="home-title"
+                  className="sheet-input"
+                  data-testid="home-title"
+                  value={settings?.home?.title ?? ''}
+                  disabled={busy || !settings}
+                  onChange={(e) => void patch({ home: { ...settings!.home, title: e.target.value } })}
+                />
+              </div>
+
+              <div className="sheet-row">
+                <div>
+                  <label htmlFor="home-subtitle">首页提示语</label>
+                  <p className="sheet-hint">留空使用默认文案</p>
+                </div>
+                <input
+                  id="home-subtitle"
+                  className="sheet-input"
+                  data-testid="home-subtitle"
+                  value={settings?.home?.subtitle ?? ''}
+                  disabled={busy || !settings}
+                  onChange={(e) =>
+                    void patch({ home: { ...settings!.home, subtitle: e.target.value } })
+                  }
+                />
+              </div>
+
+              <div className="sheet-row">
+                <div>
+                  <label>首页角色图</label>
+                  <p className="sheet-hint">静止图与拖入文件时的期待图</p>
+                </div>
+                <div className="sheet-actions">
+                  <button
+                    type="button"
+                    className="btn"
+                    disabled={busy}
+                    data-testid="home-pick-idle"
+                    onClick={() =>
+                      void (async () => {
+                        const picked = await platform().pickImage()
+                        if (picked) await patch({ home: { ...settings!.home, idleImagePath: picked } })
+                      })()
+                    }
+                  >
+                    静止图
+                  </button>
+                  <button
+                    type="button"
+                    className="btn"
+                    disabled={busy}
+                    data-testid="home-pick-drag"
+                    onClick={() =>
+                      void (async () => {
+                        const picked = await platform().pickImage()
+                        if (picked) await patch({ home: { ...settings!.home, dragImagePath: picked } })
+                      })()
+                    }
+                  >
+                    拖拽图
+                  </button>
+                  <button
+                    type="button"
+                    className="btn"
+                    disabled={busy}
+                    onClick={() =>
+                      void patch({
+                        home: { ...settings!.home, idleImagePath: '', dragImagePath: '' }
+                      })
+                    }
+                  >
+                    还原默认
+                  </button>
+                </div>
+              </div>
+            </>
+          )}
 
           <div className="sheet-row">
             <div>

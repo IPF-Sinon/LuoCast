@@ -280,6 +280,37 @@ pub fn report_metrics(
     None
 }
 
+
+/// Pick an image to use as the home page's art.
+///
+/// Async for the same reason as pick_file: the dialog is modal and pumps its own
+/// message loop, so calling it on the main thread freezes the window.
+#[tauri::command]
+pub async fn pick_image() -> Option<String> {
+    tauri::async_runtime::spawn_blocking(|| {
+        rfd::FileDialog::new()
+            .add_filter("图片", &["png", "jpg", "jpeg", "webp", "gif", "bmp"])
+            .pick_file()
+            .map(|p| p.to_string_lossy().to_string())
+    })
+    .await
+    .ok()
+    .flatten()
+}
+
+/// Pick a local .html file to use as the home page.
+#[tauri::command]
+pub async fn pick_home_html() -> Option<String> {
+    tauri::async_runtime::spawn_blocking(|| {
+        rfd::FileDialog::new()
+            .add_filter("网页", &["html", "htm"])
+            .pick_file()
+            .map(|p| p.to_string_lossy().to_string())
+    })
+    .await
+    .ok()
+    .flatten()
+}
 /// Open the file picker, optionally narrowed to one kind of document.
 ///
 /// Async because the Windows dialog is modal and pumps its own message loop: called
@@ -380,7 +411,12 @@ pub fn get_settings(app: AppHandle) -> AppSettings {
 
 #[tauri::command]
 pub fn set_settings(app: AppHandle, patch: SettingsPatch) -> AppSettings {
-    settings::save(&app, patch)
+    let saved = settings::save(&app, patch);
+    // The theme colour and the home page text are painted by the renderer, and the
+    // settings sheet is not the only thing that can change them. Announcing the saved
+    // state keeps every surface agreeing without each one having to poll.
+    let _ = app.emit("settings:changed", &saved);
+    saved
 }
 
 #[tauri::command]

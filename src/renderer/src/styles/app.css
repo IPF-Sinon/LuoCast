@@ -214,3 +214,59 @@ button:disabled {
   color: var(--text-strong);
   font-size: 13px;
 }
+
+/* ---- theme colour */
+
+.theme-swatches {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+}
+
+.theme-swatch {
+  width: 22px;
+  height: 22px;
+  border-radius: 50%;
+  border: 2px solid transparent;
+  cursor: pointer;
+  padding: 0;
+  transition: transform 0.15s ease, border-color 0.15s ease;
+}
+
+.theme-swatch:hover {
+  transform: scale(1.12);
+}
+
+/* The active colour is ringed rather than ticked: a tick on a 22px circle is unreadable,
+   and a ring shows the colour itself rather than covering it. */
+.theme-swatch[data-active='true'] {
+  border-color: var(--text-strong);
+  box-shadow: 0 0 0 2px var(--surface, #fff) inset;
+}
+
+.theme-picker {
+  width: 26px;
+  height: 22px;
+  padding: 0;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: none;
+  cursor: pointer;
+}
+
+.sheet-input {
+  min-width: 180px;
+  padding: 6px 10px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--surface, #fff);
+  color: var(--text);
+  font-size: 13px;
+}
+
+.sheet-input:focus {
+  outline: none;
+  border-color: var(--accent-border);
+}

@@ -89,6 +89,10 @@ export interface PlatformApi {
    * which of those filters is shown first rather than by inventing a new one.
    */
   pickFileOfCategory(category: HomeCategory): Promise<string | null>
+  /** Pick an image for the home page art. */
+  pickImage(): Promise<string | null>
+  /** Pick a local .html file to use as the home page. */
+  pickHomeHtml(): Promise<string | null>
   /** Resolve the real path of a dropped File. */
   getPathForFile(file: File): string
   /**
@@ -149,6 +153,8 @@ export interface PlatformApi {
   reportReady(): Promise<void>
   /** The running version, for the about dialog. */
   appVersion(): Promise<string>
+  /** Fires when settings are saved, from any surface. */
+  onSettingsChanged(cb: (settings: AppSettings) => void): () => void
   /**
    * Hand a URL to the operating system's default browser.
    *
@@ -292,6 +298,8 @@ const tauriApi: PlatformApi = {
   // optional category), so the dialog opens showing those types rather than filtering
   // after the fact.
   pickFileOfCategory: (category) => call<string | null>('pick_file', { category }),
+  pickImage: () => call<string | null>('pick_image'),
+  pickHomeHtml: () => call<string | null>('pick_home_html'),
 
   // Reads a non-standard `path` property when the webview put one on the File, and
   // returns '' otherwise. A File from an <input type="file"> never carries a path:
@@ -396,6 +404,7 @@ const tauriApi: PlatformApi = {
   // its own. Read from the shell rather than from package.json so a release build can
   // never show a version the binary does not have.
   appVersion: () => getVersion(),
+  onSettingsChanged: (cb) => subscribe<AppSettings>('settings:changed', cb),
   openUrl: (url) => call<void>('open_url', { url }),
 
   openLog: () => call<void>('open_log'),
