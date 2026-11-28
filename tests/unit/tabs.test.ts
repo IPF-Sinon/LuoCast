@@ -88,7 +88,7 @@ describe('tab lifecycle', () => {
     // The home page asked for the file, so leaving it behind would put an empty page
     // next to every document opened from it.
     const home = useAppStore.getState().openHomeTab()
-    const opened = useAppStore.getState().openTab('C:\Decks\A.pptx')
+    const opened = useAppStore.getState().openTab('C:/Decks/A.pptx')
     const state = useAppStore.getState()
     expect(opened).toBe(home)
     expect(state.tabs).toHaveLength(1)
@@ -98,9 +98,9 @@ describe('tab lifecycle', () => {
   })
 
   it('opens a file in a new tab when no home tab is showing', () => {
-    // With a document already open, the home tab is gone, so nothing is replaced.
-    const a = useAppStore.getState().openTab('C:\Decks\A.pptx')
-    const b = useAppStore.getState().openTab('C:\Decks\B.pptx')
+    // With a document already open the home tab is gone, so nothing is replaced.
+    const a = useAppStore.getState().openTab('C:/Decks/A.pptx')
+    const b = useAppStore.getState().openTab('C:/Decks/B.pptx')
     expect(b).not.toBe(a)
     expect(useAppStore.getState().tabs).toHaveLength(2)
   })
