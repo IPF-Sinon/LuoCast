@@ -1,0 +1,270 @@
+/* The home page: a single centred column that reacts to a file being dragged over it. */
+
+.home {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  height: 100%;
+  overflow: hidden;
+  background: var(--surface, #fff);
+}
+
+/* The drag cue. A dashed border that breathes is the clearest way to say "here" without
+   covering the page, and the glow spreads outward from the centre so the eye is drawn to
+   the mascot rather than to the window edge. */
+.home[data-dragging='true']::before {
+  content: '';
+  position: absolute;
+  inset: 14px;
+  border: 3px dashed var(--accent-border);
+  border-radius: 20px;
+  pointer-events: none;
+  animation: home-breathe 1.4s ease-in-out infinite;
+}
+
+.home[data-dragging='true']::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  background: radial-gradient(
+    circle at 50% 45%,
+    color-mix(in srgb, var(--accent-base) 22%, transparent) 0%,
+    transparent 62%
+  );
+  animation: home-glow 1.4s ease-in-out infinite;
+}
+
+@keyframes home-breathe {
+  0%, 100% { opacity: 0.55; }
+  50% { opacity: 1; }
+}
+
+@keyframes home-glow {
+  0%, 100% { opacity: 0.35; }
+  50% { opacity: 0.75; }
+}
+
+.home-actions {
+  position: absolute;
+  top: 16px;
+  right: 18px;
+  display: flex;
+  gap: 8px;
+  z-index: 2;
+}
+
+.home-icon-button {
+  width: 34px;
+  height: 34px;
+  border-radius: 50%;
+  border: 1px solid var(--line);
+  background: var(--surface, #fff);
+  color: var(--text-muted);
+  font-size: 15px;
+  font-style: italic;
+  font-weight: 600;
+  cursor: pointer;
+  transition: color 0.15s ease, border-color 0.15s ease, transform 0.15s ease;
+}
+
+.home-icon-button:hover {
+  color: var(--accent);
+  border-color: var(--accent-border);
+  transform: translateY(-1px);
+}
+
+.home-main {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 10px;
+  padding: 24px;
+  text-align: center;
+  z-index: 1;
+}
+
+.home-title {
+  margin: 0;
+  font-size: 34px;
+  font-weight: 700;
+  letter-spacing: 0.22em;
+  /* The tracking pushes the last glyph away from the centre; this pulls it back. */
+  text-indent: 0.22em;
+  color: var(--text-strong);
+}
+
+.home-mascot {
+  border: none;
+  background: none;
+  padding: 0;
+  cursor: pointer;
+  transition: transform 0.22s cubic-bezier(0.34, 1.56, 0.64, 1);
+}
+
+.home-mascot img {
+  width: 168px;
+  height: 168px;
+  object-fit: contain;
+  display: block;
+  user-select: none;
+}
+
+.home[data-dragging='true'] .home-mascot {
+  transform: scale(1.06);
+}
+
+.home-hint {
+  margin: 2px 0 0;
+  font-size: 14px;
+  color: var(--text-muted);
+  transition: color 0.15s ease;
+}
+
+.home[data-dragging='true'] .home-hint {
+  color: var(--accent);
+  font-weight: 600;
+}
+
+.home-link {
+  border: none;
+  background: none;
+  padding: 0;
+  font-size: 12px;
+  color: var(--text-faint);
+  cursor: pointer;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+.home-link:hover {
+  color: var(--accent);
+}
+
+.home-cards {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(120px, 148px));
+  gap: 12px;
+  margin-top: 18px;
+}
+
+.home-card {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 3px;
+  padding: 14px 10px 12px;
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  background: var(--surface, #fff);
+  cursor: pointer;
+  transition: transform 0.15s ease, border-color 0.15s ease, box-shadow 0.15s ease;
+}
+
+.home-card:hover {
+  transform: translateY(-2px);
+  border-color: var(--accent-border);
+  box-shadow: 0 8px 20px color-mix(in srgb, var(--accent-base) 18%, transparent);
+}
+
+.home-card-glyph {
+  font-size: 20px;
+  color: var(--accent);
+  line-height: 1;
+}
+
+.home-card-label {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--text-strong);
+}
+
+.home-card-detail {
+  font-size: 11px;
+  color: var(--text-faint);
+}
+
+/* ---- about */
+
+.about-backdrop {
+  position: fixed;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: rgba(15, 23, 42, 0.32);
+  z-index: 40;
+}
+
+.about {
+  position: relative;
+  width: min(360px, calc(100vw - 48px));
+  padding: 26px 24px 22px;
+  border-radius: 18px;
+  background: var(--surface, #fff);
+  box-shadow: 0 24px 60px rgba(15, 23, 42, 0.22);
+  text-align: center;
+}
+
+.about-close {
+  position: absolute;
+  top: 10px;
+  right: 10px;
+  width: 28px;
+  height: 28px;
+  border: none;
+  border-radius: 50%;
+  background: none;
+  color: var(--text-faint);
+  cursor: pointer;
+}
+
+.about-close:hover {
+  color: var(--text-strong);
+}
+
+.about-icon {
+  width: 64px;
+  height: 64px;
+  object-fit: contain;
+}
+
+.about-name {
+  margin: 8px 0 2px;
+  font-size: 20px;
+  font-weight: 700;
+  letter-spacing: 0.12em;
+  color: var(--text-strong);
+}
+
+.about-version {
+  margin: 0 0 12px;
+  font-size: 12px;
+  color: var(--text-faint);
+}
+
+.about-desc {
+  margin: 0 0 18px;
+  font-size: 13px;
+  line-height: 1.7;
+  color: var(--text-muted);
+}
+
+.about-star {
+  width: 100%;
+  padding: 11px 16px;
+  border: none;
+  border-radius: 999px;
+  background: var(--accent);
+  color: #fff;
+  font-size: 14px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: transform 0.15s ease, filter 0.15s ease;
+}
+
+.about-star:hover {
+  transform: translateY(-1px);
+  filter: brightness(1.05);
+}

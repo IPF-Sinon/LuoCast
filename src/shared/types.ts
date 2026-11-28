@@ -102,6 +102,20 @@ export interface AppSettings {
   autostart: boolean
   /** The accent colour the whole UI derives from. Defaults to 天依蓝. */
   themeColor: string
+  /** What the home page shows. */
+  home: HomeConfig
+}
+
+/** How the home page is built and what it displays. */
+export interface HomeConfig {
+  mode: 'builtin' | 'custom-html'
+  title: string
+  subtitle: string
+  /** Empty means the bundled mascot. */
+  idleImagePath: string
+  dragImagePath: string
+  /** Absolute path to the user's own .html entry file. */
+  customHtmlPath: string
 }
 
 /** What a file is for the purpose of choosing a view. */

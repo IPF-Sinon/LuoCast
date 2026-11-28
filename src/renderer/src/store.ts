@@ -20,6 +20,13 @@ interface AppState {
 
   /** Add a tab, or focus the existing one for the same path. */
   openTab: (filePath: string) => string
+  /**
+   * Show the home tab, creating it if it is not open.
+   *
+   * There is only ever one: a second empty page beside the first would be a tab the user
+   * cannot tell apart from the one they already have.
+   */
+  openHomeTab: () => string
   closeTab: (tabId: string) => void
   setActiveTab: (tabId: string) => void
   updateTab: (tabId: string, patch: Partial<TabItem>) => void
@@ -54,6 +61,19 @@ export const useAppStore = create<AppState>((set, get) => ({
     return tabId
   },
 
+  openHomeTab: () => {
+    const existing = get().tabs.find((tab) => tab.kind === 'home')
+    if (existing) {
+      set({ activeTabId: existing.tabId })
+      return existing.tabId
+    }
+    const tabId = 'tab-' + ++tabSeq
+    const tab = emptyTab({ tabId, filePath: '', kind: 'home', title: '新标签页', status: 'ready' })
+    // The home tab sits first, where a browser puts it, so documents keep their order.
+    set((state) => ({ tabs: [tab, ...state.tabs], activeTabId: tabId }))
+    return tabId
+  },
+
   closeTab: (tabId) => {
     set((state) => {
       const index = state.tabs.findIndex((tab) => tab.tabId === tabId)
@@ -64,6 +84,19 @@ export const useAppStore = create<AppState>((set, get) => ({
         // Focus the neighbour so closing never leaves an empty shell.
         const next = tabs[index] ?? tabs[index - 1] ?? null
         activeTabId = next ? next.tabId : null
+      }
+      // Closing the last document should land on the home page rather than on nothing:
+      // an empty window with no way forward is a dead end.
+      if (tabs.length === 0) {
+        const tabId2 = 'tab-' + ++tabSeq
+        const home = emptyTab({
+          tabId: tabId2,
+          filePath: '',
+          kind: 'home',
+          title: '新标签页',
+          status: 'ready'
+        })
+        return { tabs: [home], activeTabId: tabId2 }
       }
       return { tabs, activeTabId }
     })

@@ -66,12 +66,22 @@ describe('tab lifecycle', () => {
     expect(useAppStore.getState().activeTabId).toBe(b)
   })
 
-  it('clears the active tab when the last one closes', () => {
+  it('lands on the home tab when the last document closes', () => {
+    // Closing the last document used to leave an empty window with no way forward.
     const a = useAppStore.getState().openTab('C:\\Decks\\A.pptx')
     useAppStore.getState().closeTab(a)
     const state = useAppStore.getState()
-    expect(state.tabs).toHaveLength(0)
-    expect(state.activeTabId).toBeNull()
+    expect(state.tabs).toHaveLength(1)
+    expect(state.tabs[0].kind).toBe('home')
+    expect(state.activeTabId).toBe(state.tabs[0].tabId)
+  })
+
+  it('keeps a single home tab no matter how often it is asked for', () => {
+    // Two empty pages side by side would be two tabs the user cannot tell apart.
+    const first = useAppStore.getState().openHomeTab()
+    const second = useAppStore.getState().openHomeTab()
+    expect(first).toBe(second)
+    expect(useAppStore.getState().tabs.filter((t) => t.kind === 'home')).toHaveLength(1)
   })
 
   it('cycles tabs and wraps around', () => {

@@ -16,9 +16,14 @@ import { TabBar } from '../components/TabBar'
 import { ChevronDown, ChevronUp, Folder, Play } from '../components/icons'
 import { SettingsSheet } from '../components/Sheets'
 import { EngineDownloadModal } from '../components/EngineDownloadModal'
+import { HomeView } from '../components/HomeView'
+import { AboutModal } from '../components/AboutModal'
 import '../styles/preview.css'
+import '../styles/home.css'
 import '../styles/pptx.css'
 import { platform } from '../platform/api'
+import type { HomeCategory } from '../platform/api'
+import type { AppSettings } from '@shared/types'
 
 export default function PreviewPage() {
   const tabs = useAppStore((s) => s.tabs)
@@ -27,6 +32,15 @@ export default function PreviewPage() {
   const [recent, setRecent] = useState<string[]>([])
 
   const [settingsOpen, setSettingsOpen] = useState(false)
+  const [aboutOpen, setAboutOpen] = useState(false)
+  /**
+   * The home page configuration.
+   *
+   * Kept here rather than read inside HomeView so that closing the settings sheet can
+   * refresh it: the sheet edits these values, and the page behind it should show the
+   * change without a reload.
+   */
+  const [home, setHome] = useState<AppSettings['home'] | null>(null)
   /** Set when the lite build needs the engine to open the requested file. */
   const [enginePrompt, setEnginePrompt] = useState<{ bytes: number; retry: () => void } | null>(null)
   /**
@@ -323,8 +337,11 @@ export default function PreviewPage() {
     [releaseTab]
   )
 
-  const pick = useCallback(async (): Promise<void> => {
-    const path = await platform().pickFile()
+  const pick = useCallback(async (category?: HomeCategory): Promise<void> => {
+    // The home page's format cards each narrow the dialog to their own kind of file.
+    const path = category
+      ? await platform().pickFileOfCategory(category)
+      : await platform().pickFile()
     if (path) await openFile(path)
   }, [openFile])
 
@@ -351,8 +368,15 @@ export default function PreviewPage() {
     void (async () => {
       const boot = await platform().bootstrap()
       if (cancelled) return
+      setHome(boot.settings.home)
       setRecent(boot.settings.recentFiles)
-      if (boot.pendingOpenPath) await openFile(boot.pendingOpenPath)
+      if (boot.pendingOpenPath) {
+        await openFile(boot.pendingOpenPath)
+      } else if (useAppStore.getState().tabs.length === 0) {
+        // Nothing to show: the home page is the answer to "what now", so the window is
+        // never an empty shell on launch.
+        useAppStore.getState().openHomeTab()
+      }
     })()
     const off = platform().onExternalOpen((path) => {
       void openFile(path)
@@ -377,8 +401,10 @@ export default function PreviewPage() {
         return
       }
       if (event.ctrlKey && event.key.toLowerCase() === 't') {
+        // Ctrl+T means "new tab", not "open a file": the new tab is the page that offers
+        // every way of opening one.
         event.preventDefault()
-        void pick()
+        useAppStore.getState().openHomeTab()
         return
       }
       if (event.ctrlKey && event.key.toLowerCase() === 'w') {
@@ -458,10 +484,23 @@ export default function PreviewPage() {
         activeTabId={activeTabId}
         onActivate={(id) => useAppStore.getState().setActiveTab(id)}
         onClose={(id) => void closeTab(id)}
-        onOpen={() => void pick()}
+        onOpen={() => useAppStore.getState().openHomeTab()}
         onSettings={() => setSettingsOpen(true)}
       />
 
+      {tab?.kind === 'home' ? (
+        <div className="preview-body" data-testid="preview-body">
+          <HomeView
+            title={home?.title}
+            subtitle={home?.subtitle}
+            idleImagePath={home?.idleImagePath}
+            dragImagePath={home?.dragImagePath}
+            onOpenSettings={() => setSettingsOpen(true)}
+            onOpenAbout={() => setAboutOpen(true)}
+            onPick={(category) => void pick(category)}
+          />
+        </div>
+      ) : (
       <div className="preview-body" data-testid="preview-body">
         <ThumbRail
           tab={tab}
@@ -588,6 +627,7 @@ export default function PreviewPage() {
           ) : null}
         </div>
       </div>
+      )}
 
       <footer className="bottombar" data-testid="bottombar">
         <div className="bottombar-group">
@@ -707,9 +747,14 @@ export default function PreviewPage() {
           void (async () => {
             const settings = await platform().getSettings()
             setRecent(settings.recentFiles)
+            // The sheet edits the home page's own wording and art, so the page behind it
+            // has to see the new values without a reload.
+            setHome(settings.home)
           })()
         }}
       />
+
+      <AboutModal open={aboutOpen} onClose={() => setAboutOpen(false)} />
     </div>
   )
 }

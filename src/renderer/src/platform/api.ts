@@ -287,16 +287,11 @@ const tauriApi: PlatformApi = {
     call<unknown>('report_metrics', { deckId, pageCount, pageSizes }),
   pickFile: () => call<string | null>('pick_file'),
 
-  // The shell's dialog offers a fixed set of filters and pick_file has no argument to
-  // select one, so every card asks for the same dialog. The category is still recorded
-  // in the signature because that is the contract the home page needs: a shell that can
-  // honour it should, and this one cannot without a Rust change.
-  pickFileOfCategory: (_category) => call<string | null>('pick_file'),
   // The picker narrows to one kind of document, which is what the home page's format
-  // cards offer. The filter is applied on the Rust side, so the dialog itself opens with
-  // the right types rather than filtering after the fact.
-  pickFileOfCategory: (category) =>
-    call<string | null>('pick_file', { category }),
+  // cards offer. The filter is applied on the Rust side (commands.rs pick_file takes an
+  // optional category), so the dialog opens showing those types rather than filtering
+  // after the fact.
+  pickFileOfCategory: (category) => call<string | null>('pick_file', { category }),
 
   // Reads a non-standard `path` property when the webview put one on the File, and
   // returns '' otherwise. A File from an <input type="file"> never carries a path:
@@ -307,10 +302,11 @@ const tauriApi: PlatformApi = {
   getPathForFile: (file) => (file as File & { path?: string }).path ?? '',
 
   /**
-   * Files dropped on the window.
+   * Every step of a platform drag.
    *
-   * Tauri takes over the platform drop handler, so the DOM drop event never fires and
-   * the path arrives here instead. Without this, dropping a deck does nothing.
+   * Tauri takes over the platform drop handler, so the DOM events never fire and the
+   * drag state arrives here instead. Without this, dropping a deck does nothing and the
+   * home page never learns that a file is hovering over it.
    */
   onDragEvent: (cb) => {
     let dispose: (() => void) | undefined
@@ -341,25 +337,14 @@ const tauriApi: PlatformApi = {
     return () => dispose?.()
   },
 
-  // Kept as its own call because most callers only care about the file. Built on
-  // onDragEvent so there is one subscription path, not two that can drift.
-  onFileDrop: (cb) => {
-    let dispose: (() => void) | undefined
-    void getCurrentWebview()
-      .onDragDropEvent((event) => {
-        if (event.payload.type === 'drop') {
-          const first = event.payload.paths[0]
-          if (first) cb(first)
-        }
-      })
-      .then((unlisten) => {
-        dispose = unlisten
-      })
-      .catch(() => {
-        // Not running under Tauri; dropping is simply unavailable.
-      })
-    return () => dispose?.()
-  },
+  // Kept as its own call because most callers only care about the file. Delegates to
+  // onDragEvent so there is one subscription path rather than two that can drift.
+  onFileDrop: (cb) =>
+    tauriApi.onDragEvent((event) => {
+      if (event.type !== 'drop') return
+      const first = event.paths[0]
+      if (first) cb(first)
+    }),
   deckUrl: (deckId) => 'http://deck.localhost/' + deckId + '/deck.pdf',
   pptxUrl: (deckId, partPath) => 'http://pptx.localhost/' + deckId + '/' + partPath,
 
@@ -406,6 +391,13 @@ const tauriApi: PlatformApi = {
   recheckEngine: () => call<EngineStatus>('recheck_engine'),
 
   reportReady: () => call<void>('report_ready'),
+
+  // The window title carries the app name, and the about dialog needs the version on
+  // its own. Read from the shell rather than from package.json so a release build can
+  // never show a version the binary does not have.
+  appVersion: () => getVersion(),
+  openUrl: (url) => call<void>('open_url', { url }),
+
   openLog: () => call<void>('open_log'),
   revealCache: () => call<void>('reveal_cache'),
   clearCache: () => call<void>('clear_cache')

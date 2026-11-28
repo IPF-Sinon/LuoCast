@@ -17,6 +17,14 @@ export type TabStatus = 'loading' | 'head-ready' | 'ready' | 'error'
 
 export interface TabItem {
   tabId: string
+  /**
+   * What this tab holds.
+   *
+   * A home tab has no file behind it: it is the empty state, and it is a tab rather than a
+   * separate screen so that closing the last document lands somewhere the user can act,
+   * and so Ctrl+T has the same meaning it does in a browser.
+   */
+  kind: 'document' | 'home'
   filePath: string
   /** File name shown on the tab. */
   title: string
@@ -45,9 +53,12 @@ export interface TabItem {
   headOnly: boolean
 }
 
-export function emptyTab(overrides: Partial<TabItem> & { tabId: string; filePath: string }): TabItem {
+export function emptyTab(
+  overrides: Partial<TabItem> & { tabId: string; filePath: string }
+): TabItem {
   const name = overrides.filePath.split(/[\\/]/).pop() ?? overrides.filePath
   return {
+    kind: 'document',
     title: name,
     deckId: '',
     engineMode: 'libreoffice',
