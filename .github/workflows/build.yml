@@ -638,7 +638,7 @@ jobs:
         uses: softprops/action-gh-release@v3.0.4
         with:
           tag_name: ${{ needs.version.outputs.tag }}
-          name: PPT Player ${{ needs.version.outputs.tag }}
+          name: 洛映 LuoCast ${{ needs.version.outputs.tag }}
           draft: false
           prerelease: false
           # The full installer is conditional: it needs the engine tree, and a run
@@ -652,14 +652,15 @@ jobs:
             artifacts/LuoCast-Engine-*.zip
             artifacts/sha256sums.txt
           body: |
-            Tauri 2 shell, replacing the Electron runtime.
+            洛映 LuoCast — a classroom presentation player.
 
-            Lite (LuoCast-Setup-x64-lite.exe): the app alone. It opens PDF and PPTX
-            directly; other formats offer to download the compatibility engine on
-            first use.
+            Lite (LuoCast-Setup-x64-lite.exe): the app alone. PPTX, DOCX, XLSX/XLS,
+            CSV and PDF all open natively and offline, with no engine and nothing to
+            download. Legacy .ppt, .doc and .odp offer to fetch the compatibility
+            engine on first use.
 
-            Full (LuoCast-Setup-x64-full.exe): ships the pruned LibreOffice engine,
-            so every format works offline.
+            Full (LuoCast-Setup-x64-full.exe): ships the pruned LibreOffice engine, so
+            the legacy formats work offline too.
 
             sha256sums.txt covers every file above.
         env:
