@@ -41,6 +41,8 @@ export default function PreviewPage() {
    * change without a reload.
    */
   const [home, setHome] = useState<AppSettings['home'] | null>(null)
+  /** Passed to a custom home page so it can theme itself to match the app. */
+  const [themeColor, setThemeColor] = useState<string>('#66CCFF')
   /** Set when the lite build needs the engine to open the requested file. */
   const [enginePrompt, setEnginePrompt] = useState<{ bytes: number; retry: () => void } | null>(null)
   /**
@@ -369,6 +371,7 @@ export default function PreviewPage() {
       const boot = await platform().bootstrap()
       if (cancelled) return
       setHome(boot.settings.home)
+      setThemeColor(boot.settings.themeColor)
       setRecent(boot.settings.recentFiles)
       if (boot.pendingOpenPath) {
         await openFile(boot.pendingOpenPath)
@@ -495,6 +498,8 @@ export default function PreviewPage() {
             subtitle={home?.subtitle}
             idleImagePath={home?.idleImagePath}
             dragImagePath={home?.dragImagePath}
+            customHtmlPath={home?.mode === 'custom-html' ? home?.customHtmlPath : ''}
+            accentColor={themeColor}
             onOpenSettings={() => setSettingsOpen(true)}
             onOpenAbout={() => setAboutOpen(true)}
             onPick={(category) => void pick(category)}
@@ -750,6 +755,7 @@ export default function PreviewPage() {
             // The sheet edits the home page's own wording and art, so the page behind it
             // has to see the new values without a reload.
             setHome(settings.home)
+            setThemeColor(settings.themeColor)
           })()
         }}
       />

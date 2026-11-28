@@ -268,3 +268,20 @@
   transform: translateY(-1px);
   filter: brightness(1.05);
 }
+
+/* ---- custom home page */
+
+/* The frame fills the area with no margin: a user page that has to work around a
+   decorative border is a page the user cannot design freely. */
+.home-custom {
+  display: block;
+  padding: 0;
+}
+
+.home-frame {
+  width: 100%;
+  height: 100%;
+  border: none;
+  display: block;
+  background: transparent;
+}

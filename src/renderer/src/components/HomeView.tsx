@@ -11,10 +11,115 @@ export interface HomeViewProps {
   /** Absolute paths to the user's own art. Empty means the bundled mascot. */
   idleImagePath?: string
   dragImagePath?: string
+  /** The user's own home page. Empty or missing means the built-in one. */
+  customHtmlPath?: string
+  /** The accent, pushed to a custom page so it can theme itself. */
+  accentColor?: string
   onOpenSettings: () => void
   onOpenAbout: () => void
   /** Called with the chosen file, or with a category when a card is clicked. */
   onPick: (category?: HomeCategory) => void
+}
+
+
+/**
+ * The custom home page, when the user has one.
+ *
+ * The page runs in an iframe served from home://, and talks to the host over
+ * postMessage in both directions: the host pushes drag state and the accent colour in,
+ * the page asks for a file picker or the settings sheet out. The messages are plain
+ * objects with a fixed source field, because the iframe is the user's own content and
+ * nothing else should be able to drive the host.
+ *
+ * A page that has been moved or deleted falls back to the built-in one rather than
+ * showing an empty frame: the file path is the user's, and files move.
+ */
+function useCustomHome(
+  customHtmlPath: string | undefined,
+  accentColor: string | undefined,
+  onPick: (category?: HomeCategory) => void,
+  onOpenSettings: () => void,
+  onOpenAbout: () => void
+): { active: boolean; frameRef: React.RefObject<HTMLIFrameElement | null> } {
+  const frameRef = useRef<HTMLIFrameElement | null>(null)
+  const [broken, setBroken] = useState(false)
+
+  const entry = (customHtmlPath ?? '').trim()
+  const active = entry.length > 0 && !broken
+
+  // A path that no longer resolves is the one failure the iframe cannot report usefully:
+  // the frame loads an error page and looks like a blank home. Probing first means the
+  // built-in page is shown instead.
+  useEffect(() => {
+    setBroken(false)
+    if (!entry) return
+    let cancelled = false
+    const name = entry.split(/[\\/]/).pop() ?? ''
+    if (!name) {
+      setBroken(true)
+      return
+    }
+    void fetch('http://home.localhost/custom/' + encodeURIComponent(name), { method: 'HEAD' })
+      .then((response) => {
+        if (!cancelled && !response.ok) setBroken(true)
+      })
+      .catch(() => {
+        if (!cancelled) setBroken(true)
+      })
+    return () => {
+      cancelled = true
+    }
+  }, [entry])
+
+  // Host -> page. Sent on load as well as on change, because the page may have started
+  // after the last drag event and would otherwise never learn the current state.
+  const post = useCallback(
+    (message: Record<string, unknown>) => {
+      const win = frameRef.current?.contentWindow
+      if (!win) return
+      win.postMessage({ source: 'luocast-host', ...message }, '*')
+    },
+    []
+  )
+
+  useEffect(() => {
+    if (!active) return
+    const off = platform().onDragEvent((event) => {
+      if (event.type === 'drop') return
+      post({ type: 'drag-state', state: event.type })
+    })
+    return off
+  }, [active, post])
+
+  useEffect(() => {
+    if (!active || !accentColor) return
+    post({ type: 'theme', accent: accentColor })
+  }, [active, accentColor, post])
+
+  // Page -> host. The source field is checked so a random frame on the page cannot ask
+  // the host to open a dialog.
+  useEffect(() => {
+    if (!active) return
+    const onMessage = (event: MessageEvent): void => {
+      const data = event.data as { source?: string; type?: string; category?: HomeCategory }
+      if (!data || data.source !== 'luocast-home') return
+      switch (data.type) {
+        case 'pick-file':
+          onPick(data.category)
+          break
+        case 'open-settings':
+          onOpenSettings()
+          break
+        case 'open-about':
+          onOpenAbout()
+          break
+      }
+    }
+    window.addEventListener('message', onMessage)
+    return () => window.removeEventListener('message', onMessage)
+  }, [active, onPick, onOpenSettings, onOpenAbout])
+
+  return { active, frameRef }
 }
 
 /** The four formats the cards offer, in the order the design shows them. */
@@ -37,10 +142,13 @@ export function HomeView({
   subtitle,
   idleImagePath,
   dragImagePath,
+  customHtmlPath,
+  accentColor,
   onOpenSettings,
   onOpenAbout,
   onPick
 }: HomeViewProps): React.JSX.Element {
+  const custom = useCustomHome(customHtmlPath, accentColor, onPick, onOpenSettings, onOpenAbout)
   const [dragging, setDragging] = useState(false)
   const [customIdle, setCustomIdle] = useState<string | null>(null)
   const [customDrag, setCustomDrag] = useState<string | null>(null)
@@ -75,7 +183,31 @@ export function HomeView({
   const pick = useCallback((category?: HomeCategory) => onPick(category), [onPick])
 
   const idle = customIdle ?? idleImage
-  const active = customDrag ?? dragImage
+  const dragPose = customDrag ?? dragImage
+  const customEntryName = (customHtmlPath ?? '').split(/[\\/]/).pop() ?? ''
+
+  if (custom.active) {
+    return (
+      <div className="home home-custom" data-testid="home-view">
+        <iframe
+          ref={custom.frameRef}
+          className="home-frame"
+          title="自定义首页"
+          src={'http://home.localhost/custom/' + encodeURIComponent(customEntryName)}
+          // The page is the user's own file; its scripts must run, which is the whole
+          // point of replacing the home page.
+          sandbox="allow-scripts allow-same-origin allow-forms"
+          onLoad={() => {
+            // The frame may have started after the last theme change.
+            custom.frameRef.current?.contentWindow?.postMessage(
+              { source: 'luocast-host', type: 'theme', accent: accentColor ?? '#66CCFF' },
+              '*'
+            )
+          }}
+        />
+      </div>
+    )
+  }
 
   return (
     <div className="home" data-dragging={dragging} data-testid="home-view">
@@ -112,7 +244,7 @@ export function HomeView({
           onClick={() => pick()}
           aria-label="选择文件"
         >
-          <img src={dragging ? active : idle} alt="" draggable={false} />
+          <img src={dragging ? dragPose : idle} alt="" draggable={false} />
         </button>
 
         <p className="home-hint">{dragging ? '松手即可打开' : subtitle || '请将文件拖到窗口内以打开'}</p>
