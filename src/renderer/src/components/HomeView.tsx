@@ -162,17 +162,27 @@ export function HomeView({
   }, [idleImagePath, dragImagePath])
 
   useEffect(() => {
+    const stop = (): void => {
+      if (dragTimer.current) window.clearTimeout(dragTimer.current)
+      dragTimer.current = null
+      setDragging(false)
+    }
+
     const off = platform().onDragEvent((event) => {
-      if (event.type === 'enter' || event.type === 'over') {
-        setDragging(true)
-        // Tauri keeps sending over events; the timer is what ends the state when a drag
-        // leaves without a leave event of its own.
-        if (dragTimer.current) window.clearTimeout(dragTimer.current)
-        dragTimer.current = window.setTimeout(() => setDragging(false), 1200)
-      } else {
-        setDragging(false)
-        if (dragTimer.current) window.clearTimeout(dragTimer.current)
+      // leave and drop are the two events that mean the drag is over. Tauri does not
+      // follow a drop with a leave, so treating only leave as the end would leave the
+      // mascot in its drag pose until the next drag.
+      if (event.type === 'leave' || event.type === 'drop') {
+        stop()
+        return
       }
+      setDragging(true)
+      // Safety net for a drag the window loses without either event (alt-tab, a shell
+      // that swallows the cancel). This is a timeout on silence rather than a cap on the
+      // drag: every over event pushes it back, so holding a file still over the window
+      // for a long time still reads as a drag.
+      if (dragTimer.current) window.clearTimeout(dragTimer.current)
+      dragTimer.current = window.setTimeout(() => setDragging(false), 2500)
     })
     return () => {
       off()

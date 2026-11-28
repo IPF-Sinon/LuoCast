@@ -55,6 +55,20 @@ export const useAppStore = create<AppState>((set, get) => ({
       set({ activeTabId: existing.tabId })
       return existing.tabId
     }
+
+    // A file opened from the home page replaces it rather than opening beside it: the
+    // home page was the thing that asked for the file, so leaving it behind would put an
+    // empty page next to every document the user opens from it.
+    const home = get().tabs.find((tab) => tab.kind === 'home')
+    if (home) {
+      const tab = emptyTab({ tabId: home.tabId, filePath })
+      set((state) => ({
+        tabs: state.tabs.map((existing) => (existing.tabId === home.tabId ? tab : existing)),
+        activeTabId: home.tabId
+      }))
+      return home.tabId
+    }
+
     const tabId = 'tab-' + ++tabSeq
     const tab = emptyTab({ tabId, filePath })
     set((state) => ({ tabs: [...state.tabs, tab], activeTabId: tabId }))

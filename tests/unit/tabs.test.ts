@@ -84,6 +84,27 @@ describe('tab lifecycle', () => {
     expect(useAppStore.getState().tabs.filter((t) => t.kind === 'home')).toHaveLength(1)
   })
 
+  it('opens a file chosen on the home page in place of the home tab', () => {
+    // The home page asked for the file, so leaving it behind would put an empty page
+    // next to every document opened from it.
+    const home = useAppStore.getState().openHomeTab()
+    const opened = useAppStore.getState().openTab('C:\Decks\A.pptx')
+    const state = useAppStore.getState()
+    expect(opened).toBe(home)
+    expect(state.tabs).toHaveLength(1)
+    expect(state.tabs[0].kind).toBe('document')
+    expect(state.tabs[0].title).toBe('A.pptx')
+    expect(state.activeTabId).toBe(home)
+  })
+
+  it('opens a file in a new tab when no home tab is showing', () => {
+    // With a document already open, the home tab is gone, so nothing is replaced.
+    const a = useAppStore.getState().openTab('C:\Decks\A.pptx')
+    const b = useAppStore.getState().openTab('C:\Decks\B.pptx')
+    expect(b).not.toBe(a)
+    expect(useAppStore.getState().tabs).toHaveLength(2)
+  })
+
   it('cycles tabs and wraps around', () => {
     const a = useAppStore.getState().openTab('C:\\Decks\\A.pptx')
     const b = useAppStore.getState().openTab('C:\\Decks\\B.pptx')

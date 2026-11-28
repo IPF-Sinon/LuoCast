@@ -141,6 +141,7 @@ pub fn run() {
             commands::open_log,
             commands::reveal_cache,
             commands::clear_cache,
+            commands::open_url,
             commands::report_ready,
             commands::get_autostart,
             commands::set_autostart,

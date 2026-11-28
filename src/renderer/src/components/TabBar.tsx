@@ -6,7 +6,16 @@ interface TabBarProps {
   activeTabId: string | null
   onActivate: (tabId: string) => void
   onClose: (tabId: string) => void
-  onOpen: () => void
+  /**
+   * Open a new tab.
+   *
+   * Separate from onPick because the two are different promises: the + button adds a
+   * page to work from, and the folder button asks for a file. They used to share one
+   * handler, so + opened a file dialog and there was no way to reach the new-tab page
+   * except the keyboard.
+   */
+  onNewTab: () => void
+  onPick: () => void
   onSettings: () => void
 }
 
@@ -25,7 +34,15 @@ function statusOf(tab: TabItem): 'loading' | 'partial' | 'ready' | 'error' {
  * appear three times (window title, tab, header), and the header carried a close
  * button duplicating the one Windows already draws, so the row is now one layer.
  */
-export function TabBar({ tabs, activeTabId, onActivate, onClose, onOpen, onSettings }: TabBarProps) {
+export function TabBar({
+  tabs,
+  activeTabId,
+  onActivate,
+  onClose,
+  onNewTab,
+  onPick,
+  onSettings
+}: TabBarProps) {
   return (
     <div className="topbar" data-testid="tabbar">
       <div className="tabbar-scroll">
@@ -67,7 +84,7 @@ export function TabBar({ tabs, activeTabId, onActivate, onClose, onOpen, onSetti
             </button>
           </div>
         ))}
-        <button type="button" className="tab-new" aria-label="打开文件" data-testid="tab-new" onClick={onOpen}>
+        <button type="button" className="tab-new" aria-label="新标签页" title="新标签页" data-testid="tab-new" onClick={onNewTab}>
           +
         </button>
       </div>
@@ -79,7 +96,7 @@ export function TabBar({ tabs, activeTabId, onActivate, onClose, onOpen, onSetti
           title="打开文件"
           aria-label="打开文件"
           data-testid="open-file"
-          onClick={onOpen}
+          onClick={onPick}
         >
           <Folder size={17} />
         </button>

@@ -589,6 +589,24 @@ pub fn clear_cache(app: AppHandle) -> Result<(), String> {
     convert::clear_cache(&app)
 }
 
+/// Open a URL in the user's default browser.
+///
+/// The renderer cannot do this itself: a window.open() is blocked by the CSP, and
+/// navigating the webview would replace the app with a web page. The opener crate is
+/// already a dependency for the log file and the cache folder, so this reuses it.
+///
+/// The scheme is checked here rather than trusted from the caller. opener::open hands
+/// its argument to the operating system, so a "file:" or an arbitrary scheme would let
+/// the UI launch a local program; the only thing the UI needs is an http(s) address.
+#[tauri::command]
+pub fn open_url(url: String) -> Result<(), String> {
+    let lower = url.to_ascii_lowercase();
+    if !lower.starts_with("https://") && !lower.starts_with("http://") {
+        return Err("只支持 http 或 https 链接".into());
+    }
+    opener::open(&url).map_err(|e| e.to_string())
+}
+
 #[tauri::command]
 pub fn report_ready(app: AppHandle) -> Result<(), String> {
     crate::logln!("[startup] renderer ready");

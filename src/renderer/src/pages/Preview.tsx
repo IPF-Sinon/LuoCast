@@ -444,6 +444,16 @@ export default function PreviewPage() {
     return () => window.removeEventListener('keydown', onKey)
   }, [startShow, pick, closeTab])
 
+  /** The home tab holds no document, so every document-shaped control is about nothing. */
+  const isHome = tab?.kind === 'home'
+
+  // The window title names the open document. Opening a file sets it, but nothing put it
+  // back when the document went away, so the title bar kept naming a deck that had been
+  // closed while the home page was on screen.
+  useEffect(() => {
+    document.title = isHome ? zh.appName : zh.windowTitle(tab?.title ?? '')
+  }, [isHome, tab?.title])
+
   const pageCount = tab?.pageCount ?? 0
   const pageIndex = tab?.currentPage ?? 0
   const isNative = tab?.engineMode === 'native-pptx'
@@ -487,7 +497,8 @@ export default function PreviewPage() {
         activeTabId={activeTabId}
         onActivate={(id) => useAppStore.getState().setActiveTab(id)}
         onClose={(id) => void closeTab(id)}
-        onOpen={() => useAppStore.getState().openHomeTab()}
+        onNewTab={() => useAppStore.getState().openHomeTab()}
+        onPick={() => void pick()}
         onSettings={() => setSettingsOpen(true)}
       />
 
@@ -634,6 +645,11 @@ export default function PreviewPage() {
       </div>
       )}
 
+      {/* The home page has no document behind it, so the document chrome is not drawn:
+          a pager reading "1 / 0", a format badge derived from an empty path, and a
+          start-show button that would enter playback on an empty deck id are all
+          statements about a file that is not there. */}
+      {isHome ? null : (
       <footer className="bottombar" data-testid="bottombar">
         <div className="bottombar-group">
           <button
@@ -733,6 +749,7 @@ export default function PreviewPage() {
           </button>
         </div>
       </footer>
+      )}
 
       <EngineDownloadModal
         open={enginePrompt !== null}

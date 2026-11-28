@@ -2,6 +2,13 @@ import { useEffect, useState } from 'react'
 import { getVersion } from '@tauri-apps/api/app'
 import { platform } from '../platform/api'
 import { Close } from './icons'
+// The brand mark is bundled through Vite rather than referenced as /icon.png: the renderer
+// has no public copy of the icon, so that absolute URL resolved to nothing and the dialog
+// showed a broken image. Importing makes the bundler emit a hashed asset and hand back its
+// URL, which is also what survives the relative base the Tauri build uses. The mascot is the
+// mark the brand ships in the renderer's own assets; src-tauri/icons is outside this bundle
+// and cannot be imported from here.
+import brandMark from '../assets/mascot-idle.png'
 
 const GITHUB_URL = 'https://github.com/IPF-Sinon/LuoCast'
 
@@ -53,7 +60,7 @@ export function AboutModal({ open, onClose }: AboutModalProps): React.JSX.Elemen
           <Close />
         </button>
 
-        <img className="about-icon" src="/icon.png" alt="" draggable={false} />
+        <img className="about-icon" src={brandMark} alt="" draggable={false} />
         <h2 className="about-name">洛映</h2>
         <p className="about-version">{version ? 'v' + version : ''}</p>
         <p className="about-desc">
