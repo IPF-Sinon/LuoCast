@@ -160,6 +160,43 @@ pub struct AppSettings {
     pub autostart: bool,
     /// The accent colour the whole UI derives from.
     pub theme_color: String,
+    /// The home page: what it says, what it shows, and whether it is the user's own HTML.
+    pub home: HomeConfig,
+}
+
+/// How the home page is built and what it shows.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct HomeConfig {
+    /// "builtin" renders the app's own page; "custom-html" renders the user's file.
+    pub mode: HomeMode,
+    pub title: String,
+    pub subtitle: String,
+    /// Empty means the built-in mascot. Otherwise an absolute path to the user's image.
+    pub idle_image_path: String,
+    pub drag_image_path: String,
+    /// Absolute path to the user's own .html entry file.
+    pub custom_html_path: String,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum HomeMode {
+    Builtin,
+    CustomHtml,
+}
+
+impl Default for HomeConfig {
+    fn default() -> Self {
+        Self {
+            mode: HomeMode::Builtin,
+            title: "洛 映".to_string(),
+            subtitle: "请将文件拖到窗口内以打开".to_string(),
+            idle_image_path: String::new(),
+            drag_image_path: String::new(),
+            custom_html_path: String::new(),
+        }
+    }
 }
 
 /// 天依蓝. The default accent, and what the reset button restores.
@@ -271,6 +308,7 @@ impl Default for AppSettings {
             bindings: Bindings::default(),
             autostart: false,
             theme_color: DEFAULT_THEME_COLOR.to_string(),
+            home: HomeConfig::default(),
         }
     }
 }
@@ -418,4 +456,5 @@ pub struct SettingsPatch {
     pub bindings: Option<Bindings>,
     pub autostart: Option<bool>,
     pub theme_color: Option<String>,
+    pub home: Option<HomeConfig>,
 }

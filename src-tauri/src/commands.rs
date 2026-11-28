@@ -280,21 +280,38 @@ pub fn report_metrics(
     None
 }
 
+/// Open the file picker, optionally narrowed to one kind of document.
+///
+/// Async because the Windows dialog is modal and pumps its own message loop: called
+/// synchronously on the main thread it blocks the event loop, and the window stops
+/// repainting for as long as the dialog is open.
+///
+/// `category` is what the home page's format cards pass, so clicking the XLS card
+/// offers only spreadsheets instead of every supported file.
 #[tauri::command]
-pub fn pick_file() -> Option<String> {
-    let picked = rfd::FileDialog::new()
-        .add_filter(
-            "教学文档",
-            &[
-                "pptx", "pptm", "ppsx", "pps", "ppt", "odp", "pdf", "docx", "doc", "xlsx", "xls",
-            ],
-        )
-        .add_filter("演示文稿", &["pptx", "pptm", "ppsx", "ppt", "odp"])
-        .add_filter("文档", &["docx", "doc"])
-        .add_filter("表格", &["xlsx", "xls"])
-        .add_filter("PDF", &["pdf"])
-        .pick_file()?;
-    Some(picked.to_string_lossy().to_string())
+pub async fn pick_file(category: Option<String>) -> Option<String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let mut dialog = rfd::FileDialog::new();
+        dialog = match category.as_deref() {
+            Some("ppt") => {
+                dialog.add_filter("演示文稿", &["pptx", "pptm", "ppsx", "pps", "ppt", "odp"])
+            }
+            Some("pdf") => dialog.add_filter("PDF", &["pdf"]),
+            Some("docx") => dialog.add_filter("文档", &["docx", "doc", "docm", "dotx"]),
+            Some("xls") => dialog.add_filter("表格", &["xlsx", "xls", "xlsm", "csv"]),
+            _ => dialog.add_filter(
+                "教学文档",
+                &[
+                    "pptx", "pptm", "ppsx", "pps", "ppt", "odp", "pdf", "docx", "doc", "xlsx",
+                    "xls", "csv",
+                ],
+            ),
+        };
+        dialog.pick_file().map(|p| p.to_string_lossy().to_string())
+    })
+    .await
+    .ok()
+    .flatten()
 }
 
 // ------------------------------------------------------------------ urls

@@ -72,6 +72,9 @@ pub fn apply_patch(current: &mut AppSettings, patch: SettingsPatch) {
     if let Some(v) = patch.theme_color {
         current.theme_color = v;
     }
+    if let Some(v) = patch.home {
+        current.home = v;
+    }
 }
 
 /// Read settings from arbitrary JSON, keeping a default for anything unusable.
@@ -113,6 +116,72 @@ pub fn parse_settings(value: &serde_json::Value) -> AppSettings {
     }
     if let Some(bindings) = value.get("bindings") {
         out.bindings = parse_bindings(bindings);
+    }
+    if let Some(home) = value.get("home") {
+        out.home = parse_home(home);
+    }
+    if let Some(v) = value.get("themeColor").and_then(|v| v.as_str()) {
+        // Anything that is not a colour would be written into a CSS variable and break the
+        // whole palette, so an unusable value keeps the default instead.
+        if is_css_colour(v) {
+            out.theme_color = v.to_string();
+        }
+    }
+    out
+}
+
+/// Whether a string is safe to put in a CSS variable as a colour.
+///
+/// Deliberately narrow: hex, or a bare colour function. A value carrying ; or } could
+/// escape the declaration and inject arbitrary rules.
+fn is_css_colour(value: &str) -> bool {
+    let v = value.trim();
+    if v.is_empty() || v.len() > 64 {
+        return false;
+    }
+    if let Some(hex) = v.strip_prefix('#') {
+        return (hex.len() == 3 || hex.len() == 6 || hex.len() == 8)
+            && hex.chars().all(|c| c.is_ascii_hexdigit());
+    }
+    let lower = v.to_ascii_lowercase();
+    let known = ["rgb(", "rgba(", "hsl(", "hsla(", "oklch(", "oklab(", "lab(", "lch("];
+    known.iter().any(|p| lower.starts_with(p))
+        && v.ends_with(')')
+        && !v.contains(';')
+        && !v.contains('}')
+        && !v.contains('{')
+}
+
+/// Read the home page configuration, keeping a default for any unusable field.
+fn parse_home(value: &serde_json::Value) -> crate::types::HomeConfig {
+    let mut out = crate::types::HomeConfig::default();
+    let text = |name: &str| {
+        value
+            .get(name)
+            .and_then(|v| v.as_str())
+            .map(str::to_string)
+    };
+    if let Some(v) = text("mode") {
+        out.mode = if v == "custom-html" {
+            crate::types::HomeMode::CustomHtml
+        } else {
+            crate::types::HomeMode::Builtin
+        };
+    }
+    if let Some(v) = text("title") {
+        out.title = v;
+    }
+    if let Some(v) = text("subtitle") {
+        out.subtitle = v;
+    }
+    if let Some(v) = text("idleImagePath") {
+        out.idle_image_path = v;
+    }
+    if let Some(v) = text("dragImagePath") {
+        out.drag_image_path = v;
+    }
+    if let Some(v) = text("customHtmlPath") {
+        out.custom_html_path = v;
     }
     out
 }

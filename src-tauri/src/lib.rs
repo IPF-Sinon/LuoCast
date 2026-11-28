@@ -106,6 +106,11 @@ pub fn run() {
         .register_uri_scheme_protocol("pptx", |ctx, request| {
             protocol::handle_pptx(ctx.app_handle(), &request)
         })
+        // The user's own home page assets. Serving them over http is what lets a local
+        // .html load its own css and images at all.
+        .register_uri_scheme_protocol("home", |ctx, request| {
+            protocol::handle_home(ctx.app_handle(), &request)
+        })
         .invoke_handler(tauri::generate_handler![
             commands::probe,
             commands::open,

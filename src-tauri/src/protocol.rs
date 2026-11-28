@@ -77,6 +77,79 @@ pub fn handle_pptx(app: &AppHandle, request: &Request<Vec<u8>>) -> Response<Vec<
 ///
 /// Without this the browser reports a bare "Failed to fetch" and the real request is
 /// never sent, which is exactly how the spike lost an afternoon.
+
+/// Serve the user's custom home page assets.
+///
+/// URL shapes:
+///   /asset/idle  and /asset/drag  — the user's replacement mascot images
+///   /custom/<relative path>       — files under the folder of the user's chosen HTML
+///
+/// The second form is why this exists: a local .html opened as file:// cannot fetch its own
+/// css or images under the webview's security model, so the host serves the folder over
+/// http instead. That makes path containment a security boundary rather than a tidiness
+/// rule, and it is enforced before anything is read from disk.
+pub fn handle_home(app: &AppHandle, request: &Request<Vec<u8>>) -> Response<Vec<u8>> {
+    if *request.method() == Method::OPTIONS {
+        return preflight();
+    }
+
+    let Some((head, rest)) = split_path(request.uri().path()) else {
+        return not_found("missing home path");
+    };
+
+    match head.as_str() {
+        "asset" => {
+            let settings = crate::settings::load(app);
+            let chosen = match rest.as_str() {
+                "idle" => &settings.home.idle_image_path,
+                "drag" => &settings.home.drag_image_path,
+                _ => return not_found("no such home asset"),
+            };
+            if chosen.is_empty() {
+                return not_found("no custom image is set");
+            }
+            let path = std::path::Path::new(chosen);
+            if !path.is_file() {
+                return not_found("the custom image is missing");
+            }
+            let mime = content_type_for(chosen);
+            serve_file_with_range(path, mime, request)
+        }
+        "custom" => {
+            let settings = crate::settings::load(app);
+            let entry = settings.home.custom_html_path;
+            if entry.is_empty() {
+                return not_found("no custom home page is set");
+            }
+            let entry_path = std::path::Path::new(&entry);
+            let Some(root) = entry_path.parent() else {
+                return not_found("the custom home page has no folder");
+            };
+            if rest.is_empty() || has_traversal(&rest) {
+                return bad_request("home path escapes the chosen folder");
+            }
+            let candidate = root.join(&rest);
+            // A symlink inside the folder can still point outside it, so the resolved path
+            // is checked rather than trusting the lexical one.
+            let Ok(resolved) = candidate.canonicalize() else {
+                return not_found("no such home file");
+            };
+            let Ok(root_real) = root.canonicalize() else {
+                return not_found("the custom home folder is missing");
+            };
+            if !resolved.starts_with(&root_real) {
+                return bad_request("home path escapes the chosen folder");
+            }
+            if !resolved.is_file() {
+                return not_found("no such home file");
+            }
+            let mime = content_type_for(&resolved.to_string_lossy());
+            serve_file_with_range(&resolved, mime, request)
+        }
+        _ => not_found("no such home route"),
+    }
+}
+
 fn preflight() -> Response<Vec<u8>> {
     Response::builder()
         .status(StatusCode::NO_CONTENT)
@@ -412,5 +485,31 @@ mod tests {
     #[test]
     fn unknown_parts_fall_back_to_octet_stream() {
         assert_eq!(content_type_for("ppt/media/blob.bin"), "application/octet-stream");
+    }
+
+    #[test]
+    fn a_percent_encoded_traversal_is_still_a_traversal() {
+        // split_path decodes before the check runs, so an encoded .. cannot slip past.
+        let (_, rest) = split_path("/custom/%2e%2e/secret.txt").expect("splits");
+        assert_eq!(rest, "../secret.txt");
+        assert!(has_traversal(&rest));
+    }
+
+    #[test]
+    fn a_plain_relative_path_is_not_a_traversal() {
+        assert!(!has_traversal("assets/style.css"));
+        assert!(!has_traversal("index.html"));
+        assert!(!has_traversal("a/b/c.png"));
+    }
+
+    #[test]
+    fn home_routes_split_into_a_head_and_the_rest() {
+        let (head, rest) = split_path("/asset/idle").expect("splits");
+        assert_eq!(head, "asset");
+        assert_eq!(rest, "idle");
+
+        let (head, rest) = split_path("/custom/sub/page.html").expect("splits");
+        assert_eq!(head, "custom");
+        assert_eq!(rest, "sub/page.html");
     }
 }
