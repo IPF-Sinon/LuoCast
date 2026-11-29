@@ -10,6 +10,12 @@
   display: flex;
   align-items: center;
   justify-content: center;
+  /* flex: 1 rather than height: 100% alone. The parent is a flex row, so an auto-width
+     child sized itself to its content and sat against the left edge: the column inside was
+     centred, but in a box the width of the mascot rather than of the window. */
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
   height: 100%;
   overflow: hidden;
   background: var(--bg-panel);
