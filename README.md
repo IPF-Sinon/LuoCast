@@ -1,74 +1,133 @@
-# PPT Player
+# 洛映 (LuoCast)
 
-Windows 桌面放映器。打开 PPT / PPTX / PPS / ODP / PDF，全屏演示，带左右导航栈与底部浮动工具栏。
-**不依赖本机 Office**：安装包内置 LibreOffice 引擎，离线可用。
+面向课堂的开源课件放映器。PPTX、Word、Excel、CSV 与 PDF 全部**原生秒开**，不装 Office，不联网。
+
+Windows 桌面应用，Tauri 2 + WebView2，安装包 4.6 MB 起。
+
+![主题色](https://img.shields.io/badge/主题色-天依蓝-66CCFF)
 
 ## 特性
 
-- 内容识别格式，不看扩展名；扩展名与实际不符时会提示
-- PPTX 走原生渲染：不解压、不转换、毫秒级打开，支持点击动画
-- 旧版 PPT / ODP 走内置 LibreOffice 转 PDF 后渲染，可一键在两种模式间切换
-- 进入放映不重开窗口、不重载 PDF，复用已挂载的文档
-- 批注与白板共用一套绘制内核，切回指针后笔迹保留
-- 多标签页：同窗口切换多份文稿，去重、可关闭
-- 预览页：缩略图栏、舞台、拖放打开、最近文件、醒目的「开始放映」
-- 放映页：与预览同一窗口，切全屏即放映；半透明悬浮工具栏、批注（颜色/粗细/撤销/清空）、
-  独立白板、页码指示、快捷键
-- 点击步进动画：题目先出，按下一页才显示答案/解析（原生引擎）
-- 路径动画与点击触发器：物体沿轨迹移动；点按钮只显示对应解析
-- 幻灯片转场：淡入/推入/擦除等，可在设置中关闭
-- 双版本：内置引擎完整版（离线全格式）与轻量版（按需下载引擎）
-- 转换结果按文件指纹缓存，可设上限，超出按最近最少使用淘汰
+### 全教学格式原生渲染
+
+| 格式 | 引擎 | 说明 |
+| --- | --- | --- |
+| `.pptx` `.pptm` `.ppsx` `.potx` | 原生 | 不解压、不转换，毫秒级打开 |
+| `.docx` `.docm` `.dotx` | 原生 | 段落样式、列表、表格合并、图片、分页 |
+| `.xlsx` `.xls` `.csv` | 原生 | 合并单元格、列宽、多工作表、GBK 自动解码 |
+| `.pdf` | 原生 | pdf.js 渲染 |
+| `.ppt` `.doc` `.odp` | LibreOffice | 旧版格式，按需下载兼容引擎 |
+
+格式按**文件内容**识别而非扩展名；名字与实际不符时会提示。
+
+PPTX 原生支持点击步进动画、路径动画、点击触发器与幻灯片转场。
+
+### 阅读与放映
+
+- **按类型绑定视图**：演示文稿默认幻灯片模式 + 标准底栏；文档、表格、PDF 默认单列竖屏 + 悬浮球
+- **单列竖屏**：页面连续排列铺满宽度，两指捏合缩放 50%–300%，可见页自动高清重绘
+- **悬浮球工具栏**：48px 磨砂圆球，可拖动贴边，展开画笔/橡皮/撤销/清屏/白板/切模式，落笔自动收起
+- **批注**：与内容等比锁定的墨迹层，滚动缩放不漂移；留边多页白板
+
+### 首页
+
+- 拖入文件时角色图立即切换姿态，虚线边框呼吸、光晕扩散——在松手之前就给出反馈
+- 2×2 格式卡片，各自筛选对应格式
+- 标题、提示语、角色图可换；或用**你自己的 HTML** 整体替换（见下）
+
+### 其他
+
+- **主题色**：默认天依蓝 `#66CCFF`，五个预设 + 自由取色，全局由一个变量派生
+- **开机预加载**：开启后登录时静默驻留托盘，课堂上双击文件瞬间打开
+- **多标签页**：首页即新标签页，`Ctrl+T` 新建，关闭最后一个文档落回首页
+- **双版本**：Lite（4.6 MB，全格式原生）与 Full（90 MB，内置引擎支持旧版格式）
+
+## 下载
+
+[最新版本](https://github.com/IPF-Sinon/LuoCast/releases/latest)
+
+- **Lite**：`LuoCast-Setup-x64-lite.exe` — 不含引擎，原生格式全部可用
+- **Full**：`LuoCast-Setup-x64-full.exe` — 内置 LibreOffice，旧版 `.ppt` / `.doc` / `.odp` 离线可用
+- **Engine**：`LuoCast-Engine-*.zip` — Lite 用户打开旧版格式时可一键下载
 
 ## 构建
 
-全部在 GitHub Actions 的 `windows-latest` 上执行，本地不产出构建物。
+构建全部在 GitHub Actions 的 `windows-latest` 上执行。
 
 ```bash
 pnpm install
-pnpm typecheck   # 主进程 + 渲染进程
-pnpm lint
-pnpm test        # 单元测试
-pnpm build       # 打包前构建
-pnpm package     # NSIS 安装包 + zip（需要内置引擎）
+pnpm typecheck    # tsc -p tsconfig.web.json && tsc -p tsconfig.node.json && tsc -p tsconfig.pptx.json
+pnpm lint         # eslint . --max-warnings 0
+pnpm test         # vitest run
+pnpm package:lite # 写入 lite variant 后打包 NSIS
+pnpm package:full # 写入 full variant 后打包 NSIS
 ```
 
-引擎由 `scripts/build-engine.ps1` 生成：下载 LibreOffice MSI、管理安装解包、裁剪、
-自包含化 VC++ 运行时、跑冒烟转换，最后压成 zip 供打包使用。
-
-裁剪不靠经验删文件：每个候选文件都先删掉、跑一次真实 pptx→PDF 转换，失败就还原。
-冒烟环节用 pdf.js 解析产出的 PDF，断言页数正确且首页有实际绘制内容，所以裁剪
-不可能悄悄破坏渲染。详见 [docs/COMPAT.md](docs/COMPAT.md)。
-
-## 发布
-
-打 tag 即可，或用 `workflow_dispatch` 指定 tag：
+Rust 侧：
 
 ```bash
-git tag v0.1.0 && git push origin v0.1.0
+cd src-tauri
+cargo test        # 144 个单元测试
+cargo check
 ```
 
-`release.yml` 会先复用 `ci.yml` 跑完整校验，再由 publish 作业打包并上传
-NSIS 安装包、免安装 zip 和 `sha256sums.txt`。默认直接发布，`draft` 输入可改成草稿。
-tag 必须与 `package.json` 的版本一致，否则构建失败。
-
-## 目录
+## 目录结构
 
 ```
-src/main/convert/   格式识别、引擎调用、缓存、转换流水线
-src/main/ipc/       IPC 处理器、app:// 协议、参数校验
-src/renderer/       预览页与放映页（React）
-src/shared/         跨进程类型、错误码、中文文案
-scripts/            引擎构建、fixture 生成、图标生成、pdf.js 资源拷贝
-docs/               架构、兼容性、界面规格
+src-tauri/            Rust 外壳
+  src/
+    lib.rs            窗口、托盘、单实例、URI 协议注册
+    commands.rs       IPC 命令面
+    protocol.rs       deck:// pptx:// home:// 协议与 MIME
+    zip_vfs.rs        ZIP 读取（中央目录、ZIP64）
+    detect.rs         按内容识别格式
+    spreadsheet.rs    calamine 表格解析 + GBK 解码
+    engine_*.rs       LibreOffice 定位、调用与下载
+    ink.rs settings.rs paths.rs log.rs types.rs
+  tauri.conf.json     lite 配置；tauri.full.conf.json 为 merge patch
+
+src/
+  renderer/src/       React 19 渲染进程
+    lib/pptx/         OOXML 演示文稿解析与动画
+    lib/docx/         OOXML 文档解析与排版
+    lib/sheet/        表格模型与窗口缓存
+    components/       HomeView DocxView SheetView SingleColumnView FloatingBallToolbar …
+    pages/            Preview Playback
+    platform/api.ts   宿主能力接缝（渲染进程不直接碰 Tauri）
+  shared/             两端共享的类型与格式表
 ```
 
-## 文档
+## 自定义 HTML 首页
 
-- [架构](docs/ARCHITECTURE.md)
-- [兼容性](docs/COMPAT.md)
-- [界面规格](docs/UI-SPEC.md)
+设置 → 首页 → 选择「自定义 HTML」，指向任意本地 `.html` 文件。该文件所在目录会通过
+`home://` 协议提供服务，因此页面可以正常加载自己的 css、js 与图片。
+
+**宿主 → 你的页面**（`window.addEventListener('message', ...)`）：
+
+```js
+// 拖拽状态
+{ source: 'luocast-host', type: 'drag-state', state: 'enter' | 'over' | 'leave' | 'drop' }
+// 主题色
+{ source: 'luocast-host', type: 'theme', accent: '#66CCFF' }
+```
+
+**你的页面 → 宿主**（`window.parent.postMessage(...)`）：
+
+```js
+{ source: 'luocast-home', type: 'pick-file', category?: 'ppt' | 'pdf' | 'docx' | 'xls' }
+{ source: 'luocast-home', type: 'open-settings' }
+{ source: 'luocast-home', type: 'open-about' }
+```
+
+完整示例见 `src/renderer/src/assets/example-home.html`。页面文件被移动或删除时自动回退内置首页。
+
+## 已知限制
+
+- `.xls`（BIFF8）不读取合并单元格与列宽，等宽无合并显示
+- SmartArt、图表、公式、OLE、EMF/WMF 非原生支持；含这些对象的幻灯片会提示可切换兼容模式
+- 音视频与超链接暂不重放
+- 加密文档需要本机安装 Office
 
 ## 许可
 
-MIT
+见 [LICENSE](LICENSE)。

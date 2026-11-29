@@ -467,9 +467,17 @@ pub fn set_lo_path(app: AppHandle, path: String) -> EngineStatus {
 }
 
 #[tauri::command]
-pub fn pick_lo_path() -> Option<String> {
-    let picked = rfd::FileDialog::new().pick_folder()?;
-    Some(picked.to_string_lossy().to_string())
+pub async fn pick_lo_path() -> Option<String> {
+    // Same reason as the other pickers: the folder dialog is modal and pumps its own
+    // message loop, so calling it on the main thread freezes the window until it closes.
+    tauri::async_runtime::spawn_blocking(|| {
+        rfd::FileDialog::new()
+            .pick_folder()
+            .map(|p| p.to_string_lossy().to_string())
+    })
+    .await
+    .ok()
+    .flatten()
 }
 
 /// The engine package this build can download.

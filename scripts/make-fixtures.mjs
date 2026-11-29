@@ -17,6 +17,9 @@ async function build16x9() {
 
   const cover = pptx.addSlide()
   cover.background = { color: 'FFFFFF' }
+  // A made-up school. The fixture used to name a real one, which put a real institution
+  // and its staff into every screenshot and into the repository itself. A fixture is
+  // shared, published and regenerated, so it must not carry anyone's identity.
   cover.addText('示范中学', { x: 1.0, y: 0.7, w: 8, h: 0.6, fontSize: 28, bold: true, color: '111111' })
   cover.addText('Demonstration Secondary School', { x: 1.0, y: 1.22, w: 8, h: 0.4, fontSize: 14, color: '444444' })
   cover.addText('高三语文一轮复习 · 古代诗歌阅读专题', { x: 1.0, y: 1.8, w: 8.5, h: 0.5, fontSize: 18, color: '2F5597' })
