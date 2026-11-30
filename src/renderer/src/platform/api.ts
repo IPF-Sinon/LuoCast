@@ -144,7 +144,6 @@ export interface PlatformApi {
   engineDownload(): Promise<{ ok: boolean; message: string }>
   engineDownloadCancel(): Promise<void>
   /** Remove an engine this app downloaded. A user-installed one is left alone. */
-  engineUninstall(): Promise<EngineStatus>
   onEngineDownload(cb: (progress: EngineDownloadProgress) => void): () => void
   recheckEngine(): Promise<EngineStatus>
 
@@ -401,7 +400,6 @@ const tauriApi: PlatformApi = {
     }
   },
 
-  engineUninstall: () => call<EngineStatus>('engine_uninstall'),
   engineDownloadCancel: () => call<void>('engine_download_cancel'),
   onEngineDownload: (cb) => subscribe<EngineDownloadProgress>(EVENTS.engineDownload, cb),
   recheckEngine: () => call<EngineStatus>('recheck_engine'),

@@ -3,7 +3,6 @@ import type {
   AppSettings,
   CategoryBinding,
   DocumentCategory,
-  EngineStatus,
   ReaderBackground
 } from '@shared/types'
 import { zh } from '@shared/strings.zh'
@@ -37,8 +36,6 @@ interface SettingsSheetProps {
 export function SettingsSheet({ open, onClose, onSaved }: SettingsSheetProps) {
   const [settings, setSettings] = useState<AppSettings | null>(null)
   const [busy, setBusy] = useState(false)
-  /** Where the compatibility engine came from, so the sheet can offer the right actions. */
-  const [engine, setEngine] = useState<EngineStatus | null>(null)
 
   useEffect(() => {
     if (!open) return
@@ -46,14 +43,6 @@ export function SettingsSheet({ open, onClose, onSaved }: SettingsSheetProps) {
     void platform().getSettings().then((value) => {
       if (!cancelled) setSettings(value)
     })
-    // Probing the engine walks the filesystem and may launch a version check, so it runs
-    // alongside the settings read rather than holding the sheet closed until it finishes.
-    void platform()
-      .engineStatus()
-      .then((value) => {
-        if (!cancelled) setEngine(value)
-      })
-      .catch(() => undefined)
     return () => {
       cancelled = true
     }
@@ -495,52 +484,6 @@ export function SettingsSheet({ open, onClose, onSaved }: SettingsSheetProps) {
           )}
 
 
-          <div className="sheet-row">
-            <div>
-              <label>兼容引擎</label>
-              <p className="sheet-hint" data-testid="engine-detail">
-                {engine ? engine.detail || engine.path || '未检测到' : '检测中…'}
-              </p>
-            </div>
-            <div className="sheet-actions">
-              <button
-                type="button"
-                className="btn"
-                disabled={busy}
-                data-testid="engine-recheck"
-                onClick={() =>
-                  void platform()
-                    .engineStatus()
-                    .then(setEngine)
-                    .catch(() => undefined)
-                }
-              >
-                重新检测
-              </button>
-              {/* Only a copy this app downloaded is ours to remove. An engine the user
-                  installed themselves belongs to them, and the button would be a way to
-                  delete a program we did not install. */}
-              {engine?.origin === 'path' && (
-                <button
-                  type="button"
-                  className="btn"
-                  disabled={busy}
-                  data-testid="engine-uninstall"
-                  onClick={() => {
-                    if (!window.confirm('卸载已下载的兼容引擎？旧版 .ppt / .doc / .odp 将无法打开。')) {
-                      return
-                    }
-                    void platform()
-                      .engineUninstall()
-                      .then(setEngine)
-                      .catch(() => undefined)
-                  }}
-                >
-                  卸载兼容引擎
-                </button>
-              )}
-            </div>
-          </div>
           <div className="sheet-row">
             <div>
               <label>诊断</label>

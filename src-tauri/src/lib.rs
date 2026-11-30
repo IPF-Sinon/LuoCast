@@ -140,7 +140,6 @@ pub fn run() {
             commands::pick_lo_path,
             commands::engine_download,
             commands::engine_download_cancel,
-            commands::engine_uninstall,
             commands::recheck_engine,
             commands::open_log,
             commands::reveal_cache,

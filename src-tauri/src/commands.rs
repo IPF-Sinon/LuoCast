@@ -467,43 +467,6 @@ pub fn engine_status(app: AppHandle) -> EngineStatus {
     engine_resolve::resolve_engine(&app)
 }
 
-/// Remove an on-demand engine download.
-///
-/// Only the copy this app downloaded is removed. An engine the user installed themselves —
-/// LibreOffice from an installer, or a folder they pointed at — is theirs, and deleting it
-/// would be deleting a program the app did not install. The check is on the path, not on a
-/// flag: whatever sits under our own engine directory is ours to remove.
-///
-/// Returns the engine status afterwards, so the caller does not have to ask again and race
-/// with the removal.
-#[tauri::command]
-pub async fn engine_uninstall(app: AppHandle) -> Result<EngineStatus, String> {
-    let dir = paths::downloaded_engine_dir(&app);
-    let parent = dir.parent().map(|p| p.to_path_buf());
-
-    let removed = tauri::async_runtime::spawn_blocking(move || -> std::io::Result<bool> {
-        if !dir.is_dir() {
-            return Ok(false);
-        }
-        std::fs::remove_dir_all(&dir)?;
-        Ok(true)
-    })
-    .await
-    .map_err(|e| e.to_string())?
-    .map_err(|e| format!("could not remove the engine: {e}"))?;
-
-    // The parent `engine` directory is left in place when it still holds anything else; an
-    // empty one would just be recreated on the next download.
-    if let Some(parent) = parent {
-        let _ = std::fs::remove_dir(parent);
-    }
-
-    if removed {
-        crate::logln!("[engine] removed the downloaded engine");
-    }
-    Ok(engine_resolve::resolve_engine(&app))
-}
-
 #[tauri::command]
 pub fn engine_variant() -> EngineVariant {
     // The lite build ships without the engine; the variant is baked in at build time.
