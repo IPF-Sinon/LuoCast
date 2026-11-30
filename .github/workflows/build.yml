@@ -480,12 +480,12 @@ jobs:
               ForEach-Object { Write-Host ('  ' + $_.Name + ': ' + [math]::Round($_.Length / 1MB, 1) + ' MB') }
             throw ('lite installer is ' + $liteMb + ' MB, the budget is 20 MB')
           }
-          Copy-Item $installer.FullName "artifacts/LuoCast-${{ needs.version.outputs.tag }}-x64-lite-Setup.exe" -Force
+          Copy-Item $installer.FullName "artifacts/LuoCast-${{ steps.ver.outputs.tag }}-x64-lite-Setup.exe" -Force
 
           # The lite portable is a single .exe. It used to be a zip wrapping one file plus
           # engine.json; the manifest is compiled into the binary now, so there is nothing
           # left to wrap.
-          Copy-Item 'src-tauri/target/release/LuoCast.exe' "artifacts/LuoCast-${{ needs.version.outputs.tag }}-x64-lite-portable.exe" -Force
+          Copy-Item 'src-tauri/target/release/LuoCast.exe' "artifacts/LuoCast-${{ steps.ver.outputs.tag }}-x64-lite-portable.exe" -Force
 
           # The lite package must not carry an engine. If it does, the two variants
           # have collapsed into one and the on-demand download path is dead code.
@@ -545,14 +545,14 @@ jobs:
           $fullMb = [math]::Round($installer.Length / 1MB, 2)
           Write-Host ('full installer: {0} MB' -f $fullMb)
           ('FULL_INSTALLER_MB=' + $fullMb) | Out-File -FilePath $env:GITHUB_STEP_SUMMARY -Append -Encoding utf8
-          Copy-Item $installer.FullName "artifacts/LuoCast-${{ needs.version.outputs.tag }}-x64-full-Setup.exe" -Force
+          Copy-Item $installer.FullName "artifacts/LuoCast-${{ steps.ver.outputs.tag }}-x64-full-Setup.exe" -Force
 
           $stage = Join-Path ${{ runner.temp }} 'full-zip'
           if (Test-Path $stage) { Remove-Item -Recurse -Force $stage }
           New-Item -ItemType Directory -Force -Path $stage | Out-Null
           Copy-Item 'src-tauri/target/release/LuoCast.exe' $stage
           Copy-Item 'src-tauri/target/release/lo' $stage -Recurse
-          Compress-Archive -Path (Join-Path $stage '*') -DestinationPath "artifacts/LuoCast-${{ needs.version.outputs.tag }}-x64-full-portable.zip" -CompressionLevel Optimal -Force
+          Compress-Archive -Path (Join-Path $stage '*') -DestinationPath "artifacts/LuoCast-${{ steps.ver.outputs.tag }}-x64-full-portable.zip" -CompressionLevel Optimal -Force
           Write-Host 'full artifacts packaged'
 
       - name: Report artifact sizes
