@@ -85,10 +85,12 @@ jobs:
           key: tauri-rust-${{ hashFiles('src-tauri/Cargo.toml', 'src-tauri/build.rs') }}
           restore-keys: tauri-rust-
 
-      - name: Icon and frontend placeholder
+      - name: Frontend placeholder
         shell: pwsh
         run: |
-          node scripts/make-tauri-icon.mjs
+          # The committed icon.ico is the real multi-size artwork and is used as-is. This
+          # step used to overwrite it with a generated 32x32 solid square on every run,
+          # so every build shipped the placeholder instead of the icon.
           # generate_context! reads the frontend dist at compile time and panics when
           # it is missing. The Rust job does not build the UI, so a placeholder is
           # written here; the packaging job builds the real one.
@@ -252,10 +254,6 @@ jobs:
           path: resources/lo
           key: tauri-lo-tree-${{ hashFiles('resources/engine.json', 'scripts/prune-engine.ps1', 'scripts/build-engine.ps1') }}
           restore-keys: tauri-lo-tree-
-
-      - name: Icon
-        shell: pwsh
-        run: node scripts/make-tauri-icon.mjs
 
       - run: pnpm install --frozen-lockfile
 
