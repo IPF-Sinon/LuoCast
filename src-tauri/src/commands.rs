@@ -535,8 +535,19 @@ pub fn engine_manifest(app: &AppHandle) -> Option<serde_json::Value> {
             return Some(value);
         }
     }
-    None
+    // Last resort: the copy compiled into the binary.
+    //
+    // Without this a portable build is not portable — the manifest was a separate file that
+    // had to travel beside the .exe, which forced the release to ship a zip for something
+    // that is meant to be one file you can copy to a USB stick and run.
+    serde_json::from_str::<serde_json::Value>(BUNDLED_ENGINE_MANIFEST).ok()
 }
+
+/// The manifest as it was at build time.
+///
+/// Embedded rather than read so a single .exe is self-sufficient. A copy beside the binary
+/// still wins, which is what lets a release override the address without a rebuild.
+const BUNDLED_ENGINE_MANIFEST: &str = include_str!("../../resources/engine.json");
 
 /// Read a download source out of a manifest value.
 ///

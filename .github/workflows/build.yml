@@ -480,24 +480,17 @@ jobs:
               ForEach-Object { Write-Host ('  ' + $_.Name + ': ' + [math]::Round($_.Length / 1MB, 1) + ' MB') }
             throw ('lite installer is ' + $liteMb + ' MB, the budget is 20 MB')
           }
-          Copy-Item $installer.FullName 'artifacts/LuoCast-Setup-x64-lite.exe' -Force
+          Copy-Item $installer.FullName "artifacts/LuoCast-${{ needs.version.outputs.tag }}-x64-lite-Setup.exe" -Force
 
-          $stage = Join-Path ${{ runner.temp }} 'lite-zip'
-          if (Test-Path $stage) { Remove-Item -Recurse -Force $stage }
-          New-Item -ItemType Directory -Force -Path $stage | Out-Null
-          Copy-Item 'src-tauri/target/release/LuoCast.exe' $stage
-          if (Test-Path 'src-tauri/target/release/resources') {
-            Copy-Item 'src-tauri/target/release/resources' $stage -Recurse
-          }
-          Compress-Archive -Path (Join-Path $stage '*') -DestinationPath 'artifacts/LuoCast-x64-lite.zip' -CompressionLevel Optimal -Force
+          # The lite portable is a single .exe. It used to be a zip wrapping one file plus
+          # engine.json; the manifest is compiled into the binary now, so there is nothing
+          # left to wrap.
+          Copy-Item 'src-tauri/target/release/LuoCast.exe' "artifacts/LuoCast-${{ needs.version.outputs.tag }}-x64-lite-portable.exe" -Force
 
           # The lite package must not carry an engine. If it does, the two variants
           # have collapsed into one and the on-demand download path is dead code.
-          $check = Join-Path ${{ runner.temp }} 'lite-check'
-          if (Test-Path $check) { Remove-Item -Recurse -Force $check }
-          Expand-Archive -Path 'artifacts/LuoCast-x64-lite.zip' -DestinationPath $check -Force
-          if (Test-Path (Join-Path $check 'lo')) { throw 'lite zip contains a bundled engine' }
-          if (Test-Path (Join-Path $check 'resources/lo')) { throw 'lite zip contains a bundled engine' }
+          if (Test-Path 'src-tauri/target/release/resources/lo') { throw 'lite build carries a bundled engine' }
+          if (Test-Path 'src-tauri/target/release/lo') { throw 'lite build carries a bundled engine' }
           Write-Host 'lite artifacts verified'
 
       - name: Build full
@@ -552,14 +545,14 @@ jobs:
           $fullMb = [math]::Round($installer.Length / 1MB, 2)
           Write-Host ('full installer: {0} MB' -f $fullMb)
           ('FULL_INSTALLER_MB=' + $fullMb) | Out-File -FilePath $env:GITHUB_STEP_SUMMARY -Append -Encoding utf8
-          Copy-Item $installer.FullName 'artifacts/LuoCast-Setup-x64-full.exe' -Force
+          Copy-Item $installer.FullName "artifacts/LuoCast-${{ needs.version.outputs.tag }}-x64-full-Setup.exe" -Force
 
           $stage = Join-Path ${{ runner.temp }} 'full-zip'
           if (Test-Path $stage) { Remove-Item -Recurse -Force $stage }
           New-Item -ItemType Directory -Force -Path $stage | Out-Null
           Copy-Item 'src-tauri/target/release/LuoCast.exe' $stage
           Copy-Item 'src-tauri/target/release/lo' $stage -Recurse
-          Compress-Archive -Path (Join-Path $stage '*') -DestinationPath 'artifacts/LuoCast-x64-full.zip' -CompressionLevel Optimal -Force
+          Compress-Archive -Path (Join-Path $stage '*') -DestinationPath "artifacts/LuoCast-${{ needs.version.outputs.tag }}-x64-full-portable.zip" -CompressionLevel Optimal -Force
           Write-Host 'full artifacts packaged'
 
       - name: Report artifact sizes
@@ -643,22 +636,29 @@ jobs:
           # without it must still publish the lite build rather than fail here.
           fail_on_unmatched_files: false
           files: |
-            artifacts/LuoCast-Setup-x64-lite.exe
-            artifacts/LuoCast-x64-lite.zip
-            artifacts/LuoCast-Setup-x64-full.exe
-            artifacts/LuoCast-x64-full.zip
+            artifacts/LuoCast-*-x64-lite-Setup.exe
+            artifacts/LuoCast-*-x64-lite-portable.exe
+            artifacts/LuoCast-*-x64-full-Setup.exe
+            artifacts/LuoCast-*-x64-full-portable.zip
             artifacts/LuoCast-Engine-*.zip
             artifacts/sha256sums.txt
           body: |
             洛映 LuoCast — a classroom presentation player.
 
-            Lite (LuoCast-Setup-x64-lite.exe): the app alone. PPTX, DOCX, XLSX/XLS,
-            CSV and PDF all open natively and offline, with no engine and nothing to
-            download. Legacy .ppt, .doc and .odp offer to fetch the compatibility
-            engine on first use.
+            Every file name carries the version, so a download is identifiable once it is
+            out of the browser.
 
-            Full (LuoCast-Setup-x64-full.exe): ships the pruned LibreOffice engine, so
-            the legacy formats work offline too.
+            Lite — the app alone. PPTX, DOCX, XLSX/XLS, CSV and PDF all open natively and
+            offline, with no engine and nothing to download. Legacy .ppt, .doc and .odp
+            offer to fetch the compatibility engine on first use.
+              * ...-x64-lite-Setup.exe — installer
+              * ...-x64-lite-portable.exe — a single file, no install
+
+            Full — ships the pruned LibreOffice engine, so the legacy formats work offline
+            too.
+              * ...-x64-full-Setup.exe — installer
+              * ...-x64-full-portable.zip — the engine is a directory of files, so this one
+                stays a zip
 
             sha256sums.txt covers every file above.
         env:
