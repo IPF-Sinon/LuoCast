@@ -530,6 +530,18 @@ export default function PreviewPage() {
         onNewTab={() => useAppStore.getState().openHomeTab()}
         onPick={() => void pick()}
         onSettings={() => setSettingsOpen(true)}
+        // Only offered for a document that has a reading mode at all: a slide deck has no
+        // column layout, and the home tab has no document.
+        viewMode={tab && tab.kind === 'document' ? binding?.viewMode ?? 'slide' : undefined}
+        onViewMode={
+          boundCategory && binding
+            ? (mode) => {
+                const next = { ...bindings!, [boundCategory]: { ...binding, viewMode: mode } }
+                setBindings(next)
+                void platform().setSettings({ bindings: next })
+              }
+            : undefined
+        }
       />
 
       {tab?.kind === 'home' ? (
@@ -560,12 +572,6 @@ export default function PreviewPage() {
               .catch(() => {
                 // The shell refused; leave the flag alone rather than lying about it.
               })
-          }}
-          onSwitchToSlides={() => {
-            if (!boundCategory) return
-            const next = { ...bindings!, [boundCategory]: { ...binding, viewMode: 'slide' as const } }
-            setBindings(next)
-            void platform().setSettings({ bindings: next })
           }}
         />
       ) : (

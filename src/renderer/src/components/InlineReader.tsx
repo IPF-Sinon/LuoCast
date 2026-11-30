@@ -1,7 +1,7 @@
 import { useCallback, useMemo, useRef, useState } from 'react'
 import type { ReactNode } from 'react'
 import { categoryOf } from '@shared/formats'
-import type { CategoryBinding, InkStroke, ToolbarStyle, ViewMode } from '@shared/types'
+import type { CategoryBinding, InkStroke } from '@shared/types'
 import { useAppStore } from '../store'
 import { platform } from '../platform/api'
 import { RenderQueue } from '../lib/render'
@@ -28,8 +28,6 @@ export interface InlineReaderProps {
   binding: CategoryBinding
   /** Fullscreen belongs to the shell; the ball only asks for a change. */
   onToggleFullscreen: () => void
-  /** The ball offers this; the reader is already in single-column, so it returns to slides. */
-  onSwitchToSlides: () => void
 }
 
 /**
@@ -46,8 +44,7 @@ export interface InlineReaderProps {
 export function InlineReader({
   tab,
   binding,
-  onToggleFullscreen,
-  onSwitchToSlides
+  onToggleFullscreen
 }: InlineReaderProps): React.JSX.Element {
   const category = categoryOf(tab.filePath)
   const isNative = tab.engineMode === 'native-pptx'
@@ -155,6 +152,7 @@ export function InlineReader({
         tool={tool === 'eraser' ? 'eraser' : 'pen'}
         color={penColor}
         widthPx={penWidth}
+        palmThreshold={40}
         onCommitStroke={commitStroke}
         initialPage={tab.currentPage}
         onVisiblePage={(page) => useAppStore.getState().setPage(tab.tabId, page)}
@@ -189,8 +187,6 @@ export function InlineReader({
         visible
         expanded={expanded}
         popover={popover}
-        viewMode="single-column"
-        toolbarStyle={'fab' as ToolbarStyle}
         position={fabPosition}
         onPosition={setFabPosition}
         onToggle={() => setExpanded((open) => !open)}
@@ -220,8 +216,6 @@ export function InlineReader({
           setBoardOpen((open) => !open)
           setExpanded(false)
         }}
-        onViewMode={(_mode: ViewMode) => onSwitchToSlides()}
-        onToolbarStyle={() => undefined}
         onEnd={onToggleFullscreen}
       />
     </div>

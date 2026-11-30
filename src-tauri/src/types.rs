@@ -164,6 +164,11 @@ pub struct AppSettings {
     pub reader_background: ReaderBackground,
     /// Used when `reader_background` is Custom.
     pub reader_background_custom: String,
+    /// Contact size, in CSS pixels, at which a touch counts as a palm rather than a finger.
+    ///
+    /// Configurable because "a hand resting on the screen" is a different size on a 55-inch
+    /// classroom panel and on a 13-inch tablet.
+    pub palm_threshold: u32,
     /// The home page: what it says, what it shows, and whether it is the user's own HTML.
     pub home: HomeConfig,
     /// Where the window was and how big it was when it last closed.
@@ -384,6 +389,7 @@ impl Default for AppSettings {
             theme_color: DEFAULT_THEME_COLOR.to_string(),
             reader_background: ReaderBackground::default(),
             reader_background_custom: String::new(),
+            palm_threshold: 40,
             home: HomeConfig::default(),
             window: WindowState::default(),
         }
@@ -535,6 +541,7 @@ pub struct SettingsPatch {
     pub theme_color: Option<String>,
     pub reader_background: Option<ReaderBackground>,
     pub reader_background_custom: Option<String>,
+    pub palm_threshold: Option<u32>,
     pub home: Option<HomeConfig>,
     pub window: Option<WindowState>,
 }

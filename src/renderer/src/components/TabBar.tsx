@@ -1,5 +1,6 @@
+import type { ViewMode } from '@shared/types'
 import type { TabItem } from '../lib/tabs'
-import { Folder, Settings } from './icons'
+import { Folder, Grid, Settings } from './icons'
 
 interface TabBarProps {
   tabs: TabItem[]
@@ -17,6 +18,15 @@ interface TabBarProps {
   onNewTab: () => void
   onPick: () => void
   onSettings: () => void
+  /**
+   * Switch how the open document is laid out.
+   *
+   * Lives here rather than in the floating ball: the ball is for annotating during a lesson,
+   * and reading mode is a preference set once rather than a pen stroke. Keeping it in the
+   * ball also made that menu longer than the tools it exists to hold.
+   */
+  viewMode?: ViewMode
+  onViewMode?: (mode: ViewMode) => void
 }
 
 /** Status dot on a tab: converting, partial, ready or failed. */
@@ -41,7 +51,9 @@ export function TabBar({
   onClose,
   onNewTab,
   onPick,
-  onSettings
+  onSettings,
+  viewMode,
+  onViewMode
 }: TabBarProps) {
   return (
     <div className="topbar" data-testid="tabbar">
@@ -100,6 +112,19 @@ export function TabBar({
         >
           <Folder size={17} />
         </button>
+        {onViewMode && (
+          <button
+            type="button"
+            className="icon-btn"
+            title={viewMode === 'single-column' ? '切换为单页' : '切换为单栏'}
+            aria-label="切换阅读方式"
+            data-testid="toggle-view-mode"
+            data-mode={viewMode ?? 'slide'}
+            onClick={() => onViewMode(viewMode === 'single-column' ? 'slide' : 'single-column')}
+          >
+            <Grid size={17} />
+          </button>
+        )}
         <button
           type="button"
           className="icon-btn"

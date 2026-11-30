@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import type { PointerEvent as ReactPointerEvent, ReactNode } from 'react'
-import type { ToolbarStyle, ViewMode } from '@shared/types'
 import { Board, EndShow, Eraser, Pen, Pointer, Trash, Undo } from './icons'
+import appIcon from '../assets/app-icon.png'
 import { EraserPopover, PenPopover } from './InkPopover'
 import type { PlayTool } from './PlayToolbar'
 
@@ -17,6 +17,13 @@ const BALL = 48
 const EDGE_GAP = 20
 /** Movement under this is a click, not a drag. */
 const DRAG_THRESHOLD = 4
+/** 
+ * How far from the ball's centre the arc buttons sit. 
+ * 
+ * Far enough that a 34px button clears the 48px ball with a small gap, close enough that the 
+ * whole cluster stays under a thumb. Much larger and the topmost button leaves a short window. 
+ */ 
+const ARC_RADIUS = 74
 /** How long the click that ends a drag is swallowed for. */
 const DRAG_CLICK_MS = 400
 
@@ -32,8 +39,6 @@ export interface FloatingBallToolbarProps {
   /** False while a stroke is being drawn: the ball gets out of the way of the pen. */
   expanded: boolean
   popover: 'pen' | 'eraser' | null
-  viewMode: ViewMode
-  toolbarStyle: ToolbarStyle
   /** Saved position from the settings layer; null means the default corner. */
   position: FabPosition | null
   onPosition: (position: FabPosition) => void
@@ -46,8 +51,6 @@ export interface FloatingBallToolbarProps {
   onUndo: () => void
   onClear: () => void
   onToggleBoard: () => void
-  onViewMode: (mode: ViewMode) => void
-  onToolbarStyle: (style: ToolbarStyle) => void
   onEnd: () => void
 }
 
@@ -108,9 +111,7 @@ export function FloatingBallToolbar(props: FloatingBallToolbarProps) {
     eraserSize,
     visible,
     expanded,
-    popover,
-    viewMode,
-    toolbarStyle
+    popover
   } = props
 
   const rootRef = useRef<HTMLDivElement | null>(null)
@@ -202,6 +203,63 @@ export function FloatingBallToolbar(props: FloatingBallToolbarProps) {
     { id: 'eraser', label: '橡皮', icon: <Eraser size={18} />, testId: 'fab-tool-eraser' }
   ]
 
+
+  /**
+   * Everything the ball can do, as data rather than markup.
+   *
+   * The buttons are placed on an arc, so their order matters and their count decides the
+   * spacing. A list makes both obvious; the previous hand-written sequence of buttons and
+   * separators could not be positioned without counting elements.
+   */
+  const actions: Array<{
+    id: string
+    label: string
+    icon: ReactNode
+    testId: string
+    active?: boolean
+    disabled?: boolean
+    onClick: () => void
+  }> = [
+    ...tools.map((item) => ({
+      id: item.id,
+      label: item.label,
+      icon: item.icon,
+      testId: item.testId,
+      active: tool === item.id,
+      onClick: () => pickTool(item.id)
+    })),
+    {
+      id: 'undo',
+      label: '撤销（Ctrl+Z）',
+      icon: <Undo size={18} />,
+      testId: 'fab-undo',
+      disabled: !canUndo,
+      onClick: props.onUndo
+    },
+    {
+      id: 'clear',
+      label: '清空（可撤销）',
+      icon: <Trash size={18} />,
+      testId: 'fab-clear',
+      onClick: props.onClear
+    },
+    {
+      id: 'board',
+      label: '白板（D）',
+      icon: <Board size={18} />,
+      testId: 'fab-board',
+      active: boardOpen,
+      onClick: props.onToggleBoard
+    },
+    {
+      id: 'end',
+      label: '结束放映',
+      icon: <EndShow size={18} />,
+      testId: 'fab-end',
+      onClick: props.onEnd
+    }
+  ]
+
   // Which side the menu grows towards. Derived from the saved position rather than
   // from the DOM, so the first render already agrees with the last snap.
   const side = position.x + BALL / 2 < (typeof window === 'undefined' ? 0 : window.innerWidth / 2) ? 'left' : 'right'
@@ -219,103 +277,38 @@ export function FloatingBallToolbar(props: FloatingBallToolbarProps) {
     >
       {expanded ? (
         <div className="fab-menu" data-testid="fab-menu" role="menu">
-          {tools.map((item) => (
-            <button
-              key={item.id}
-              type="button"
-              role="menuitem"
-              className="fab-item"
-              data-active={tool === item.id}
-              title={item.label}
-              aria-label={item.label}
-              aria-pressed={tool === item.id}
-              data-testid={item.testId}
-              onClick={() => pickTool(item.id)}
-            >
-              {item.icon}
-            </button>
-          ))}
-
-          <span className="fab-sep" aria-hidden="true" />
-
-          <button
-            type="button"
-            role="menuitem"
-            className="fab-item"
-            title="撤销（Ctrl+Z）"
-            aria-label="撤销"
-            data-testid="fab-undo"
-            disabled={!canUndo}
-            onClick={props.onUndo}
-          >
-            <Undo size={18} />
-          </button>
-          <button
-            type="button"
-            role="menuitem"
-            className="fab-item"
-            title="清空（可撤销）"
-            aria-label="清空"
-            data-testid="fab-clear"
-            onClick={props.onClear}
-          >
-            <Trash size={18} />
-          </button>
-
-          <span className="fab-sep" aria-hidden="true" />
-
-          <button
-            type="button"
-            role="menuitem"
-            className="fab-item"
-            data-active={boardOpen}
-            title="白板（D）"
-            aria-label="白板"
-            aria-pressed={boardOpen}
-            data-testid="fab-board"
-            onClick={props.onToggleBoard}
-          >
-            <Board size={18} />
-          </button>
-
-          <span className="fab-sep" aria-hidden="true" />
-
-          <button
-            type="button"
-            role="menuitem"
-            className="fab-item fab-item-text"
-            title="切换阅读方式：单栏 / 单页"
-            aria-label="切换阅读方式"
-            data-testid="fab-view-mode"
-            onClick={() => props.onViewMode(viewMode === 'single-column' ? 'slide' : 'single-column')}
-          >
-            {viewMode === 'single-column' ? '单栏' : '单页'}
-          </button>
-          <button
-            type="button"
-            role="menuitem"
-            className="fab-item fab-item-text"
-            title="切换工具条：浮球 / 工具条"
-            aria-label="切换工具条样式"
-            data-testid="fab-toolbar-style"
-            onClick={() => props.onToolbarStyle(toolbarStyle === 'fab' ? 'bar' : 'fab')}
-          >
-            {toolbarStyle === 'fab' ? '浮球' : '工具条'}
-          </button>
-
-          <span className="fab-sep" aria-hidden="true" />
-
-          <button
-            type="button"
-            role="menuitem"
-            className="fab-item fab-item-end"
-            title="结束放映"
-            aria-label="结束放映"
-            data-testid="fab-end"
-            onClick={props.onEnd}
-          >
-            <EndShow size={18} />
-          </button>
+          {actions.map((item, index) => {
+            // Position around the ball's inner half-circle. The arc opens away from the
+            // edge the ball is snapped to, so the buttons always grow into the window.
+            const step = Math.PI / (actions.length + 1)
+            const angle = side === 'right' ? Math.PI + step * (index + 1) : -step * (index + 1)
+            const radius = ARC_RADIUS
+            const x = Math.cos(angle) * radius
+            const y = Math.sin(angle) * radius
+            return (
+              <button
+                key={item.id}
+                type="button"
+                role="menuitem"
+                className="fab-item fab-item-arc"
+                data-active={item.active}
+                title={item.label}
+                aria-label={item.label}
+                aria-pressed={item.active}
+                data-testid={item.testId}
+                disabled={item.disabled}
+                style={{
+                  // Centred on the arc point, then offset by the item's own half size.
+                  transform: 'translate(-50%, -50%) translate(' + x + 'px, ' + y + 'px)',
+                  // Stagger so the buttons appear in order rather than all at once.
+                  animationDelay: index * 20 + 'ms'
+                }}
+                onClick={item.onClick}
+              >
+                {item.icon}
+              </button>
+            )
+          })}
         </div>
       ) : null}
 
@@ -341,6 +334,7 @@ export function FloatingBallToolbar(props: FloatingBallToolbarProps) {
           }
         }}
       >
+        <img className="fab-ball-icon" src={appIcon} alt="" draggable={false} aria-hidden="true" />
         <span className="fab-ball-dot" data-active={tool !== 'pointer'} aria-hidden="true" />
       </div>
 

@@ -62,6 +62,9 @@ export interface SingleColumnViewProps {
   tool: 'pen' | 'eraser'
   color: string
   widthPx: number
+  /** Contact size at which a touch counts as a palm. */
+  palmThreshold?: number
+  onPalmChange?: (active: boolean) => void
   onCommitStroke: (pageIndex: number, stroke: InkStroke) => void
   /** The page the reader should land on when the column appears. */
   initialPage: number
@@ -114,6 +117,8 @@ export function SingleColumnView(props: SingleColumnViewProps) {
     tool,
     color,
     widthPx,
+    palmThreshold,
+    onPalmChange,
     onCommitStroke,
     initialPage,
     onVisiblePage,
@@ -460,6 +465,8 @@ export function SingleColumnView(props: SingleColumnViewProps) {
               tool={tool}
               color={color}
               widthPx={widthPx}
+              palmThreshold={palmThreshold}
+              onPalmChange={onPalmChange}
               onCommit={(stroke) => onCommitStroke(index, stroke)}
             />
           ) : null}

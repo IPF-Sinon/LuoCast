@@ -626,18 +626,14 @@
 /* The menu grows out of the ball towards the middle of the window. */
 .fab-menu {
   position: absolute;
-  bottom: 0;
-  display: flex;
-  align-items: center;
-  gap: 2px;
-  white-space: nowrap;
-  padding: 6px;
-  border-radius: 22px;
-  background: rgba(18, 22, 30, 0.55);
-  border: 1px solid rgba(255, 255, 255, 0.18);
-  backdrop-filter: blur(18px) saturate(1.5);
-  box-shadow: 0 10px 32px rgba(0, 0, 0, 0.36);
-  animation: fab-menu-in 0.14s ease-out;
+  left: 50%;
+  top: 50%;
+  width: 0;
+  height: 0;
+  /* The menu is a coordinate origin now, not a bar: each button positions itself on an arc
+     around the ball's centre. It keeps no size of its own so it cannot intercept clicks in
+     the empty middle of the arc. */
+  pointer-events: none;
 }
 
 @keyframes fab-menu-in {
@@ -718,3 +714,89 @@
   left: auto;
   transform: none;
 }
+
+/* The app's own mark on the ball, so a floating circle says which program it belongs to.
+   Held at 72% so it reads as a control rather than as content, and brought to full opacity
+   the moment the pointer arrives — the same idea as the ball itself. */
+.fab-ball-icon {
+  width: 26px;
+  height: 26px;
+  object-fit: contain;
+  opacity: 0.72;
+  transition: opacity 0.16s ease;
+  user-select: none;
+  pointer-events: none;
+}
+
+.fab-root:hover .fab-ball-icon,
+.fab-root:focus-within .fab-ball-icon,
+.fab-root[data-expanded='true'] .fab-ball-icon {
+  opacity: 1;
+}
+
+
+/* ---- arc buttons */
+
+/* Each button is placed by an inline transform from the menu's origin at the ball centre.
+   They are solid discs rather than the old bar's flat tiles: on an arc there is no bar to
+   hold them together, so each one has to read as a button on its own. */
+.fab-item-arc {
+  position: absolute;
+  left: 0;
+  top: 0;
+  width: 38px;
+  height: 38px;
+  border-radius: 50%;
+  background: rgba(18, 22, 30, 0.72);
+  border: 1px solid rgba(255, 255, 255, 0.2);
+  backdrop-filter: blur(14px) saturate(1.4);
+  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.32);
+  pointer-events: auto;
+  animation: fab-arc-in 0.2s cubic-bezier(0.34, 1.56, 0.64, 1) backwards;
+}
+
+.fab-item-arc:hover:not(:disabled) {
+  background: rgba(28, 34, 46, 0.88);
+  border-color: var(--accent-border);
+  color: #fff;
+}
+
+.fab-item-arc[data-active='true'] {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: #fff;
+}
+
+.fab-item-arc:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+
+@keyframes fab-arc-in {
+  from {
+    opacity: 0;
+    /* Grows out of the ball rather than appearing at its final spot. */
+    scale: 0.4;
+  }
+  to {
+    opacity: 1;
+    scale: 1;
+  }
+}
+
+/* Someone who has asked the system for less motion gets the buttons without the pop. */
+@media (prefers-reduced-motion: reduce) {
+  .fab-item-arc {
+    animation: none;
+  }
+}
+
+
+/* The palm cue: dashed, so it reads as a preview of an area rather than as a drawn shape,
+   and tinted with the accent so it is clearly the app talking and not the document. */
+.eraser-cursor-palm {
+  border: 2px dashed var(--accent);
+  background: color-mix(in srgb, var(--accent-base) 16%, transparent);
+  box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.5) inset;
+}
+

@@ -1,12 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import type { MouseEvent as ReactMouseEvent, ReactNode } from 'react'
-import type {
-  CategoryBinding,
-  InkPage,
-  InkStroke,
-  ToolbarStyle,
-  ViewMode
-} from '@shared/types'
+import type { CategoryBinding, InkPage, InkStroke } from '@shared/types'
 import { categoryOf } from '@shared/formats'
 import { zh } from '@shared/strings.zh'
 import { useAppStore } from '../store'
@@ -97,6 +91,9 @@ export default function PlaybackPage() {
   const [inkDirty, setInkDirty] = useState(false)
   /** Cursor position while erasing, for the footprint circle. */
   const [eraserAt, setEraserAt] = useState<{ x: number; y: number } | null>(null)
+  /** True while a palm rests on the screen, so the eraser cue shows even in pen mode. */
+  const [palmActive, setPalmActive] = useState(false)
+  const [palmThreshold, setPalmThreshold] = useState(40)
   const [painted, setPainted] = useState(false)
   const [box, setBox] = useState({ width: 0, height: 0 })
   const [slide, setSlide] = useState<SlideModel | null>(null)
@@ -525,6 +522,7 @@ export default function PlaybackPage() {
       setNavPosition(settings.navButtonPosition === 'side' ? 'side' : 'bottom')
       setKeepToolbar(settings.keepToolbarInInkMode !== false)
       setInkOnExit(settings.inkOnExit ?? 'ask')
+      setPalmThreshold(settings.palmThreshold ?? 40)
       // The category decides how the file is read: a deck presents a slide at a
       // time, a document reads as one column. Older settings files carry no
       // bindings at all, so the fallback stays a slide with the familiar bar.
@@ -546,58 +544,6 @@ export default function PlaybackPage() {
       if (!state.active) exitNow()
     })
   }, [exitNow])
-
-  /**
-   * Switching the reading mode or the toolbar from inside the show.
-   *
-   * The choice is written back to the category binding, so the next file of the same
-   * kind opens the way this one was left. It is written only when it really changed,
-   * otherwise every show would rewrite the settings file on its first frame.
-   */
-  const persistBinding = useCallback(
-    (next: Partial<CategoryBinding>): void => {
-      const category = categoryOf(tab?.filePath ?? '')
-      setBinding((previous) => {
-        const merged: CategoryBinding = { ...previous, ...next }
-        void (async () => {
-          try {
-            const settings = await platform().getSettings()
-            const current = settings.bindings?.[category]
-            // Only a real change is written: every show would otherwise rewrite the
-            // settings file the first time a menu was touched.
-            if (current && current.viewMode === merged.viewMode && current.toolbarStyle === merged.toolbarStyle) {
-              return
-            }
-            await platform().setSettings({ bindings: { ...settings.bindings, [category]: merged } })
-          } catch {
-            // A failed settings write must not end the show; the switch still applies.
-          }
-        })()
-        return merged
-      })
-    },
-    [tab?.filePath]
-  )
-
-  const chooseViewMode = useCallback(
-    (mode: ViewMode): void => {
-      setBallOpen(false)
-      setPopover(null)
-      persistBinding({ viewMode: mode })
-      pokeChrome()
-    },
-    [persistBinding, pokeChrome]
-  )
-
-  const chooseToolbarStyle = useCallback(
-    (style: ToolbarStyle): void => {
-      setBallOpen(false)
-      setPopover(null)
-      persistBinding({ toolbarStyle: style })
-      pokeChrome()
-    },
-    [persistBinding, pokeChrome]
-  )
 
   /** A stroke is starting, so the ball collapses instead of sitting in the way. */
   const collapseBall = useCallback((): void => {
@@ -800,6 +746,8 @@ export default function PlaybackPage() {
               tool={tool === 'eraser' ? 'eraser' : 'pen'}
               color={penColor}
               widthPx={penWidth}
+              palmThreshold={palmThreshold}
+              onPalmChange={setPalmActive}
               onCommit={commitStroke}
             />
           </div>
@@ -842,7 +790,7 @@ export default function PlaybackPage() {
         <SideNav visible={chromeVisible} onPrev={prev} onNext={next} />
       ) : null}
 
-      {tool === 'eraser' && eraserAt ? (
+      {(tool === 'eraser' || palmActive) && eraserAt ? (
         <div
           className="eraser-cursor"
           data-testid="eraser-cursor"
@@ -862,8 +810,6 @@ export default function PlaybackPage() {
           visible={chromeVisible}
           expanded={ballOpen}
           popover={popover}
-          viewMode={viewMode}
-          toolbarStyle={toolbarStyle}
           position={fabPosition}
           onPosition={(next) => {
             setFabPosition(next)
@@ -896,8 +842,6 @@ export default function PlaybackPage() {
             setBallOpen(false)
             pokeChrome()
           }}
-          onViewMode={chooseViewMode}
-          onToolbarStyle={chooseToolbarStyle}
           onEnd={exitShow}
         />
       ) : (

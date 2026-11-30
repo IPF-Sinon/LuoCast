@@ -75,6 +75,11 @@ pub fn apply_patch(current: &mut AppSettings, patch: SettingsPatch) {
     if let Some(v) = patch.home {
         current.home = v;
     }
+    if let Some(v) = patch.palm_threshold {
+        // Clamped rather than rejected: a slider that can produce 0 would turn every touch
+        // into a palm, and one that can produce 400 would never fire.
+        current.palm_threshold = v.clamp(10, 200);
+    }
     if let Some(v) = patch.reader_background {
         current.reader_background = v;
     }
@@ -148,6 +153,9 @@ pub fn parse_settings(value: &serde_json::Value) -> AppSettings {
         if is_css_colour(v) {
             out.reader_background_custom = v.to_string();
         }
+    }
+    if let Some(v) = value.get("palmThreshold").and_then(|v| v.as_u64()) {
+        out.palm_threshold = (v as u32).clamp(10, 200);
     }
     if let Some(window) = value.get("window") {
         out.window = parse_window(window);
