@@ -34,6 +34,7 @@ pub mod protocol;
 pub mod settings;
 pub mod spreadsheet;
 pub mod types;
+pub mod window_state;
 pub mod zip_vfs;
 
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -159,7 +160,13 @@ pub fn run() {
                 .get_webview_window("main")
                 .ok_or_else(|| "the main window declared in tauri.conf.json is missing")?;
 
+            // Put the window back before it is shown, so it never appears in one place and
+            // then jumps to another.
+            let saved = settings::load(app.handle()).window;
+            window_state::restore(&window, &saved);
+
             let handle = app.handle().clone();
+            let geometry_handle = app.handle().clone();
             window.on_window_event(move |event| match event {
                 // Closing the window hides it only when the app is set to start with
                 // the system. That is the case where a warm process is worth keeping:
@@ -177,6 +184,10 @@ pub fn run() {
                         TRAY_READY.load(Ordering::Relaxed),
                         commands::autostart_enabled(&handle),
                     );
+                    // Write the geometry now: the debounced write may still be waiting, and
+                    // a window closed inside that 400ms window would otherwise reopen at the
+                    // size it had before the last resize.
+                    window_state::flush(&handle);
                     if keep_running {
                         api.prevent_close();
                         if let Some(window) = handle.get_webview_window("main") {
@@ -188,6 +199,18 @@ pub fn run() {
                 // otherwise the chrome stays hidden over a normal window.
                 tauri::WindowEvent::Resized(_) | tauri::WindowEvent::Focused(_) => {
                     commands::emit_play_state(&handle);
+                    // The geometry is recorded here as well as on Moved, because resizing
+                    // from a corner emits Resized without Moved.
+                    if let Some(w) = geometry_handle.get_webview_window("main") {
+                        window_state::remember(&w);
+                        window_state::schedule_save(&geometry_handle);
+                    }
+                }
+                tauri::WindowEvent::Moved(_) => {
+                    if let Some(w) = geometry_handle.get_webview_window("main") {
+                        window_state::remember(&w);
+                        window_state::schedule_save(&geometry_handle);
+                    }
                 }
                 _ => {}
             });
@@ -399,6 +422,64 @@ fn handle_menu_event(app: &AppHandle, id: &str, autostart_item: &CheckMenuItem<W
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn a_window_below_the_minimum_falls_back_to_the_default_size() {
+        // A window too small to hold the UI is worse than a fresh default, and the user
+        // cannot fix it because the controls are not visible.
+        let parsed = crate::settings::parse_window_for_test(&serde_json::json!({
+            "width": 100,
+            "height": 80
+        }));
+        assert_eq!(parsed.width, crate::types::DEFAULT_WINDOW_WIDTH);
+        assert_eq!(parsed.height, crate::types::DEFAULT_WINDOW_HEIGHT);
+    }
+
+    #[test]
+    fn a_valid_window_size_and_position_are_kept() {
+        let parsed = crate::settings::parse_window_for_test(&serde_json::json!({
+            "width": 1600,
+            "height": 900,
+            "x": 120,
+            "y": 80,
+            "maximized": true
+        }));
+        assert_eq!(parsed.width, 1600);
+        assert_eq!(parsed.height, 900);
+        assert_eq!(parsed.x, Some(120));
+        assert_eq!(parsed.y, Some(80));
+        assert!(parsed.maximized);
+    }
+
+    #[test]
+    fn a_saved_position_is_stored_even_when_no_monitor_claims_it() {
+        // Whether the monitor still exists is a question for startup, not for the file.
+        let parsed = crate::settings::parse_window_for_test(&serde_json::json!({
+            "width": 960,
+            "height": 640,
+            "x": -3000,
+            "y": 2400
+        }));
+        assert_eq!(parsed.x, Some(-3000));
+        assert_eq!(parsed.y, Some(2400));
+    }
+
+    #[test]
+    fn a_window_overlapping_a_monitor_counts_as_visible() {
+        // Overlap rather than containment: a window taller than the screen still belongs on
+        // that screen.
+        assert!(crate::window_state::overlaps(100, 100, 800, 600, 0, 0, 1920, 1080));
+        // Mostly off the right edge but the title bar is still reachable.
+        assert!(crate::window_state::overlaps(1800, 100, 800, 600, 0, 0, 1920, 1080));
+    }
+
+    #[test]
+    fn a_window_entirely_off_every_monitor_does_not() {
+        // The monitor was unplugged. Restoring this puts the window where nobody can see it,
+        // which looks exactly like the app failing to start.
+        assert!(!crate::window_state::overlaps(-3000, 2400, 800, 600, 0, 0, 1920, 1080));
+        assert!(!crate::window_state::overlaps(5000, 5000, 800, 600, 0, 0, 1920, 1080));
+    }
+
     use super::*;
 
     fn args(list: &[&str]) -> Vec<String> {

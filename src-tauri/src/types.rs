@@ -162,7 +162,48 @@ pub struct AppSettings {
     pub theme_color: String,
     /// The home page: what it says, what it shows, and whether it is the user's own HTML.
     pub home: HomeConfig,
+    /// Where the window was and how big it was when it last closed.
+    pub window: WindowState,
 }
+
+/// The window geometry to reopen with.
+///
+/// Position is optional because the first launch has none, and because a remembered position
+/// can become invalid — the monitor it was on may be gone. The size is kept separately so a
+/// bad position does not throw away a good size.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct WindowState {
+    pub width: u32,
+    pub height: u32,
+    pub x: Option<i32>,
+    pub y: Option<i32>,
+    pub maximized: bool,
+}
+
+impl Default for WindowState {
+    fn default() -> Self {
+        // Matches the declared window, so a settings file written before this field existed
+        // reopens at the same size the app has always used.
+        Self {
+            width: DEFAULT_WINDOW_WIDTH,
+            height: DEFAULT_WINDOW_HEIGHT,
+            x: None,
+            y: None,
+            maximized: false,
+        }
+    }
+}
+
+/// The smallest window worth restoring. Below this the app is unusable and the stored value
+/// is treated as corrupt rather than obeyed.
+pub const MIN_WINDOW_WIDTH: u32 = 720;
+pub const MIN_WINDOW_HEIGHT: u32 = 500;
+
+/// The size a first launch opens at. 960x640 fits a 1366x768 laptop at 150% scaling, where
+/// the old 1280x820 did not.
+pub const DEFAULT_WINDOW_WIDTH: u32 = 960;
+pub const DEFAULT_WINDOW_HEIGHT: u32 = 640;
 
 /// How the home page is built and what it shows.
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -457,4 +498,5 @@ pub struct SettingsPatch {
     pub autostart: Option<bool>,
     pub theme_color: Option<String>,
     pub home: Option<HomeConfig>,
+    pub window: Option<WindowState>,
 }

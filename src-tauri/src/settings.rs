@@ -75,6 +75,9 @@ pub fn apply_patch(current: &mut AppSettings, patch: SettingsPatch) {
     if let Some(v) = patch.home {
         current.home = v;
     }
+    if let Some(v) = patch.window {
+        current.window = v;
+    }
 }
 
 /// Read settings from arbitrary JSON, keeping a default for anything unusable.
@@ -120,6 +123,9 @@ pub fn parse_settings(value: &serde_json::Value) -> AppSettings {
     if let Some(home) = value.get("home") {
         out.home = parse_home(home);
     }
+    if let Some(window) = value.get("window") {
+        out.window = parse_window(window);
+    }
     if let Some(v) = value.get("themeColor").and_then(|v| v.as_str()) {
         // Anything that is not a colour would be written into a CSS variable and break the
         // whole palette, so an unusable value keeps the default instead.
@@ -150,6 +156,45 @@ fn is_css_colour(value: &str) -> bool {
         && !v.contains(';')
         && !v.contains('}')
         && !v.contains('{')
+}
+
+/// Read the saved window geometry, rejecting anything that would open an unusable window.
+///
+/// A stored size below the minimum is treated as corrupt rather than obeyed: a window too
+/// small to hold the UI is worse than a fresh default, and there is no way for the user to
+/// recover from it because they cannot see the controls.
+pub fn parse_window_for_test(value: &serde_json::Value) -> crate::types::WindowState {
+    parse_window(value)
+}
+
+fn parse_window(value: &serde_json::Value) -> crate::types::WindowState {
+    let mut out = crate::types::WindowState::default();
+    if let Some(w) = value.get("width").and_then(|v| v.as_u64()) {
+        let w = w.min(u32::MAX as u64) as u32;
+        if w >= crate::types::MIN_WINDOW_WIDTH {
+            out.width = w;
+        }
+    }
+    if let Some(h) = value.get("height").and_then(|v| v.as_u64()) {
+        let h = h.min(u32::MAX as u64) as u32;
+        if h >= crate::types::MIN_WINDOW_HEIGHT {
+            out.height = h;
+        }
+    }
+    // A position is kept as-is: whether it is on a screen is a question for the monitor
+    // layout at startup, not for the file. Settings cannot know what will be plugged in.
+    out.x = value
+        .get("x")
+        .and_then(|v| v.as_i64())
+        .map(|v| v.clamp(i32::MIN as i64, i32::MAX as i64) as i32);
+    out.y = value
+        .get("y")
+        .and_then(|v| v.as_i64())
+        .map(|v| v.clamp(i32::MIN as i64, i32::MAX as i64) as i32);
+    if let Some(m) = value.get("maximized").and_then(|v| v.as_bool()) {
+        out.maximized = m;
+    }
+    out
 }
 
 /// Read the home page configuration, keeping a default for any unusable field.
