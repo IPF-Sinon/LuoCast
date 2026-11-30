@@ -51,6 +51,8 @@
     "tests/unit/sheet-grid.test.ts",
     "tests/unit/docx-page-frame.test.ts",
     "tests/unit/home-layout.test.ts",
-    "tests/unit/reader-backdrop.test.ts"
+    "tests/unit/reader-backdrop.test.ts",
+    "tests/unit/fab-arc.test.ts",
+    "tests/unit/palm.test.ts"
   ]
 }

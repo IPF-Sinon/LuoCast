@@ -10,10 +10,16 @@ import {
   touchCount
 } from '../../src/renderer/src/lib/palm'
 
-/** A pointer event as the guards see it: only the fields they read. */
-function contact(
-  overrides: Partial<{ pointerType: string; buttons: number; width: number; height: number }> = {}
-): { pointerType: string; buttons: number; width: number; height: number } {
+/** The fields the guards read, typed as the DOM reports them. */
+interface Contact {
+  pointerType: 'pen' | 'mouse' | 'touch'
+  buttons: number
+  width: number
+  height: number
+}
+
+/** A pointer event as the guards see it. */
+function contact(overrides: Partial<Contact> = {}): Contact {
   return { pointerType: 'touch', buttons: 1, width: 0, height: 0, ...overrides }
 }
 
