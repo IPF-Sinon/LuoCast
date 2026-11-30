@@ -4,6 +4,30 @@ import { platform } from './platform/api'
 
 type Mode = 'preview' | 'playback'
 
+
+/**
+ * The colour behind a document, or an empty string to keep the stylesheet's derivation.
+ *
+ * Follow-theme returns empty on purpose rather than a colour: the stylesheet mixes it from
+ * `--accent-base`, so it has to stay a live expression. Writing a resolved hex here would
+ * freeze the backdrop at whatever the accent was when the app started.
+ */
+export function readerBackdrop(mode: string, custom: string): string {
+  switch (mode) {
+    case 'grey':
+      return '#eef0f4'
+    case 'white':
+      return '#ffffff'
+    case 'night':
+      return '#1b1f26'
+    case 'custom':
+      return custom.trim()
+    case 'follow-theme':
+    default:
+      return ''
+  }
+}
+
 export default function App() {
   const [mode, setMode] = useState<Mode>('preview')
 
@@ -24,18 +48,28 @@ export default function App() {
   // The accent is written once, here, and every other colour is mixed from it. Applying
   // it at mount as well as on change means a restart paints the chosen colour on the
   // first frame instead of flashing the default first.
+  //
+  // The reading backdrop is applied the same way and for the same reason: it is a runtime
+  // choice, and painting it from the stylesheet default first would flash the wrong colour
+  // behind a document.
   useEffect(() => {
-    const apply = (colour: string): void => {
-      if (!colour) return
-      document.documentElement.style.setProperty('--accent-base', colour)
+    const apply = (settings: { themeColor: string; readerBackground: string; readerBackgroundCustom: string }): void => {
+      if (settings.themeColor) {
+        document.documentElement.style.setProperty('--accent-base', settings.themeColor)
+      }
+      const resolved = readerBackdrop(settings.readerBackground, settings.readerBackgroundCustom)
+      // An empty value means "let the stylesheet's color-mix stand", which is what
+      // follow-theme is: it has to re-derive whenever the accent changes.
+      if (resolved) document.documentElement.style.setProperty('--reader-bg', resolved)
+      else document.documentElement.style.removeProperty('--reader-bg')
     }
     void platform()
       .getSettings()
-      .then((settings) => apply(settings.themeColor))
+      .then(apply)
       .catch(() => {
-        // Outside Tauri the stylesheet default stands.
+        // Outside Tauri the stylesheet defaults stand.
       })
-    return platform().onSettingsChanged((settings) => apply(settings.themeColor))
+    return platform().onSettingsChanged(apply)
   }, [])
 
   if (mode === 'preview') return <PreviewPage />

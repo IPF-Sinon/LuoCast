@@ -102,9 +102,21 @@ export interface AppSettings {
   autostart: boolean
   /** The accent colour the whole UI derives from. Defaults to 天依蓝. */
   themeColor: string
+  /** What the reading column's paper sits on. */
+  readerBackground: ReaderBackground
+  /** Used when readerBackground is 'custom'. */
+  readerBackgroundCustom: string
   /** What the home page shows. */
   home: HomeConfig
 }
+
+/**
+ * What the reading column's backdrop is.
+ *
+ * A document is white paper. Putting it on near-black is the most fatiguing pairing there is
+ * and the one a classroom projector shows worst, so the default follows the accent.
+ */
+export type ReaderBackground = 'follow-theme' | 'grey' | 'white' | 'night' | 'custom'
 
 /** How the home page is built and what it displays. */
 export interface HomeConfig {

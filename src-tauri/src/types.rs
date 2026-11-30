@@ -160,6 +160,10 @@ pub struct AppSettings {
     pub autostart: bool,
     /// The accent colour the whole UI derives from.
     pub theme_color: String,
+    /// What the reading column's paper sits on.
+    pub reader_background: ReaderBackground,
+    /// Used when `reader_background` is Custom.
+    pub reader_background_custom: String,
     /// The home page: what it says, what it shows, and whether it is the user's own HTML.
     pub home: HomeConfig,
     /// Where the window was and how big it was when it last closed.
@@ -199,6 +203,31 @@ impl Default for WindowState {
 /// is treated as corrupt rather than obeyed.
 pub const MIN_WINDOW_WIDTH: u32 = 720;
 pub const MIN_WINDOW_HEIGHT: u32 = 500;
+
+/// What the reading column's backdrop is.
+///
+/// A document is white paper. Putting it on near-black is the most fatiguing pairing there
+/// is, and it is what a classroom projector shows worst, so the default follows the accent
+/// instead and the other options are there for people who want them.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum ReaderBackground {
+    /// Tinted by the accent colour.
+    FollowTheme,
+    /// A neutral, slightly warm grey.
+    Grey,
+    White,
+    /// For a dark room.
+    Night,
+    /// Whatever `reader_background_custom` says.
+    Custom,
+}
+
+impl Default for ReaderBackground {
+    fn default() -> Self {
+        Self::FollowTheme
+    }
+}
 
 /// The size a first launch opens at.
 ///
@@ -353,6 +382,8 @@ impl Default for AppSettings {
             bindings: Bindings::default(),
             autostart: false,
             theme_color: DEFAULT_THEME_COLOR.to_string(),
+            reader_background: ReaderBackground::default(),
+            reader_background_custom: String::new(),
             home: HomeConfig::default(),
             window: WindowState::default(),
         }
@@ -502,6 +533,8 @@ pub struct SettingsPatch {
     pub bindings: Option<Bindings>,
     pub autostart: Option<bool>,
     pub theme_color: Option<String>,
+    pub reader_background: Option<ReaderBackground>,
+    pub reader_background_custom: Option<String>,
     pub home: Option<HomeConfig>,
     pub window: Option<WindowState>,
 }

@@ -1,5 +1,10 @@
 import { useEffect, useState } from 'react'
-import type { AppSettings, CategoryBinding, DocumentCategory } from '@shared/types'
+import type {
+  AppSettings,
+  CategoryBinding,
+  DocumentCategory,
+  ReaderBackground
+} from '@shared/types'
 import { zh } from '@shared/strings.zh'
 import { Close } from './icons'
 import { platform } from '../platform/api'
@@ -307,6 +312,42 @@ export function SettingsSheet({ open, onClose, onSaved }: SettingsSheetProps) {
             </div>
           </div>
 
+
+          <div className="sheet-row">
+            <div>
+              <label htmlFor="reader-bg">阅读区背景</label>
+              <p className="sheet-hint">文档纸面背后的底色</p>
+            </div>
+            <div className="sheet-actions">
+              <select
+                id="reader-bg"
+                className="sheet-select"
+                data-testid="reader-bg"
+                value={settings?.readerBackground ?? 'follow-theme'}
+                disabled={busy || !settings}
+                onChange={(e) =>
+                  void patch({ readerBackground: e.target.value as ReaderBackground })
+                }
+              >
+                <option value="follow-theme">跟随主题色</option>
+                <option value="grey">浅灰护眼</option>
+                <option value="white">纯白</option>
+                <option value="night">深色夜间</option>
+                <option value="custom">自定义</option>
+              </select>
+              {settings?.readerBackground === 'custom' && (
+                <input
+                  type="color"
+                  className="theme-picker"
+                  aria-label="自定义阅读区背景"
+                  data-testid="reader-bg-custom"
+                  value={settings.readerBackgroundCustom || '#eef0f4'}
+                  disabled={busy}
+                  onChange={(e) => void patch({ readerBackgroundCustom: e.target.value })}
+                />
+              )}
+            </div>
+          </div>
           <div className="sheet-row">
             <div>
               <label htmlFor="home-mode">首页</label>

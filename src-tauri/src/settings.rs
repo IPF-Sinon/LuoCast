@@ -75,6 +75,14 @@ pub fn apply_patch(current: &mut AppSettings, patch: SettingsPatch) {
     if let Some(v) = patch.home {
         current.home = v;
     }
+    if let Some(v) = patch.reader_background {
+        current.reader_background = v;
+    }
+    if let Some(v) = patch.reader_background_custom {
+        if v.is_empty() || is_css_colour(&v) {
+            current.reader_background_custom = v;
+        }
+    }
     if let Some(v) = patch.window {
         current.window = v;
     }
@@ -122,6 +130,24 @@ pub fn parse_settings(value: &serde_json::Value) -> AppSettings {
     }
     if let Some(home) = value.get("home") {
         out.home = parse_home(home);
+    }
+    if let Some(v) = value.get("readerBackground").and_then(|v| v.as_str()) {
+        out.reader_background = match v {
+            "grey" => crate::types::ReaderBackground::Grey,
+            "white" => crate::types::ReaderBackground::White,
+            "night" => crate::types::ReaderBackground::Night,
+            "custom" => crate::types::ReaderBackground::Custom,
+            // Anything unrecognised falls back to the default rather than being an error:
+            // a settings file from a newer build must not stop this one from starting.
+            _ => crate::types::ReaderBackground::FollowTheme,
+        };
+    }
+    if let Some(v) = value.get("readerBackgroundCustom").and_then(|v| v.as_str()) {
+        // The value is written into a CSS variable, so it has to be a colour and nothing
+        // else; a stray ; or } would escape the declaration.
+        if is_css_colour(v) {
+            out.reader_background_custom = v.to_string();
+        }
     }
     if let Some(window) = value.get("window") {
         out.window = parse_window(window);

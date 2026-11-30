@@ -444,7 +444,7 @@
 .single-column {
   position: absolute;
   inset: 0;
-  background: #1b1f26;
+  background: var(--reader-bg);
 }
 
 .sc-scroller {

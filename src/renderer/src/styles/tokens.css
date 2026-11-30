@@ -26,6 +26,12 @@
   --accent-border: color-mix(in srgb, var(--accent-base) 45%, #ffffff);
   --accent-strong: color-mix(in srgb, var(--accent-base) 70%, #0369a1);
 
+  /* The reading column's paper. A dark backdrop was wrong for a document: a page of white
+     paper on near-black is the most fatiguing pairing there is, and it is what every
+     classroom projector shows worst. This follows the accent by default so the page reads as
+     part of the app, and the setting can pin it to grey, white or a night colour. */
+  --reader-bg: color-mix(in srgb, var(--accent-base) 10%, #f4f7fb);
+
   --danger: #dc2626;
   --warn: #b45309;
   --ok: #059669;
