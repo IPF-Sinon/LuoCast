@@ -71,6 +71,8 @@ export function InkLayer(props: InkLayerProps) {
    * view that embeds the layer.
    */
   const [cue, setCue] = useState<EraserCue | null>(null)
+  /** Mirrors palmRef for rendering: a ref change does not re-render, and data-mode is read during one. */
+  const [palmMode, setPalmMode] = useState(false)
   /** How many moves into the stroke we are, for catching a palm that started as a pen. */
   const framesRef = useRef(0)
   const strokesRef = useRef<InkStroke[]>(props.strokes)
@@ -122,6 +124,7 @@ export function InkLayer(props: InkLayerProps) {
     if (!props.drawing && !palm) return
 
     palmRef.current = palm
+    setPalmMode(palm)
     const [x, y] = pointOf(event)
     event.currentTarget.setPointerCapture(event.pointerId)
 
@@ -161,6 +164,7 @@ export function InkLayer(props: InkLayerProps) {
       const manyFingers = event.pointerType === 'touch' && touchCount(event) >= MULTI_TOUCH_PALM
       if (grew || manyFingers) {
         palmRef.current = true
+        setPalmMode(true)
         props.onPalmChange?.(true)
         const width = palmEraseWidth(contact)
         // Replace the mis-started stroke rather than adding to it: the points already recorded
@@ -210,6 +214,7 @@ export function InkLayer(props: InkLayerProps) {
     drawingRef.current = null
     if (palmRef.current) {
       palmRef.current = false
+    setPalmMode(false)
       props.onPalmChange?.(false)
     }
     // The ring goes when the pointer lifts, whether that was a palm or the eraser.
@@ -244,7 +249,7 @@ export function InkLayer(props: InkLayerProps) {
         <span
           className="eraser-cursor"
           data-testid="palm-cursor"
-          data-mode={palmRef.current ? 'palm' : 'eraser'}
+          data-mode={palmMode ? 'palm' : 'eraser'}
           style={{ left: cue.x, top: cue.y, width: cue.size, height: cue.size }}
           aria-hidden="true"
         >

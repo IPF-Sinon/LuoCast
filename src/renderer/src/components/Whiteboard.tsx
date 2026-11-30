@@ -72,6 +72,8 @@ export function Whiteboard({
   /** How many moves into the stroke we are, for catching a palm that started as a pen. */
   const framesRef = useRef(0)
   const [cue, setCue] = useState<EraserCue | null>(null)
+  /** Mirrors palmRef for rendering: a ref change does not re-render, and data-mode is read during one. */
+  const [palmMode, setPalmMode] = useState(false)
   const strokesRef = useRef<InkStroke[]>(strokes)
   const dprRef = useRef(1)
 
@@ -117,6 +119,7 @@ export function Whiteboard({
 
     if (palm) {
       palmRef.current = true
+      setPalmMode(true)
       // As wide as the contact, not as wide as the pen: erasing with a 2px stroke under a
       // 120px hand wipes a line instead of the patch the hand is covering.
       const width = palmEraseWidth(contactSize(event))
@@ -143,6 +146,7 @@ export function Whiteboard({
       const manyFingers = event.pointerType === 'touch' && touchCount(event) >= MULTI_TOUCH_PALM
       if (grew || manyFingers) {
         palmRef.current = true
+      setPalmMode(true)
         const width = palmEraseWidth(contact)
         const [x, y] = pointOf(event)
         setCue({ x: event.clientX, y: event.clientY, size: width })
@@ -182,6 +186,7 @@ export function Whiteboard({
     const current = drawingRef.current
     drawingRef.current = null
     palmRef.current = false
+    setPalmMode(false)
     setCue(null)
     if (!current) return
     onCommit(current)
@@ -208,7 +213,7 @@ export function Whiteboard({
         <span
           className="eraser-cursor"
           data-testid="whiteboard-eraser-cursor"
-          data-mode={palmRef.current ? 'palm' : 'eraser'}
+          data-mode={palmMode ? 'palm' : 'eraser'}
           style={{ left: cue.x, top: cue.y, width: cue.size, height: cue.size }}
           aria-hidden="true"
         >
