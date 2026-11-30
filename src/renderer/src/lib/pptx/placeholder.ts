@@ -14,6 +14,7 @@ import { attr, attrNum, child, children, descendants, first, localName } from '.
 import { emu, resolveTransform } from './fill'
 import type { Theme } from './theme'
 import { parseTextBody } from './text'
+import { parseLevelStyles, type LevelStyles } from './text-style'
 import type { TextBody } from './types'
 
 export interface PlaceholderKey {
@@ -29,6 +30,14 @@ export interface PlaceholderShape {
   rect: { x: number; y: number; width: number; height: number } | null
   rotation?: number
   text: TextBody | null
+  /**
+   * The outline-level text styles this placeholder declares.
+   *
+   * A layout almost never repeats the slide's text; it states the size and spacing
+   * its placeholders inherit, in a:lstStyle, and that is the only place a real deck
+   * records them.
+   */
+  styles?: LevelStyles
 }
 
 /** Read the placeholder key of a shape element, or null when it is not one. */
@@ -73,7 +82,8 @@ export function collectPlaceholders(
         ? { x: transform.x, y: transform.y, width: transform.width, height: transform.height }
         : null,
       rotation: transform?.rotation,
-      text: txBody ? parseTextBody(txBody, theme) : null
+      text: txBody ? parseTextBody(txBody, theme) : null,
+      styles: txBody ? parseLevelStyles(child(txBody, 'lstStyle')) : undefined
     })
   }
 
@@ -108,6 +118,26 @@ export function inheritPlaceholderText(
     if (match?.text) return match.text
   }
   return null
+}
+
+/**
+ * The text styles a placeholder inherits from the layout chain.
+ *
+ * Returns the list styles in order, most specific first: the layout's own
+ * placeholder style, then the master's placeholder style. The caller prepends the
+ * shape's own a:lstStyle and the paragraph's a:defRPr before using it.
+ */
+export function inheritPlaceholderStyles(
+  key: PlaceholderKey | null,
+  chain: PlaceholderShape[][]
+): LevelStyles[] {
+  if (!key) return []
+  const out: LevelStyles[] = []
+  for (const level of chain) {
+    const match = level.find((entry) => samePlaceholder(entry.key, key))
+    if (match?.styles) out.push(match.styles)
+  }
+  return out
 }
 
 export { emu, attrNum, children, localName }

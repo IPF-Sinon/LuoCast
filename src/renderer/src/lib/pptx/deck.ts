@@ -8,6 +8,9 @@
 
 import type { NativeDeck, SlideModel } from './types'
 import { loadTheme, parseSlide, type SlideLoadContext } from './parser'
+import { parseTxStyles, type MasterTextStyles } from './text-style'
+import { parseRelationships, resolvePartTarget } from './rels'
+import { parseXml } from './xml'
 
 interface DeckSource {
   pptxUrl(deckId: string, partPath: string): string
@@ -19,6 +22,34 @@ export interface LoadedNativeDeck extends NativeDeck {
   theme: Awaited<ReturnType<typeof loadTheme>>
   /** Parse one slide, reusing the cache. */
   loadSlide(index: number): Promise<SlideModel | null>
+}
+
+/**
+ * Read the deck's master text styles.
+ *
+ * The master is named by the first layout's relationships, which is the only path
+ * from a deck to it without walking the whole archive. A deck that has no master,
+ * or a master with no p:txStyles, resolves to undefined and every slide then falls
+ * back to its own properties.
+ */
+async function loadMasterTextStyles(
+  readText: (part: string) => Promise<string | null>
+): Promise<MasterTextStyles | undefined> {
+  for (let index = 1; index <= 4; index++) {
+    const layoutPath = 'ppt/slideLayouts/slideLayout' + index + '.xml'
+    const relsXml = await readText('ppt/slideLayouts/_rels/slideLayout' + index + '.xml.rels')
+    if (!relsXml) continue
+    const masterTarget = Array.from(parseRelationships(relsXml).values()).find((rel) =>
+      rel.type.endsWith('/slideMaster')
+    )
+    if (!masterTarget) continue
+    const masterPath = resolvePartTarget(layoutPath, masterTarget.target)
+    const xml = await readText(masterPath)
+    if (!xml) continue
+    const doc = parseXml(xml)
+    if (doc) return parseTxStyles(doc.documentElement)
+  }
+  return undefined
 }
 
 /** Theme parts live under ppt/theme; the index does not carry them for slides. */
@@ -67,7 +98,11 @@ export async function loadNativeDeck(
     readText,
     // Passed through so images use the same host-served URL as the parts.
     pptxUrl: (id, part) => api.pptxUrl(id, part),
-    slideSize
+    slideSize,
+    // Resolved once for the deck rather than once per slide: every slide inherits
+    // from the same master, and re-reading it for a 62 page deck is 62 fetches of
+    // the same part for the same answer.
+    masterTextStyles: await loadMasterTextStyles(readText)
   }
 
   const loadSlide = async (index: number): Promise<SlideModel | null> => {

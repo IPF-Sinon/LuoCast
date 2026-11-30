@@ -38,12 +38,14 @@ import {
   resolveTransform,
   shapeChildren
 } from './fill'
-import { parseTextBody } from './text'
+import { parseTextBody, type TextBodyOptions } from './text'
+import { masterStyleFor, parseTxStyles, type LevelStyles, type MasterTextStyles } from './text-style'
 import { parseAnimations, parseTriggers } from './animations'
 import { parseTransition } from './transition'
 import {
   collectPlaceholders,
   inheritPlaceholder,
+  inheritPlaceholderStyles,
   inheritPlaceholderText,
   placeholderKeyOf,
   type PlaceholderShape
@@ -53,6 +55,13 @@ import { parseRelationships, relsPartFor, resolvePartTarget } from './rels'
 export interface SlideLoadContext {
   deckId: string
   theme: Theme
+  /**
+   * The deck's master text styles, when the caller has loaded them.
+   *
+   * A deck's slides all inherit from the same master, so the caller resolves it
+   * once and every slide reuses it rather than re-reading the master part per page.
+   */
+  masterTextStyles?: MasterTextStyles
   /** Fetch an internal part as text. */
   readText(partPath: string): Promise<string | null>
   /**
@@ -136,7 +145,7 @@ function parsePicture(
   }
 }
 
-function parseShape(sp: Element, ctx: SlideLoadContext): ShapeElement | null {
+function parseShape(sp: Element, ctx: SlideLoadContext, textOptions: TextBodyOptions = {}): ShapeElement | null {
   const spPr = first(sp, 'spPr')
   const transform = resolveTransform(first(spPr, 'xfrm'))
   if (!transform) return null
@@ -151,7 +160,7 @@ function parseShape(sp: Element, ctx: SlideLoadContext): ShapeElement | null {
   const fill = resolveFill(spPr, ctx.theme) ?? { kind: 'none' }
   const border = resolveBorder(spPr, ctx.theme)
   const txBody = first(sp, 'txBody')
-  const text = parseTextBody(txBody, ctx.theme)
+  const text = parseTextBody(txBody, ctx.theme, textOptions)
 
   return {
     type: 'shape',
@@ -173,7 +182,8 @@ function parseTable(
   frame: Element,
   ctx: SlideLoadContext,
   partPath: string,
-  rels: RelMap
+  rels: RelMap,
+  textOptions: TextBodyOptions = {}
 ): TableElement | null {
   const xfrm = first(frame, 'xfrm')
   const transform = resolveTransform(xfrm)
@@ -200,7 +210,7 @@ function parseTable(
 
       let text: TextBody | null = null
       const txBody = child(tc, 'txBody')
-      if (txBody) text = parseTextBody(txBody, ctx.theme)
+      if (txBody) text = parseTextBody(txBody, ctx.theme, textOptions)
 
       row.push({
         text: text ?? undefined,
@@ -245,7 +255,8 @@ async function parseGroup(
   grp: Element,
   ctx: SlideLoadContext,
   partPath: string,
-  rels: RelMap
+  rels: RelMap,
+  textOptions: TextBodyOptions = {}
 ): Promise<SlideElement | null> {
   const grpSpPr = first(grp, 'grpSpPr')
   const transform = resolveTransform(first(grpSpPr, 'xfrm'))
@@ -261,7 +272,9 @@ async function parseGroup(
   const scaleX = childW > 0 ? transform.width / childW : 1
   const scaleY = childH > 0 ? transform.height / childH : 1
 
-  const kids = await parseElementList(grp, ctx, partPath, rels)
+  // A group's children keep the options their group was given: a text box inside a
+  // group inherits from the same placeholder the group belongs to.
+  const kids = await parseElementList(grp, ctx, partPath, rels, () => textOptions)
   const childrenOut: SlideElement[] = kids.map((el) => {
     const copy = { ...el }
     copy.rect = {
@@ -287,13 +300,14 @@ async function parseElement(
   el: Element,
   ctx: SlideLoadContext,
   partPath: string,
-  rels: RelMap
+  rels: RelMap,
+  textOptions: TextBodyOptions = {}
 ): Promise<SlideElement | null> {
   const name = localName(el)
-  if (name === 'sp' || name === 'cxnSp') return parseShape(el, ctx)
+  if (name === 'sp' || name === 'cxnSp') return parseShape(el, ctx, textOptions)
   if (name === 'pic') return parsePicture(el, ctx, partPath, rels)
-  if (name === 'graphicFrame') return parseTable(el, ctx, partPath, rels)
-  if (name === 'grpSp') return parseGroup(el, ctx, partPath, rels)
+  if (name === 'graphicFrame') return parseTable(el, ctx, partPath, rels, textOptions)
+  if (name === 'grpSp') return parseGroup(el, ctx, partPath, rels, textOptions)
   return null
 }
 
@@ -301,11 +315,12 @@ async function parseElementList(
   container: Element,
   ctx: SlideLoadContext,
   partPath: string,
-  rels: RelMap
+  rels: RelMap,
+  textOptionsFor?: (el: Element) => TextBodyOptions
 ): Promise<SlideElement[]> {
   const out: SlideElement[] = []
   for (const el of shapeChildren(container)) {
-    const parsed = await parseElement(el, ctx, partPath, rels)
+    const parsed = await parseElement(el, ctx, partPath, rels, textOptionsFor?.(el))
     if (parsed) out.push(parsed)
   }
   return out
@@ -357,6 +372,8 @@ export async function parseSlide(
   // and the placeholder definitions each level provides.
   let layoutName: string | undefined
   const placeholderChain: PlaceholderShape[][] = []
+  // The master's p:txStyles, read from the same walk that collects the placeholders.
+  let masterTextStyles: MasterTextStyles | undefined = ctx.masterTextStyles
 
   const layoutRel = Array.from(rels.values()).find((rel) => rel.type.endsWith('/slideLayout'))
   if (layoutRel) {
@@ -388,10 +405,14 @@ export async function parseSlide(
           if (masterXml) {
             const masterDoc = parseXml(masterXml)
             if (masterDoc) {
-              const masterCld = first(masterDoc.documentElement, 'cSld')
+              const masterRoot = masterDoc.documentElement
+              const masterCld = first(masterRoot, 'cSld')
               placeholderChain.push(
                 collectPlaceholders(masterCld ? first(masterCld, 'spTree') : null, ctx.theme)
               )
+              // The master's text styles are the deck-wide defaults: a run that
+              // states no size inherits the one named here.
+              masterTextStyles = masterTextStyles ?? parseTxStyles(masterRoot)
               if (!background) {
                 const masterBg = masterCld ? first(masterCld, 'bg') : null
                 const masterBgPr = masterBg ? first(masterBg, 'bgPr') : null
@@ -407,7 +428,25 @@ export async function parseSlide(
     }
   }
 
-  const elements = spTree ? await parseElementList(spTree, ctx, slidePath, rels) : []
+  /**
+   * The style chain for one shape on this slide.
+   *
+   * Most specific first: the shape's own a:lstStyle (added by parseTextBody), the
+   * layout placeholder's a:lstStyle, then the master's style set chosen by the
+   * shape's placeholder role. A shape that is not a placeholder draws from
+   * otherStyle, which is where a free-floating text box gets its size.
+   */
+  const textOptionsFor = (el: Element): TextBodyOptions => {
+    const key = placeholderKeyOf(el)
+    const inheritedStyles: LevelStyles[] = inheritPlaceholderStyles(key, placeholderChain)
+    const master = masterStyleFor(masterTextStyles, key ? key.type : null)
+    if (master) inheritedStyles.push(master)
+    return { inheritedStyles }
+  }
+
+  const elements = spTree
+    ? await parseElementList(spTree, ctx, slidePath, rels, textOptionsFor)
+    : []
 
   // Fill in geometry for placeholders that did not declare their own box. A cover
   // slide usually only says "this is the title", so without this the title lands at

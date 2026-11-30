@@ -5,14 +5,21 @@
  * paragraph alignment all have to survive. Sizes are converted to px once, and
  * bullet glyphs are resolved to a literal character so the renderer never needs to
  * know about numbering schemes.
+ *
+ * A run almost never carries its own size. The paragraph, the shape's list style,
+ * the layout placeholder and the master's p:txStyles each get a chance to state
+ * one, and the answer is the first that does. Reading only <a:rPr sz> rendered every
+ * such paragraph at the fallback size, which is why a 28pt body came out default-
+ * sized and the answer boxes drifted away from the text they belong to.
  */
 
 import type { TextBody, TextParagraph, TextRun } from './types'
 import { emu, resolveColor } from './fill'
 import type { Theme } from './theme'
 import { attr, attrBool, attrNum, child, children, first, localName } from './xml'
+import { levelStyleAt, parseLevelStyles, sizeOfRPr, type LevelStyles } from './text-style'
 
-/** Default size when neither the run, the paragraph nor the list style says. */
+/** Default size when neither the run, the paragraph nor any list style says. */
 const DEFAULT_SIZE_PX = 18
 
 function resolveFont(rPr: Element | null, theme: Theme, isHeading: boolean): string | undefined {
@@ -53,6 +60,22 @@ function bulletFor(pPr: Element | null, level: number): { char: string; indent: 
   return undefined
 }
 
+/**
+ * Options threaded from the slide parser.
+ *
+ * The style chain is passed in rather than read here because only the slide parser
+ * knows which layout and master a text body belongs to.
+ */
+export interface TextBodyOptions {
+  /**
+   * Inherited list styles, most specific first.
+   *
+   * The shape's own a:lstStyle, then the layout's placeholder style, then the
+   * master's style set. The paragraph's a:defRPr is read directly and always wins.
+   */
+  inheritedStyles?: LevelStyles[]
+}
+
 function parseRun(r: Element, theme: Theme, defaultSize: number): TextRun | null {
   const t = child(r, 't')
   if (!t) return null
@@ -60,6 +83,8 @@ function parseRun(r: Element, theme: Theme, defaultSize: number): TextRun | null
   if (content === '') return { text: '', size: defaultSize }
 
   const rPr = child(r, 'rPr')
+  // The run's own size wins; when it is silent the caller's default already
+  // resolved the paragraph and shape chain, so it is the right value here.
   const sizeRaw = attrNum(rPr, 'sz', 0)
   const size = sizeRaw > 0 ? (sizeRaw / 100) * (96 / 72) : defaultSize
   const baseline = attrNum(rPr, 'baseline', 0)
@@ -92,12 +117,39 @@ function parseRun(r: Element, theme: Theme, defaultSize: number): TextRun | null
   }
 }
 
-function parseParagraph(p: Element, theme: Theme, defaultSize: number): TextParagraph {
+/**
+ * The paragraph's own default run properties.
+ *
+ * a:pPr/a:defRPr is what the author set for the whole paragraph, so it outranks
+ * every inherited level.
+ */
+function paragraphStyle(pPr: Element | null): LevelStyles[] {
+  const defRPr = child(pPr, 'defRPr')
+  if (!defRPr) return []
+  const size = sizeOfRPr(defRPr)
+  if (size === undefined) return []
+  // One level's worth of style, at every outline level: a:defRPr sits on the
+  // paragraph and says nothing about level, so it applies wherever the paragraph is.
+  const levels: LevelStyles = Array.from({ length: 9 }, () => ({ size }))
+  return [levels]
+}
+
+function parseParagraph(
+  p: Element,
+  theme: Theme,
+  fallbackSize: number,
+  inherited: LevelStyles[]
+): TextParagraph {
   const pPr = child(p, 'pPr')
   const level = attrNum(pPr, 'lvl', 0)
   const alignRaw = attr(pPr, 'algn') ?? 'left'
   const align =
     alignRaw === 'ctr' ? 'center' : alignRaw === 'r' ? 'right' : alignRaw === 'just' ? 'justify' : 'left'
+
+  // Paragraph defRPr first, then the inherited levels, then the deck fallback.
+  const chain = [...paragraphStyle(pPr), ...inherited]
+  const style = levelStyleAt(chain, level)
+  const defaultSize = style?.size ?? fallbackSize
 
   const runs: TextRun[] = []
   for (const node of Array.from(p.childNodes)) {
@@ -124,32 +176,55 @@ function parseParagraph(p: Element, theme: Theme, defaultSize: number): TextPara
   const beforePts = spcBef ? attrNum(first(spcBef, 'spcPts'), 'val', 0) : 0
   const afterPts = spcAft ? attrNum(first(spcAft, 'spcPts'), 'val', 0) : 0
 
+  // Spacing follows the same chain as the size: the paragraph's own value wins,
+  // then the inherited levels. A master that sets 28pt and 12pt-before is the
+  // normal case in a teaching deck.
+  const lineHeight =
+    lnSpcPct > 0
+      ? (lnSpcPct / 100000) * 1.2
+      : lnSpcPts > 0
+        ? (lnSpcPts / 100) * (96 / 72)
+        : style?.lineHeight
+  const spaceBefore =
+    beforePts > 0 ? (beforePts / 100) * (96 / 72) : style?.spaceBefore
+  const spaceAfter = afterPts > 0 ? (afterPts / 100) * (96 / 72) : style?.spaceAfter
+
   return {
     runs: runs.length > 0 ? runs : [{ text: '', size: defaultSize }],
     align,
     level,
-    lineHeight:
-      lnSpcPct > 0
-        ? (lnSpcPct / 100000) * 1.2
-        : lnSpcPts > 0
-          ? (lnSpcPts / 100) * (96 / 72)
-          : undefined,
-    spaceBefore: beforePts > 0 ? (beforePts / 100) * (96 / 72) : undefined,
-    spaceAfter: afterPts > 0 ? (afterPts / 100) * (96 / 72) : undefined,
+    lineHeight,
+    spaceBefore,
+    spaceAfter,
     bullet: bulletFor(pPr, level)
   }
 }
 
-/** Parse a txBody element into a TextBody, or null when it holds no text. */
-export function parseTextBody(txBody: Element | null, theme: Theme): TextBody | null {
+/**
+ * Parse a txBody element into a TextBody, or null when it holds no text.
+ *
+ * The shape's own a:lstStyle is the most specific inherited level, so it leads the
+ * chain the caller passes in.
+ */
+export function parseTextBody(
+  txBody: Element | null,
+  theme: Theme,
+  options: TextBodyOptions = {}
+): TextBody | null {
   if (!txBody) return null
 
   const bodyPr = first(txBody, 'bodyPr')
   const paragraphs: TextParagraph[] = []
-  const defaultSize = DEFAULT_SIZE_PX
+
+  // The shape's own list style outranks the layout's and the master's. It is a
+  // direct child of txBody, so a nested one belonging to a paragraph is not it.
+  const ownStyles = parseLevelStyles(child(txBody, 'lstStyle'))
+  const inherited = ownStyles
+    ? [ownStyles, ...(options.inheritedStyles ?? [])]
+    : options.inheritedStyles ?? []
 
   for (const p of children(txBody, 'p')) {
-    const paragraph = parseParagraph(p, theme, defaultSize)
+    const paragraph = parseParagraph(p, theme, DEFAULT_SIZE_PX, inherited)
     // Keep genuinely empty paragraphs: they carry the blank line a presenter wrote.
     paragraphs.push(paragraph)
   }

@@ -1,0 +1,177 @@
+/**
+ * Text style inheritance for OOXML slides.
+ *
+ * A real deck states very little text formatting on the run. A teaching slide says
+ * "this is a body placeholder" and the 28pt size, the line spacing and the space
+ * before each paragraph live in the slide master's p:txStyles, sometimes via the
+ * layout's placeholder list style. Reading only <a:rPr sz> therefore rendered every
+ * such paragraph at the fallback size, which moved answer boxes away from the text
+ * they belong to.
+ *
+ * The chain, most specific first:
+ *   paragraph <a:pPr><a:defRPr>
+ *   shape <p:txBody><a:lstStyle>
+ *   slideLayout placeholder <a:lstStyle>
+ *   slideMaster <p:txStyles> titleStyle / bodyStyle / otherStyle
+ *   fallback
+ *
+ * Only the properties the renderer can draw are carried: font size, line spacing
+ * and the space before and after a paragraph. A property no level defines stays
+ * undefined so the caller can fall through to its own default.
+ */
+
+import { attrNum, child, localName } from './xml'
+
+/** Points to CSS pixels at 96 DPI. OOXML sizes are in points. */
+const PT_TO_PX = 96 / 72
+
+/** The formatting one outline level contributes. */
+export interface LevelStyle {
+  /** Font size in px, converted from a:defRPr@sz, which is 1/100 pt. */
+  size?: number
+  /** Line height in px, from a:lnSpc. */
+  lineHeight?: number
+  /** Space before the paragraph in px, from a:spcBef. */
+  spaceBefore?: number
+  /** Space after the paragraph in px, from a:spcAft. */
+  spaceAfter?: number
+}
+
+/** Nine outline levels, level 0 first. A hole means that level states nothing. */
+export type LevelStyles = Array<LevelStyle | undefined>
+
+/** The three style sets a slide master declares. */
+export interface MasterTextStyles {
+  title?: LevelStyles
+  body?: LevelStyles
+  other?: LevelStyles
+}
+
+/**
+ * Read a font size from a run-properties element.
+ *
+ * a:defRPr and a:rPr share this attribute, and both write it in hundredths of a
+ * point: sz="2800" is 28pt, which is 37.33px at 96 DPI.
+ */
+export function sizeOfRPr(rPr: Element | null): number | undefined {
+  const raw = attrNum(rPr, 'sz', NaN)
+  if (!Number.isFinite(raw) || raw <= 0) return undefined
+  return (raw / 100) * PT_TO_PX
+}
+
+/** Line spacing of one outline level, from a:lnSpc. */
+function readLineHeight(lvl: Element): number | undefined {
+  const lnSpc = child(lvl, 'lnSpc')
+  if (!lnSpc) return undefined
+  const percent = attrNum(child(lnSpc, 'spcPct'), 'val', NaN)
+  if (Number.isFinite(percent) && percent > 0) return (percent / 100000) * 1.2
+  const points = attrNum(child(lnSpc, 'spcPts'), 'val', NaN)
+  if (Number.isFinite(points) && points > 0) return (points / 100) * PT_TO_PX
+  return undefined
+}
+
+/**
+ * Space before or after a paragraph, from a:spcBef or a:spcAft.
+ *
+ * Only the absolute form is read. The percentage form is relative to the line
+ * height, and resolving it here would mean guessing which font size applies; the
+ * paragraph-level reader in text.ts has always ignored it too, so ignoring it here
+ * keeps the two consistent rather than making inherited and direct spacing mean
+ * different things.
+ */
+function readSpace(lvl: Element, name: 'spcBef' | 'spcAft'): number | undefined {
+  const el = child(lvl, name)
+  if (!el) return undefined
+  const points = attrNum(child(el, 'spcPts'), 'val', NaN)
+  if (Number.isFinite(points) && points > 0) return (points / 100) * PT_TO_PX
+  return undefined
+}
+
+/** One lvlNpPr element as a LevelStyle. */
+function readLevelStyle(lvl: Element): LevelStyle {
+  const out: LevelStyle = {}
+  const size = sizeOfRPr(child(lvl, 'defRPr'))
+  if (size !== undefined) out.size = size
+  const lineHeight = readLineHeight(lvl)
+  if (lineHeight !== undefined) out.lineHeight = lineHeight
+  const before = readSpace(lvl, 'spcBef')
+  if (before !== undefined) out.spaceBefore = before
+  const after = readSpace(lvl, 'spcAft')
+  if (after !== undefined) out.spaceAfter = after
+  return out
+}
+
+/**
+ * Read every lvl1pPr..lvl9pPr a container holds.
+ *
+ * The same shape serves all three sources: a:lstStyle, p:titleStyle, p:bodyStyle
+ * and p:otherStyle each hold outline levels under the same names.
+ */
+export function parseLevelStyles(container: Element | null): LevelStyles | undefined {
+  if (!container) return undefined
+  const levels: LevelStyles = []
+  let found = false
+
+  for (const node of Array.from(container.childNodes)) {
+    if (node.nodeType !== 1) continue
+    const el = node as Element
+    const match = /^lvl([1-9])pPr$/.exec(localName(el))
+    if (!match) continue
+    levels[Number(match[1]) - 1] = readLevelStyle(el)
+    found = true
+  }
+
+  return found ? levels : undefined
+}
+
+/** Read a slide master's p:txStyles. */
+export function parseTxStyles(root: Element | null): MasterTextStyles | undefined {
+  const txStyles = child(root, 'txStyles')
+  if (!txStyles) return undefined
+  const styles: MasterTextStyles = {
+    title: parseLevelStyles(child(txStyles, 'titleStyle')),
+    body: parseLevelStyles(child(txStyles, 'bodyStyle')),
+    other: parseLevelStyles(child(txStyles, 'otherStyle'))
+  }
+  return styles.title || styles.body || styles.other ? styles : undefined
+}
+
+/**
+ * Which master style set a placeholder draws from.
+ *
+ * PowerPoint picks by placeholder role, not by the shape's position: a centred
+ * title and a plain title both use titleStyle, and a subtitle is body text. A shape
+ * that is not a placeholder uses otherStyle, which is the set that carries the
+ * default size for free-floating text boxes.
+ */
+export function masterStyleFor(
+  master: MasterTextStyles | undefined,
+  placeholderType: string | null
+): LevelStyles | undefined {
+  if (!master) return undefined
+  if (placeholderType === null) return master.other
+  const type = placeholderType.toLowerCase()
+  if (type === 'title' || type === 'ctrtitle') return master.title
+  if (type === 'body' || type === 'subtitle' || type === 'obj') return master.body
+  return master.other
+}
+
+/**
+ * The formatting in effect at one outline level.
+ *
+ * The chain is ordered most specific first and merged one property at a time, so a
+ * master that sets only the size still loses its spacing to a layout that sets it.
+ */
+export function levelStyleAt(chain: LevelStyles[], level: number): LevelStyle | undefined {
+  let out: LevelStyle | undefined
+  for (const styles of chain) {
+    const entry = styles[level]
+    if (!entry) continue
+    if (!out) out = {}
+    if (out.size === undefined && entry.size !== undefined) out.size = entry.size
+    if (out.lineHeight === undefined && entry.lineHeight !== undefined) out.lineHeight = entry.lineHeight
+    if (out.spaceBefore === undefined && entry.spaceBefore !== undefined) out.spaceBefore = entry.spaceBefore
+    if (out.spaceAfter === undefined && entry.spaceAfter !== undefined) out.spaceAfter = entry.spaceAfter
+  }
+  return out
+}
