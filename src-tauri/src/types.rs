@@ -350,6 +350,7 @@ impl Default for AppSettings {
             autostart: false,
             theme_color: DEFAULT_THEME_COLOR.to_string(),
             home: HomeConfig::default(),
+            window: WindowState::default(),
         }
     }
 }
