@@ -313,6 +313,32 @@ export function SettingsSheet({ open, onClose, onSaved }: SettingsSheetProps) {
           </div>
 
 
+
+          <div className="sheet-row">
+            <div>
+              <label htmlFor="toolbar-color">悬浮球配色</label>
+              <p className="sheet-hint">单独设置工具栏颜色，留空跟随主题色</p>
+            </div>
+            <div className="sheet-actions">
+              <input
+                type="color"
+                className="theme-picker"
+                aria-label="悬浮球颜色"
+                data-testid="toolbar-color"
+                value={settings?.toolbarThemeColor || settings?.themeColor || '#66CCFF'}
+                disabled={busy || !settings}
+                onChange={(e) => void patch({ toolbarThemeColor: e.target.value })}
+              />
+              <button
+                type="button"
+                className="btn"
+                disabled={busy || !settings || !settings.toolbarThemeColor}
+                onClick={() => void patch({ toolbarThemeColor: '' })}
+              >
+                跟随主题
+              </button>
+            </div>
+          </div>
           <div className="sheet-row">
             <div>
               <label htmlFor="reader-bg">阅读区背景</label>

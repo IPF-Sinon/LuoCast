@@ -757,13 +757,13 @@
 
 .fab-item-arc:hover:not(:disabled) {
   background: rgba(28, 34, 46, 0.88);
-  border-color: var(--accent-border);
+  border-color: var(--toolbar-accent-border);
   color: #fff;
 }
 
 .fab-item-arc[data-active='true'] {
-  background: var(--accent);
-  border-color: var(--accent);
+  background: var(--toolbar-accent);
+  border-color: var(--toolbar-accent);
   color: #fff;
 }
 

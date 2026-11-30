@@ -106,6 +106,8 @@ export interface AppSettings {
   readerBackground: ReaderBackground
   /** Used when readerBackground is 'custom'. */
   readerBackgroundCustom: string
+  /** A colour for the floating ball alone. Empty means it follows the theme. */
+  toolbarThemeColor: string
   /** Contact size, in CSS pixels, at which a touch counts as a palm. */
   palmThreshold: number
   /** What the home page shows. */

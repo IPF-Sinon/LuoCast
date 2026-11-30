@@ -532,3 +532,45 @@
   }
 }
 
+
+/* ---- transitions
+
+   Small, quick, and skipped entirely when the system asks for less motion. A settings sheet
+   that fades in over 160ms reads as a surface arriving; one that appears instantly reads as
+   a glitch. */
+
+.sheet-backdrop,
+.about-backdrop {
+  animation: fade-in 0.16s ease-out;
+}
+
+.sheet,
+.about {
+  animation: pop-in 0.18s cubic-bezier(0.34, 1.4, 0.64, 1);
+}
+
+@keyframes fade-in {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+
+@keyframes pop-in {
+  from {
+    opacity: 0;
+    transform: translateY(6px) scale(0.98);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .sheet-backdrop,
+  .about-backdrop,
+  .sheet,
+  .about {
+    animation: none;
+  }
+}
+

@@ -32,6 +32,13 @@
      part of the app, and the setting can pin it to grey, white or a night colour. */
   --reader-bg: color-mix(in srgb, var(--accent-base) 10%, #f4f7fb);
 
+  /* The floating ball and its popovers can be themed apart from the rest of the app. Empty
+     by default, which makes the fallback below pick up --accent; a setting writes a colour
+     here when the user wants the tools to stand out against their own slides. */
+  --toolbar-accent-base: var(--accent-base);
+  --toolbar-accent: color-mix(in srgb, var(--toolbar-accent-base) 82%, #0284c7);
+  --toolbar-accent-border: color-mix(in srgb, var(--toolbar-accent-base) 45%, #ffffff);
+
   --danger: #dc2626;
   --warn: #b45309;
   --ok: #059669;

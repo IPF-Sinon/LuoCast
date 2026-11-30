@@ -75,6 +75,11 @@ pub fn apply_patch(current: &mut AppSettings, patch: SettingsPatch) {
     if let Some(v) = patch.home {
         current.home = v;
     }
+    if let Some(v) = patch.toolbar_theme_color {
+        if v.is_empty() || is_css_colour(&v) {
+            current.toolbar_theme_color = v;
+        }
+    }
     if let Some(v) = patch.palm_threshold {
         // Clamped rather than rejected: a slider that can produce 0 would turn every touch
         // into a palm, and one that can produce 400 would never fire.
@@ -152,6 +157,13 @@ pub fn parse_settings(value: &serde_json::Value) -> AppSettings {
         // else; a stray ; or } would escape the declaration.
         if is_css_colour(v) {
             out.reader_background_custom = v.to_string();
+        }
+    }
+    if let Some(v) = value.get("toolbarThemeColor").and_then(|v| v.as_str()) {
+        // Empty means "follow the theme"; anything else has to be a colour, because it is
+        // written into a CSS variable.
+        if v.is_empty() || is_css_colour(v) {
+            out.toolbar_theme_color = v.to_string();
         }
     }
     if let Some(v) = value.get("palmThreshold").and_then(|v| v.as_u64()) {

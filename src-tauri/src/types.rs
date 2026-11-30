@@ -164,6 +164,8 @@ pub struct AppSettings {
     pub reader_background: ReaderBackground,
     /// Used when `reader_background` is Custom.
     pub reader_background_custom: String,
+    /// A colour for the floating ball alone. Empty means it follows the theme.
+    pub toolbar_theme_color: String,
     /// Contact size, in CSS pixels, at which a touch counts as a palm rather than a finger.
     ///
     /// Configurable because "a hand resting on the screen" is a different size on a 55-inch
@@ -390,6 +392,7 @@ impl Default for AppSettings {
             reader_background: ReaderBackground::default(),
             reader_background_custom: String::new(),
             palm_threshold: 40,
+            toolbar_theme_color: String::new(),
             home: HomeConfig::default(),
             window: WindowState::default(),
         }
@@ -542,6 +545,7 @@ pub struct SettingsPatch {
     pub reader_background: Option<ReaderBackground>,
     pub reader_background_custom: Option<String>,
     pub palm_threshold: Option<u32>,
+    pub toolbar_theme_color: Option<String>,
     pub home: Option<HomeConfig>,
     pub window: Option<WindowState>,
 }

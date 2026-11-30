@@ -53,7 +53,7 @@ export default function App() {
   // choice, and painting it from the stylesheet default first would flash the wrong colour
   // behind a document.
   useEffect(() => {
-    const apply = (settings: { themeColor: string; readerBackground: string; readerBackgroundCustom: string }): void => {
+    const apply = (settings: { themeColor: string; readerBackground: string; readerBackgroundCustom: string; toolbarThemeColor: string }): void => {
       if (settings.themeColor) {
         document.documentElement.style.setProperty('--accent-base', settings.themeColor)
       }
@@ -62,6 +62,13 @@ export default function App() {
       // follow-theme is: it has to re-derive whenever the accent changes.
       if (resolved) document.documentElement.style.setProperty('--reader-bg', resolved)
       else document.documentElement.style.removeProperty('--reader-bg')
+      // The ball can be coloured apart from the app. An empty value falls back to the
+      // accent by removing the override, which keeps the stylesheet's derivation live.
+      if (settings.toolbarThemeColor) {
+        document.documentElement.style.setProperty('--toolbar-accent-base', settings.toolbarThemeColor)
+      } else {
+        document.documentElement.style.removeProperty('--toolbar-accent-base')
+      }
     }
     void platform()
       .getSettings()
