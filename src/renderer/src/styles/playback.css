@@ -167,16 +167,23 @@
   overflow: hidden;
 }
 
-/* ---------------------------------------------------------------- sheet view
+/* ---------------------------------------------------------------- xls sheet view
 
    A spreadsheet is a grid that is read by scrolling, so the layout is three
    separate scrollers sharing one alignment: the column header across the top, the
    row-number gutter down the left, and the grid itself. They are separate elements
    rather than sticky cells because a merged cell spanning the frozen columns cannot
    be expressed as a sticky cell without fighting the merge, and because a merged
-   cell has to be able to grow past one row. */
+   cell has to be able to grow past one row.
 
-.sheet-view {
+   Everything here is prefixed .xls-sheet- and not .sheet-, because the settings
+   dialog owns .sheet / .sheet-body / .sheet-row in app.css and this file loads after
+   it. The collision was not cosmetic: .sheet-body here is a flex row with
+   overflow:hidden, which turned each settings row into a flex item laid out
+   side by side, so the labels and their controls overlapped. A shared prefix also
+   means a future .sheet-* rule here cannot silently reach into the dialog again. */
+
+.xls-sheet-view {
   display: flex;
   flex-direction: column;
   height: 100%;
@@ -186,7 +193,7 @@
   user-select: none;
 }
 
-.sheet-grid-wrap {
+.xls-sheet-grid-wrap {
   display: flex;
   flex-direction: column;
   flex: 1;
@@ -195,24 +202,24 @@
 }
 
 /* The frozen column header. */
-.sheet-header {
+.xls-sheet-header {
   display: flex;
   flex: none;
   background: var(--bg-panel-soft);
   border-bottom: 1px solid #d4d8de;
 }
 
-.sheet-header-corner {
+.xls-sheet-header-corner {
   flex: none;
   border-right: 1px solid #d4d8de;
 }
 
-.sheet-header-cells {
+.xls-sheet-header-cells {
   display: flex;
   overflow: hidden;
 }
 
-.sheet-header-cell {
+.xls-sheet-header-cell {
   flex: none;
   display: flex;
   align-items: center;
@@ -226,21 +233,21 @@
 
 /* The frozen row-number gutter and the grid scroll independently, which is what
    makes both frozen axes stay put while the body moves in either direction. */
-.sheet-body {
+.xls-sheet-body {
   display: flex;
   flex: 1;
   min-height: 0;
   overflow: hidden;
 }
 
-.sheet-gutter {
+.xls-sheet-gutter {
   flex: none;
   overflow: hidden;
   background: var(--bg-panel-soft);
   border-right: 1px solid #d4d8de;
 }
 
-.sheet-gutter-cell {
+.xls-sheet-gutter-cell {
   display: flex;
   align-items: center;
   justify-content: center;
@@ -250,28 +257,28 @@
   box-sizing: border-box;
 }
 
-.sheet-scroller {
+.xls-sheet-scroller {
   position: relative;
   flex: 1;
   min-width: 0;
   overflow: auto;
 }
 
-.sheet-grid {
+.xls-sheet-grid {
   position: relative;
 }
 
-.sheet-row {
+.xls-sheet-row {
   display: flex;
   /* Zebra striping: alternate rows get a tint so a wide row of numbers can be
      followed across the screen without losing the line. */
 }
 
-.sheet-row:nth-child(even) {
+.xls-sheet-row:nth-child(even) {
   background: #fafbfc;
 }
 
-.sheet-cell {
+.xls-sheet-cell {
   flex: none;
   display: flex;
   align-items: center;
@@ -288,27 +295,27 @@
 
 /* A number is right-aligned and a date is centred, which is how a spreadsheet
    reads: digits line up on their last place, dates read as labels. */
-.sheet-cell-number {
+.xls-sheet-cell-number {
   justify-content: flex-end;
   font-variant-numeric: tabular-nums;
 }
 
-.sheet-cell-date {
+.xls-sheet-cell-date {
   justify-content: center;
   color: var(--text-muted);
 }
 
-.sheet-cell-bool {
+.xls-sheet-cell-bool {
   justify-content: center;
   font-weight: 600;
 }
 
-.sheet-cell-text {
+.xls-sheet-cell-text {
   justify-content: flex-start;
 }
 
 /* A merged cell is drawn once, at its top-left, and spans the block. */
-.sheet-merged {
+.xls-sheet-merged {
   position: relative;
   align-items: center;
   background: inherit;
@@ -316,14 +323,14 @@
 
 /* The annotation layer covers the grid's own content box, so a stroke stays on the
    cell it was drawn on while the grid scrolls and zooms under it. */
-.sheet-ink {
+.xls-sheet-ink {
   position: absolute;
   top: 0;
   left: 0;
   pointer-events: none;
 }
 
-.sheet-tabs {
+.xls-sheet-tabs {
   display: flex;
   align-items: center;
   gap: 4px;
@@ -334,7 +341,7 @@
   overflow-x: auto;
 }
 
-.sheet-tab {
+.xls-sheet-tab {
   flex: none;
   padding: 4px 12px;
   font-size: 12px;
@@ -345,29 +352,29 @@
   cursor: pointer;
 }
 
-.sheet-tab:hover {
+.xls-sheet-tab:hover {
   background: #eef0f3;
 }
 
-.sheet-tab-active {
+.xls-sheet-tab-active {
   color: var(--text-strong);
   font-weight: 600;
   background: var(--bg-panel);
   border-color: #d4d8de;
 }
 
-.sheet-status {
+.xls-sheet-status {
   margin-left: auto;
   flex: none;
   font-size: 11px;
   color: var(--text-faint);
 }
 
-.sheet-loading {
+.xls-sheet-loading {
   height: 100%;
 }
 
-.sheet-error {
+.xls-sheet-error {
   display: flex;
   align-items: center;
   justify-content: center;
@@ -378,8 +385,10 @@
   text-align: center;
 }
 
-/* Inside the reading column the grid fills its slot rather than the window. */
-.sheet-column-page {
+/* Inside the reading column the grid fills its slot rather than the window. This wrapper is
+   rendered by Playback.tsx and InlineReader.tsx, and it is what gives the grid a definite
+   height to fill. */
+.xls-sheet-column-page {
   height: 100%;
   overflow: hidden;
 }

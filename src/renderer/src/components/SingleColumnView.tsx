@@ -64,6 +64,8 @@ export interface SingleColumnViewProps {
   widthPx: number
   /** Contact size at which a touch counts as a palm. */
   palmThreshold?: number
+  /** Diameter of the ordinary eraser, for the cue ring. */
+  eraserSize?: number
   onPalmChange?: (active: boolean) => void
   onCommitStroke: (pageIndex: number, stroke: InkStroke) => void
   /** The page the reader should land on when the column appears. */
@@ -118,6 +120,7 @@ export function SingleColumnView(props: SingleColumnViewProps) {
     color,
     widthPx,
     palmThreshold,
+    eraserSize,
     onPalmChange,
     onCommitStroke,
     initialPage,
@@ -466,6 +469,7 @@ export function SingleColumnView(props: SingleColumnViewProps) {
               color={color}
               widthPx={widthPx}
               palmThreshold={palmThreshold}
+              eraserSize={eraserSize}
               onPalmChange={onPalmChange}
               onCommit={(stroke) => onCommitStroke(index, stroke)}
             />

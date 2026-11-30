@@ -1,7 +1,8 @@
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import type { PointerEvent as ReactPointerEvent, ReactNode } from 'react'
 import { Board, EndShow, Eraser, Pen, Pointer, Trash, Undo } from './icons'
 import appIcon from '../assets/app-icon.png'
+import { arcPositions } from '../lib/fab-arc'
 import { EraserPopover, PenPopover } from './InkPopover'
 import type { PlayTool } from './PlayToolbar'
 
@@ -17,13 +18,16 @@ const BALL = 48
 const EDGE_GAP = 20
 /** Movement under this is a click, not a drag. */
 const DRAG_THRESHOLD = 4
-/** 
- * How far from the ball's centre the arc buttons sit. 
- * 
- * Far enough that a 34px button clears the 48px ball with a small gap, close enough that the 
- * whole cluster stays under a thumb. Much larger and the topmost button leaves a short window. 
- */ 
-const ARC_RADIUS = 74
+/**
+ * How far from the ball's centre the arc buttons sit.
+ *
+ * Seven 38px buttons across a half circle need a chord of at least 38px between neighbours.
+ * At 74px that chord is 38.3px — touching, and overlapping the moment the arc shortens near a
+ * window edge. At 90 it is 46.6px, which still leaves the whole cluster inside a short window.
+ */
+const ARC_RADIUS = 90
+/** Clearance kept between the outermost arc button and the window edge. */
+const ARC_EDGE_PAD = 28
 /** How long the click that ends a drag is swallowed for. */
 const DRAG_CLICK_MS = 400
 
@@ -264,6 +268,27 @@ export function FloatingBallToolbar(props: FloatingBallToolbarProps) {
   // from the DOM, so the first render already agrees with the last snap.
   const side = position.x + BALL / 2 < (typeof window === 'undefined' ? 0 : window.innerWidth / 2) ? 'left' : 'right'
 
+  /**
+   * Where the buttons sit, given how much room the ball has above and below it.
+   *
+   * The ball can be dragged anywhere, including to within a few pixels of the top or bottom
+   * edge. The arc is trimmed to whatever vertical space exists rather than running off the
+   * window: a shorter fan is usable, a button under the screen edge is not.
+   */
+  const arc = useMemo(() => {
+    const viewportHeight = typeof window === 'undefined' ? 720 : window.innerHeight
+    const centreY = position.y + BALL / 2
+    return arcPositions({
+      count: actions.length,
+      side,
+      radius: ARC_RADIUS,
+      // Half a button of clearance at each end, so the outermost button is not flush with
+      // the edge even when the room is exactly the radius.
+      roomUp: Math.max(0, centreY - ARC_EDGE_PAD),
+      roomDown: Math.max(0, viewportHeight - centreY - ARC_EDGE_PAD)
+    })
+  }, [actions.length, side, position.y])
+
   return (
     <div
       className="fab-root"
@@ -278,13 +303,7 @@ export function FloatingBallToolbar(props: FloatingBallToolbarProps) {
       {expanded ? (
         <div className="fab-menu" data-testid="fab-menu" role="menu">
           {actions.map((item, index) => {
-            // Position around the ball's inner half-circle. The arc opens away from the
-            // edge the ball is snapped to, so the buttons always grow into the window.
-            const step = Math.PI / (actions.length + 1)
-            const angle = side === 'right' ? Math.PI + step * (index + 1) : -step * (index + 1)
-            const radius = ARC_RADIUS
-            const x = Math.cos(angle) * radius
-            const y = Math.sin(angle) * radius
+            const { x, y } = arc[index]
             return (
               <button
                 key={item.id}
@@ -319,6 +338,8 @@ export function FloatingBallToolbar(props: FloatingBallToolbarProps) {
         aria-label={expanded ? '收起工具' : '展开工具'}
         aria-expanded={expanded}
         data-testid="fab-ball"
+        // The ring around the ball says a tool is active; the icon alone cannot.
+        data-active={tool !== 'pointer'}
         onPointerDown={onPointerDown}
         onPointerMove={onPointerMove}
         onPointerUp={onPointerUp}
@@ -335,7 +356,6 @@ export function FloatingBallToolbar(props: FloatingBallToolbarProps) {
         }}
       >
         <img className="fab-ball-icon" src={appIcon} alt="" draggable={false} aria-hidden="true" />
-        <span className="fab-ball-dot" data-active={tool !== 'pointer'} aria-hidden="true" />
       </div>
 
       <PenPopover

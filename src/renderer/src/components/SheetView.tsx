@@ -157,13 +157,13 @@ export function SheetView(props: SheetViewProps) {
 
   if (error) {
     return (
-      <div className="sheet-error" data-testid="sheet-error">
+      <div className="xls-sheet-error" data-testid="sheet-error">
         {error}
       </div>
     )
   }
   if (!book || !sheet) {
-    return <div className="sheet-loading" data-testid="sheet-loading" />
+    return <div className="xls-sheet-loading" data-testid="sheet-loading" />
   }
 
   const cols = sheet.colCount
@@ -184,16 +184,16 @@ export function SheetView(props: SheetViewProps) {
   }
 
   return (
-    <div className="sheet-view" data-testid="sheet-view" onDoubleClick={props.onDoubleClick}>
-      <div className="sheet-grid-wrap">
+    <div className="xls-sheet-view" data-testid="sheet-view" onDoubleClick={props.onDoubleClick}>
+      <div className="xls-sheet-grid-wrap">
         {/* The frozen header: column letters, pinned above the scroller. */}
-        <div className="sheet-header" style={{ height: HEADER_HEIGHT }}>
-          <div className="sheet-header-corner" style={{ width: GUTTER, minWidth: GUTTER }} />
-          <div className="sheet-header-cells" style={{ width: totalWidth * zoom }}>
+        <div className="xls-sheet-header" style={{ height: HEADER_HEIGHT }}>
+          <div className="xls-sheet-header-corner" style={{ width: GUTTER, minWidth: GUTTER }} />
+          <div className="xls-sheet-header-cells" style={{ width: totalWidth * zoom }}>
             {drawnCols.map((col) => (
               <div
                 key={col}
-                className="sheet-header-cell"
+                className="xls-sheet-header-cell"
                 style={{ width: widthOf(col) * zoom, minWidth: widthOf(col) * zoom }}
               >
                 {columnName(col)}
@@ -202,18 +202,18 @@ export function SheetView(props: SheetViewProps) {
           </div>
         </div>
 
-        <div className="sheet-body">
+        <div className="xls-sheet-body">
           {/* The frozen gutter: row numbers, pinned left of the scroller. */}
-          <div className="sheet-gutter" style={{ width: GUTTER, minWidth: GUTTER }}>
+          <div className="xls-sheet-gutter" style={{ width: GUTTER, minWidth: GUTTER }}>
             {sheet.rows.map((row) => (
-              <div key={row.row} className="sheet-gutter-cell" style={{ height: ROW_HEIGHT }}>
+              <div key={row.row} className="xls-sheet-gutter-cell" style={{ height: ROW_HEIGHT }}>
                 {row.row + 1}
               </div>
             ))}
           </div>
 
-          <div className="sheet-scroller" ref={scrollerRef}>
-            <div className="sheet-grid" style={gridStyle} data-testid="sheet-grid">
+          <div className="xls-sheet-scroller" ref={scrollerRef}>
+            <div className="xls-sheet-grid" style={gridStyle} data-testid="sheet-grid">
               {sheet.rows.map((row) => {
                 // A merge whose top-left is above the window still covers cells that
                 // are IN the window. Its content belongs to the row that is not being
@@ -227,7 +227,7 @@ export function SheetView(props: SheetViewProps) {
                   }
                 }
                 return (
-                  <div className="sheet-row" key={row.row} style={{ height: ROW_HEIGHT }}>
+                  <div className="xls-sheet-row" key={row.row} style={{ height: ROW_HEIGHT }}>
                     {row.cells.map((cell) => {
                       if (openAbove.has(cell.col)) return null
                       const region = coveredBy(merges, row.row, cell.col)
@@ -245,7 +245,7 @@ export function SheetView(props: SheetViewProps) {
                       return (
                         <div
                           key={cell.col}
-                          className={'sheet-cell sheet-cell-' + cell.kind + (region ? ' sheet-merged' : '')}
+                          className={'xls-sheet-cell xls-sheet-cell-' + cell.kind + (region ? ' xls-sheet-merged' : '')}
                           style={{
                             width: span,
                             minWidth: span,
@@ -270,7 +270,7 @@ export function SheetView(props: SheetViewProps) {
                 scrolls or zooms. A viewport-sized canvas would slide against the grid
                 the moment either happened. */}
             <div
-              className="sheet-ink"
+              className="xls-sheet-ink"
               style={{ width: totalWidth * zoom, height: sheet.rows.length * ROW_HEIGHT }}
             >
               <InkLayer
@@ -288,18 +288,18 @@ export function SheetView(props: SheetViewProps) {
         </div>
       </div>
 
-      <div className="sheet-tabs" data-testid="sheet-tabs">
+      <div className="xls-sheet-tabs" data-testid="sheet-tabs">
         {book.sheets.map((name, index) => (
           <button
             key={name}
             type="button"
-            className={'sheet-tab' + (index === props.pageIndex ? ' sheet-tab-active' : '')}
+            className={'xls-sheet-tab' + (index === props.pageIndex ? ' xls-sheet-tab-active' : '')}
             onClick={() => props.onSelectSheet(index)}
           >
             {name}
           </button>
         ))}
-        <span className="sheet-status">
+        <span className="xls-sheet-status">
           {sheet.rows.length} / {sheet.rowCount} 行
           {book.encoding === 'gbk' ? ' · GBK' : ''}
         </span>

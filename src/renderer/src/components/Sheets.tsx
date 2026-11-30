@@ -212,6 +212,28 @@ export function SettingsSheet({ open, onClose, onSaved }: SettingsSheetProps) {
             </select>
           </div>
 
+
+          <div className="sheet-row" data-section="reading">
+            <div>
+              <label htmlFor="palm-threshold">手掌擦除灵敏度</label>
+              <p className="sheet-hint">
+                接触面积超过 {settings?.palmThreshold ?? 28}px 时按手掌擦除
+              </p>
+            </div>
+            <div className="sheet-actions">
+              <input
+                id="palm-threshold"
+                type="range"
+                min={16}
+                max={80}
+                step={1}
+                data-testid="palm-threshold"
+                value={settings?.palmThreshold ?? 28}
+                disabled={busy || !settings}
+                onChange={(e) => void patch({ palmThreshold: Number(e.target.value) })}
+              />
+            </div>
+          </div>
           <div className="sheet-row" data-section="reading">
             <div>
               <label htmlFor="transitions">幻灯片切换动画</label>

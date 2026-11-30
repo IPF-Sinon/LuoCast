@@ -3,6 +3,7 @@ import type { ReactNode } from 'react'
 import { categoryOf } from '@shared/formats'
 import type { CategoryBinding, InkStroke } from '@shared/types'
 import { useAppStore } from '../store'
+import { PALM_DEFAULT } from '../lib/palm'
 import { platform } from '../platform/api'
 import { RenderQueue } from '../lib/render'
 import { DocxColumnPage } from './DocxView'
@@ -100,7 +101,7 @@ export function InlineReader({
       if (category === 'xls') {
         // The grid scrolls itself, so it is drawn at the box width rather than scaled into it.
         return tab.deckId ? (
-          <div className="sheet-column-page" style={{ width: box.width }}>
+          <div className="xls-sheet-column-page" style={{ width: box.width }}>
             <SheetView
               deckId={tab.deckId}
               path={tab.filePath}
@@ -152,7 +153,8 @@ export function InlineReader({
         tool={tool === 'eraser' ? 'eraser' : 'pen'}
         color={penColor}
         widthPx={penWidth}
-        palmThreshold={40}
+        palmThreshold={PALM_DEFAULT}
+        eraserSize={eraserSize}
         onCommitStroke={commitStroke}
         initialPage={tab.currentPage}
         onVisiblePage={(page) => useAppStore.getState().setPage(tab.tabId, page)}
@@ -173,6 +175,8 @@ export function InlineReader({
           tool={tool === 'eraser' ? 'eraser' : 'pen'}
           color={penColor}
           widthPx={penWidth}
+          eraserSize={eraserSize}
+          palmThreshold={PALM_DEFAULT}
           onCommit={(stroke) => setBoardStrokes((prev) => [...prev, stroke])}
         />
       )}

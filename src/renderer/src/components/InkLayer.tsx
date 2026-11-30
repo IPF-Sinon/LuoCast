@@ -2,6 +2,16 @@ import { useEffect, useRef, useState } from 'react'
 import type { PointerEvent as ReactPointerEvent } from 'react'
 import type { InkStroke } from '@shared/types'
 import { drawStroke, paintStrokes, sizeCanvasToBox } from '../lib/stroke-canvas'
+import {
+  LATE_PALM_FRAMES,
+  MULTI_TOUCH_PALM,
+  PALM_DEFAULT,
+  contactSize,
+  isPalmContact,
+  palmEraseWidth,
+  touchCount
+} from '../lib/palm'
+import type { EraserCue } from '../lib/palm'
 
 interface InkLayerProps {
   /** Bumped whenever the slide box is remeasured. */
@@ -15,22 +25,31 @@ interface InkLayerProps {
   widthPx: number
   /** Minimum contact size, in CSS pixels, that counts as a palm rather than a fingertip. */
   palmThreshold?: number
+  /** Diameter of the ordinary eraser, so the ring matches what it actually removes. */
+  eraserSize?: number
   onCommit: (stroke: InkStroke) => void
   /** Fires when a palm-sized contact starts or ends, so the host can show an eraser cue. */
   onPalmChange?: (active: boolean) => void
 }
 
-/**
- * Whether a pointer event is a palm rather than a deliberate mark.
- *
- * Two ways a classroom screen produces one: a whole hand resting on it, which arrives as a
- * touch with a large contact area, and the eraser end of a stylus, which the platform
- * reports as a pen with button 32 held.
- */
-function isPalm(event: ReactPointerEvent<HTMLCanvasElement>, threshold: number): boolean {
-  if (event.pointerType === 'pen' && (event.buttons & 32) !== 0) return true
-  if (event.pointerType !== 'touch') return false
-  return Math.max(event.width, event.height) >= threshold
+/** The eraser glyph shown in the middle of the cue ring. */
+function EraserMark({ size }: { size: number }): React.JSX.Element {
+  return (
+    <svg
+      width={size}
+      height={size}
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="2"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      aria-hidden="true"
+    >
+      <path d="M8.5 20.5 3.8 15.8a1.6 1.6 0 0 1 0-2.3l8.4-8.4a1.6 1.6 0 0 1 2.3 0l4.7 4.7a1.6 1.6 0 0 1 0 2.3l-8.1 8.4z" />
+      <path d="m7 12 5 5" />
+    </svg>
+  )
 }
 
 /**
@@ -51,7 +70,9 @@ export function InkLayer(props: InkLayerProps) {
    * pointer: a host would have to duplicate the listener and the coordinate maths for each
    * view that embeds the layer.
    */
-  const [cue, setCue] = useState<{ x: number; y: number; size: number } | null>(null)
+  const [cue, setCue] = useState<EraserCue | null>(null)
+  /** How many moves into the stroke we are, for catching a palm that started as a pen. */
+  const framesRef = useRef(0)
   const strokesRef = useRef<InkStroke[]>(props.strokes)
   const dprRef = useRef(1)
 
@@ -78,36 +99,93 @@ export function InkLayer(props: InkLayerProps) {
     return [(event.clientX - rect.left) / rect.width, (event.clientY - rect.top) / rect.height]
   }
 
+  /**
+   * Start an erasing stroke of the given width at a point, in normalised coordinates.
+   *
+   * Used both when a palm starts the stroke and when one is recognised a few frames in, so
+   * the two paths produce the same stroke rather than two subtly different ones.
+   */
+  const beginErase = (x: number, y: number, widthPx: number): void => {
+    const stroke: InkStroke = { tool: 'eraser', color: props.color, width: widthPx, points: [x, y] }
+    drawingRef.current = stroke
+    const canvas = canvasRef.current
+    const ctx = canvas?.getContext('2d')
+    if (canvas && ctx) drawStroke(ctx, stroke, canvas.width, canvas.height, dprRef.current)
+  }
+
   const onDown = (event: ReactPointerEvent<HTMLCanvasElement>): void => {
+    framesRef.current = 0
+    const threshold = props.palmThreshold ?? PALM_DEFAULT
     // A palm is accepted even in pen mode: resting a hand on the screen during a lesson is
     // not a request to draw, and refusing it leaves a smudge across the slide.
-    const palm = isPalm(event, props.palmThreshold ?? 40)
+    const palm = isPalmContact(event, threshold)
     if (!props.drawing && !palm) return
+
     palmRef.current = palm
+    const [x, y] = pointOf(event)
+    event.currentTarget.setPointerCapture(event.pointerId)
+
     if (palm) {
       props.onPalmChange?.(true)
-      // The ring matches the contact, so the reader can see how much a palm is about to
-      // wipe before it wipes it.
-      const contact = Math.max(event.width, event.height)
-      setCue({ x: event.clientX, y: event.clientY, size: Math.min(160, Math.max(48, contact * 1.6)) })
+      // The erasing stroke is as wide as the contact, not as wide as the pen. Erasing with a
+      // 2px pen stroke under a 120px hand would wipe a line instead of the patch the hand is
+      // covering, which is the opposite of what a palm is for.
+      const width = palmEraseWidth(contactSize(event))
+      setCue({ x: event.clientX, y: event.clientY, size: width })
+      beginErase(x, y, width)
+      return
     }
-    event.currentTarget.setPointerCapture(event.pointerId)
-    const [x, y] = pointOf(event)
+
     const stroke: InkStroke = {
-      tool: palm ? 'eraser' : props.tool,
+      tool: props.tool,
       color: props.color,
       width: props.widthPx,
       points: [x, y]
     }
     drawingRef.current = stroke
-
     const canvas = canvasRef.current
     const ctx = canvas?.getContext('2d')
     if (canvas && ctx) drawStroke(ctx, stroke, canvas.width, canvas.height, dprRef.current)
   }
 
   const onMove = (event: ReactPointerEvent<HTMLCanvasElement>): void => {
-    if (palmRef.current) setCue((prev) => (prev ? { ...prev, x: event.clientX, y: event.clientY } : prev))
+    const threshold = props.palmThreshold ?? PALM_DEFAULT
+    const contact = contactSize(event)
+
+    // A palm that was read as a pen on the first frame. The contact rectangle is often zero
+    // until the browser has a second sample, so the first event of a hand press can look like
+    // a fingertip. Rather than let it draw, watch the next few frames and convert the stroke
+    // the moment the area gives it away.
+    if (!palmRef.current && drawingRef.current && framesRef.current < LATE_PALM_FRAMES) {
+      const grew = event.pointerType === 'touch' && contact >= threshold
+      const manyFingers = event.pointerType === 'touch' && touchCount(event) >= MULTI_TOUCH_PALM
+      if (grew || manyFingers) {
+        palmRef.current = true
+        props.onPalmChange?.(true)
+        const width = palmEraseWidth(contact)
+        // Replace the mis-started stroke rather than adding to it: the points already recorded
+        // were drawn with the pen's width and are not what the hand is doing.
+        const [x, y] = pointOf(event)
+        setCue({ x: event.clientX, y: event.clientY, size: width })
+        beginErase(x, y, width)
+        framesRef.current = LATE_PALM_FRAMES
+        return
+      }
+    }
+
+    // While erasing with a palm, the width follows the contact: a hand does not keep the same
+    // area as it moves, and a fixed width would either leave marks or take too much.
+    if (palmRef.current) {
+      const width = palmEraseWidth(contact)
+      if (drawingRef.current) drawingRef.current.width = width
+      setCue({ x: event.clientX, y: event.clientY, size: width })
+    } else if (props.tool === 'eraser' && props.drawing) {
+      // The ordinary eraser gets the same ring, at the size it actually removes.
+      const size = props.eraserSize ?? 24
+      setCue({ x: event.clientX, y: event.clientY, size })
+    }
+
+    framesRef.current += 1
     const current = drawingRef.current
     if (!current) return
     const [x, y] = pointOf(event)
@@ -127,15 +205,22 @@ export function InkLayer(props: InkLayerProps) {
   }
 
   const onUp = (): void => {
+    framesRef.current = 0
     const current = drawingRef.current
     drawingRef.current = null
     if (palmRef.current) {
       palmRef.current = false
       props.onPalmChange?.(false)
-      setCue(null)
     }
+    // The ring goes when the pointer lifts, whether that was a palm or the eraser.
+    setCue(null)
     if (!current) return
     props.onCommit(current)
+  }
+
+  /** The pointer left the canvas: nothing is being erased any more, so the ring must go. */
+  const onLeave = (): void => {
+    if (!drawingRef.current) setCue(null)
   }
 
   return (
@@ -150,17 +235,21 @@ export function InkLayer(props: InkLayerProps) {
         onPointerMove={onMove}
         onPointerUp={onUp}
         onPointerCancel={onUp}
+        onPointerLeave={onLeave}
       />
-      {/* The palm cue. A dashed ring at the contact's own size, so the reader can see what
-          is about to be wiped before it is wiped — a palm leaves no other trace until the
-          stroke lands. */}
+      {/* What the eraser is about to remove, at exactly the size it will remove it.
+          A ring alone leaves the reader guessing which end is the eraser; the mark in the
+          middle answers that without a label. */}
       {cue ? (
         <span
-          className="eraser-cursor eraser-cursor-palm"
+          className="eraser-cursor"
           data-testid="palm-cursor"
+          data-mode={palmRef.current ? 'palm' : 'eraser'}
           style={{ left: cue.x, top: cue.y, width: cue.size, height: cue.size }}
           aria-hidden="true"
-        />
+        >
+          <EraserMark size={Math.min(20, cue.size * 0.42)} />
+        </span>
       ) : null}
     </>
   )

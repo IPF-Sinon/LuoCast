@@ -3,6 +3,7 @@ import type { MouseEvent as ReactMouseEvent, ReactNode } from 'react'
 import type { CategoryBinding, InkPage, InkStroke } from '@shared/types'
 import { categoryOf } from '@shared/formats'
 import { zh } from '@shared/strings.zh'
+import { PALM_DEFAULT, clampPalmThreshold } from '../lib/palm'
 import { useAppStore } from '../store'
 import { RenderQueue, renderPageToCanvas } from '../lib/render'
 import {
@@ -93,7 +94,7 @@ export default function PlaybackPage() {
   const [eraserAt, setEraserAt] = useState<{ x: number; y: number } | null>(null)
   /** True while a palm rests on the screen, so the eraser cue shows even in pen mode. */
   const [palmActive, setPalmActive] = useState(false)
-  const [palmThreshold, setPalmThreshold] = useState(40)
+  const [palmThreshold, setPalmThreshold] = useState(PALM_DEFAULT)
   const [painted, setPainted] = useState(false)
   const [box, setBox] = useState({ width: 0, height: 0 })
   const [slide, setSlide] = useState<SlideModel | null>(null)
@@ -522,7 +523,7 @@ export default function PlaybackPage() {
       setNavPosition(settings.navButtonPosition === 'side' ? 'side' : 'bottom')
       setKeepToolbar(settings.keepToolbarInInkMode !== false)
       setInkOnExit(settings.inkOnExit ?? 'ask')
-      setPalmThreshold(settings.palmThreshold ?? 40)
+      setPalmThreshold(clampPalmThreshold(settings.palmThreshold ?? PALM_DEFAULT))
       // The category decides how the file is read: a deck presents a slide at a
       // time, a document reads as one column. Older settings files carry no
       // bindings at all, so the fallback stays a slide with the familiar bar.
@@ -562,7 +563,7 @@ export default function PlaybackPage() {
         // The grid is its own scroll surface, so it is drawn at the box's width rather
         // than scaled into it: a sheet is read by scrolling sideways as well as down.
         return tab?.deckId ? (
-          <div className="sheet-column-page" style={{ width: box.width }}>
+          <div className="xls-sheet-column-page" style={{ width: box.width }}>
             <SheetView
               deckId={tab.deckId}
               path={tab.filePath}
@@ -747,6 +748,7 @@ export default function PlaybackPage() {
               color={penColor}
               widthPx={penWidth}
               palmThreshold={palmThreshold}
+              eraserSize={eraserSize}
               onPalmChange={setPalmActive}
               onCommit={commitStroke}
             />
@@ -761,6 +763,8 @@ export default function PlaybackPage() {
             tool={tool === 'eraser' ? 'eraser' : 'pen'}
             color={penColor}
             widthPx={penWidth}
+            eraserSize={eraserSize}
+            palmThreshold={palmThreshold}
             onCommit={(stroke) => setBoardStrokes([...boardStrokes, stroke])}
           />
           <BoardPager

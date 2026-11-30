@@ -341,14 +341,30 @@
 /* ------------------------------------------------------------ eraser cursor */
 /* The circle under the pointer shows the real eraser footprint, so what is about to
    be removed is visible before the stroke is made. */
+/* What the eraser is about to remove, at exactly the size it will remove it.
+   Centred with a translate rather than by offsetting left/top, so the ring's centre is the
+   pointer for every diameter. */
 .eraser-cursor {
   position: fixed;
   z-index: 25;
+  display: flex;
+  align-items: center;
+  justify-content: center;
   border-radius: 50%;
   border: 1.5px solid rgba(255, 255, 255, 0.9);
   background: rgba(255, 255, 255, 0.12);
+  color: rgba(255, 255, 255, 0.92);
   pointer-events: none;
   transform: translate(-50%, -50%);
+}
+
+/* A palm wipes an area, so its ring is dashed: the dashes say "this much, all at once",
+   where a solid ring would read as a shape being drawn. */
+.eraser-cursor[data-mode='palm'] {
+  border: 2px dashed var(--accent);
+  background: color-mix(in srgb, var(--accent-base) 16%, transparent);
+  box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.5) inset;
+  color: var(--accent);
 }
 
 /* --------------------------------------------------------------- side paging */
@@ -610,17 +626,19 @@
 }
 
 /* The dot inside the ball says whether an ink tool is live without needing a label. */
-.fab-ball-dot {
-  width: 14px;
-  height: 14px;
-  border-radius: 50%;
-  background: rgba(255, 255, 255, 0.82);
-  transition: background 0.16s ease, box-shadow 0.16s ease;
+/* A tool is active. This used to be a small white dot under the icon, which read as a stray
+   mark rather than as state. The ball's own ring carries it instead: it surrounds the thing
+   the state belongs to, and it does not compete with the icon for the middle of the ball. */
+.fab-ball[data-active='true'] {
+  border-color: var(--toolbar-accent);
+  box-shadow:
+    0 8px 28px rgba(0, 0, 0, 0.32),
+    0 0 0 2px var(--toolbar-accent),
+    0 0 14px color-mix(in srgb, var(--toolbar-accent) 55%, transparent);
 }
 
-.fab-ball-dot[data-active='true'] {
-  background: #3b82f6;
-  box-shadow: 0 0 0 3px rgba(59, 130, 246, 0.28);
+.fab-ball[data-active='true'] .fab-ball-icon {
+  opacity: 1;
 }
 
 /* The menu grows out of the ball towards the middle of the window. */
@@ -792,11 +810,4 @@
 }
 
 
-/* The palm cue: dashed, so it reads as a preview of an area rather than as a drawn shape,
-   and tinted with the accent so it is clearly the app talking and not the document. */
-.eraser-cursor-palm {
-  border: 2px dashed var(--accent);
-  background: color-mix(in srgb, var(--accent-base) 16%, transparent);
-  box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.5) inset;
-}
 

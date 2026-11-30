@@ -144,6 +144,22 @@ button:disabled {
   overflow-y: auto;
 }
 
+/* A second line of defence for the settings dialog.
+
+   app.css is imported from main.tsx, so it is parsed BEFORE playback.css, and a rule
+   of equal specificity in a later sheet wins. That is exactly how a bare .sheet-body
+   in playback.css (display:flex, overflow:hidden) used to turn every settings row into
+   a flex item laid out side by side, so labels and controls overlapped.
+
+   The Excel grid's rules are now prefixed .xls-sheet- and cannot reach here at all.
+   This rule raises specificity to (0,2,0) as well, so even a future bare .sheet-body
+   elsewhere cannot flatten this dialog again. display:block is the load-bearing part:
+   it stops the body from becoming a flex row. */
+.sheet .sheet-body {
+  display: block;
+  overflow-y: auto;
+}
+
 .sheet-row {
   display: flex;
   align-items: center;

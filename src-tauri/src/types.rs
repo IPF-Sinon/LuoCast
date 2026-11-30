@@ -391,7 +391,7 @@ impl Default for AppSettings {
             theme_color: DEFAULT_THEME_COLOR.to_string(),
             reader_background: ReaderBackground::default(),
             reader_background_custom: String::new(),
-            palm_threshold: 40,
+            palm_threshold: 28,
             toolbar_theme_color: String::new(),
             home: HomeConfig::default(),
             window: WindowState::default(),
