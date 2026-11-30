@@ -39,6 +39,11 @@ interface PageFrameProps {
  * drawn at 100%.
  */
 export function DocxPageFrame({ page, width, height, scale, inset }: PageFrameProps) {
+  // The text column is the paper minus its margins. It used to be the full page width, so
+  // once scaled it was wider than the space between the margins and the right-hand text ran
+  // past the paper edge and was clipped by overflow: hidden. A floor keeps a document with
+  // absurd margins from producing a negative width and collapsing.
+  const contentWidth = Math.max(120, width - inset.left - inset.right)
   return (
     <div
       className="docx-page"
@@ -55,10 +60,9 @@ export function DocxPageFrame({ page, width, height, scale, inset }: PageFramePr
       <div
         className="docx-page-body"
         style={{
-          // The content is laid out at its authored width and scaled, so line
-          // breaks land where Word put them rather than where the box happens to
-          // be.
-          width,
+          // Laid out at its authored width and scaled, so line breaks land where Word put
+          // them rather than where the box happens to be.
+          width: contentWidth,
           transform: scale === 1 ? undefined : 'scale(' + scale + ')',
           transformOrigin: 'top left'
         }}

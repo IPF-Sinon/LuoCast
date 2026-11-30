@@ -657,3 +657,40 @@
   gap: 8px;
   margin-top: 18px;
 }
+/* ---- inline single-column reader */
+
+/* Fills the space between the tab bar and the window edge. The column itself scrolls; this
+   box only has to give it a height to scroll inside. */
+.inline-reader {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+  min-width: 0;
+  display: flex;
+  background: #eef0f4;
+}
+
+/* The reading position. Small, low-contrast, bottom-left: it is a reference, not a control,
+   and it must not sit under the floating ball on the other side. */
+.inline-reader-badge {
+  position: absolute;
+  left: 14px;
+  bottom: 12px;
+  padding: 3px 9px;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--bg-panel) 82%, transparent);
+  color: var(--text-muted);
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+  pointer-events: none;
+  backdrop-filter: blur(6px);
+  z-index: 3;
+}
+
+/* The column is the scroller; it needs the full width of this box. */
+.inline-reader .sc-scroller {
+  flex: 1;
+  min-width: 0;
+  background: #eef0f4;
+}
+

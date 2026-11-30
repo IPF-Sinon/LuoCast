@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { zh } from '@shared/strings.zh'
 import { categoryOf, formatLabel } from '@shared/formats'
-import { useAppStore } from '../store'
+import { samePath, useAppStore } from '../store'
 import { loadPdf, preloadPdfjs, readFirstPageSize, readPageSizes } from '../lib/pdf'
 import { RenderQueue } from '../lib/render'
 import { loadNativeDeck } from '../lib/pptx/deck'
@@ -17,6 +17,7 @@ import { ChevronDown, ChevronUp, Folder, Play } from '../components/icons'
 import { SettingsSheet } from '../components/Sheets'
 import { EngineDownloadModal } from '../components/EngineDownloadModal'
 import { HomeView } from '../components/HomeView'
+import { InlineReader } from '../components/InlineReader'
 import { AboutModal } from '../components/AboutModal'
 import '../styles/preview.css'
 import '../styles/home.css'
@@ -43,6 +44,16 @@ export default function PreviewPage() {
   const [home, setHome] = useState<AppSettings['home'] | null>(null)
   /** Passed to a custom home page so it can theme itself to match the app. */
   const [themeColor, setThemeColor] = useState<string>('#66CCFF')
+  /**
+   * How each kind of document should be laid out.
+   *
+   * A document bound to single-column opens straight into the reading workspace, with no
+   * preview stage and no "start presenting" step: a Word file is something you read, and
+   * making the reader press a button meant for slides to reach their own text was the
+   * whole complaint.
+   */
+  const [bindings, setBindings] = useState<AppSettings['bindings'] | null>(null)
+  const [fullscreen, setFullscreen] = useState(false)
   /** Set when the lite build needs the engine to open the requested file. */
   const [enginePrompt, setEnginePrompt] = useState<{ bytes: number; retry: () => void } | null>(null)
   /**
@@ -117,15 +128,22 @@ export default function PreviewPage() {
 
   const openFile = useCallback(
     async (filePath: string): Promise<void> => {
+      // Re-focusing an already loaded tab must not re-open anything. This has to be
+      // decided before openTab runs: openTab makes the tab active, so any comparison
+      // against activeTabId afterwards is comparing a value it just set and can never
+      // differ. The old check did exactly that and so always fell through to the reload
+      // below — opening the same file twice tore down a perfectly good deck and rebuilt it.
+      const loaded = useAppStore
+        .getState()
+        .tabs.find((t) => t.kind === 'document' && samePath(t.filePath, filePath))
+      if (loaded && loaded.status === 'ready') {
+        useAppStore.getState().setActiveTab(loaded.tabId)
+        return
+      }
+
       const token = ++openToken.current
       const tabId = useAppStore.getState().openTab(filePath)
       const existing = useAppStore.getState().tabs.find((t) => t.tabId === tabId)
-
-      // Re-focusing an already loaded tab must not re-open anything.
-      if (existing && existing.status === 'ready' && existing.filePath === filePath) {
-        if (existing.tabId !== useAppStore.getState().activeTabId) return
-      }
-
       await releaseTab(tabId)
       update(tabId, {
         status: 'loading',
@@ -372,6 +390,8 @@ export default function PreviewPage() {
       if (cancelled) return
       setHome(boot.settings.home)
       setThemeColor(boot.settings.themeColor)
+      setBindings(boot.settings.bindings)
+      setFullscreen(boot.fullscreen)
       setRecent(boot.settings.recentFiles)
       if (boot.pendingOpenPath) {
         await openFile(boot.pendingOpenPath)
@@ -471,6 +491,16 @@ export default function PreviewPage() {
   const currentSlide = nativeDeck?.slides[pageIndex] ?? null
 
   /**
+   * A document whose category is bound to single-column opens straight into the reading
+   * workspace. A deck is presented and a document is read; making the reader press a button
+   * meant for slides to reach their own text was the whole complaint.
+   */
+  const boundCategory = tab && tab.kind === 'document' ? categoryOf(tab.filePath) : null
+  const binding = boundCategory && bindings ? bindings[boundCategory] : null
+  const singleColumn =
+    Boolean(tab && tab.status === 'ready' && binding?.viewMode === 'single-column')
+
+  /**
    * Parse the slide the stage is showing.
    *
    * Only the first slide is parsed when a deck opens, so jumping to a later page
@@ -516,6 +546,28 @@ export default function PreviewPage() {
             onPick={(category) => void pick(category)}
           />
         </div>
+      ) : singleColumn && tab && binding ? (
+        // The reading workspace replaces the whole body: no rail, no stage, no footer. The
+        // tab bar stays, which is the difference between this and playback.
+        <InlineReader
+          tab={tab}
+          binding={binding}
+          onToggleFullscreen={() => {
+            const next = !fullscreen
+            void platform()
+              .setFullscreen(next)
+              .then((actual) => setFullscreen(actual))
+              .catch(() => {
+                // The shell refused; leave the flag alone rather than lying about it.
+              })
+          }}
+          onSwitchToSlides={() => {
+            if (!boundCategory) return
+            const next = { ...bindings!, [boundCategory]: { ...binding, viewMode: 'slide' as const } }
+            setBindings(next)
+            void platform().setSettings({ bindings: next })
+          }}
+        />
       ) : (
       <div className="preview-body" data-testid="preview-body">
         <ThumbRail
@@ -649,7 +701,7 @@ export default function PreviewPage() {
           a pager reading "1 / 0", a format badge derived from an empty path, and a
           start-show button that would enter playback on an empty deck id are all
           statements about a file that is not there. */}
-      {isHome ? null : (
+      {isHome || singleColumn ? null : (
       <footer className="bottombar" data-testid="bottombar">
         <div className="bottombar-group">
           <button
@@ -773,6 +825,7 @@ export default function PreviewPage() {
             // has to see the new values without a reload.
             setHome(settings.home)
             setThemeColor(settings.themeColor)
+            setBindings(settings.bindings)
           })()
         }}
       />

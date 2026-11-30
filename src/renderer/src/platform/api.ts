@@ -120,6 +120,9 @@ export interface PlatformApi {
   pptxUrl(deckId: string, partPath: string): string
 
   // ---- playback
+  /** Grow the window without starting a show. Returns the resulting state. */
+  setFullscreen(on: boolean): Promise<boolean>
+  isFullscreen(): Promise<boolean>
   enterPlayback(deckId: string, pageIndex: number): Promise<void>
   exitPlayback(): Promise<void>
   onPlayState(cb: (state: { active: boolean }) => void): () => void
@@ -356,6 +359,8 @@ const tauriApi: PlatformApi = {
   deckUrl: (deckId) => 'http://deck.localhost/' + deckId + '/deck.pdf',
   pptxUrl: (deckId, partPath) => 'http://pptx.localhost/' + deckId + '/' + partPath,
 
+  setFullscreen: (on) => call<boolean>('set_fullscreen', { on }),
+  isFullscreen: () => call<boolean>('is_fullscreen'),
   enterPlayback: (deckId, pageIndex) =>
     call<void>('enter_playback', { deckId, pageIndex }),
   exitPlayback: () => call<void>('exit_playback'),

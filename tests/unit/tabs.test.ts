@@ -162,3 +162,48 @@ describe('engine mode', () => {
     expect(state.tabs.find((t) => t.tabId === b)!.pageCount).toBe(0)
   })
 })
+
+describe('re-opening a file that is already open', () => {
+  /**
+   * openTab makes the tab active, so a caller cannot decide "is this a re-focus?" by
+   * comparing against activeTabId afterwards — it is comparing a value that was just set.
+   * The old code did that, the check could never be true, and every re-open tore the deck
+   * down and rebuilt it. The decision has to be made from the tab list before openTab runs.
+   */
+  const findLoaded = (filePath: string) =>
+    useAppStore
+      .getState()
+      .tabs.find((t) => t.kind === 'document' && samePath(t.filePath, filePath))
+
+  it('finds the loaded tab before it is re-opened', () => {
+    const id = useAppStore.getState().openTab('C:/Decks/A.pptx')
+    useAppStore.getState().updateTab(id, { status: 'ready' })
+
+    const found = findLoaded('C:/Decks/A.pptx')
+    expect(found?.tabId).toBe(id)
+    expect(found?.status).toBe('ready')
+  })
+
+  it('matches the same file written with the other separator or in another case', () => {
+    // A file opened from a recent list and from the home page can arrive with different
+    // separators; Windows treats them as the same file, so this must too.
+    const id = useAppStore.getState().openTab('C:\\Decks\\A.pptx')
+    useAppStore.getState().updateTab(id, { status: 'ready' })
+    expect(findLoaded('c:/decks/a.pptx')?.tabId).toBe(id)
+  })
+
+  it('does not treat a tab that is still loading as loaded', () => {
+    // Only a ready tab can be re-focused. Anything else has to go through the normal open
+    // path, or a half-parsed document would be shown as if it were complete.
+    const id = useAppStore.getState().openTab('C:/Decks/A.pptx')
+    useAppStore.getState().updateTab(id, { status: 'loading' })
+    const found = findLoaded('C:/Decks/A.pptx')
+    expect(found?.status).not.toBe('ready')
+  })
+
+  it('does not match the home tab, which has no file', () => {
+    useAppStore.getState().openHomeTab()
+    expect(findLoaded('')).toBeUndefined()
+  })
+})
+

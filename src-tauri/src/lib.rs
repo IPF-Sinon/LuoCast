@@ -122,6 +122,8 @@ pub fn run() {
             commands::pick_file,
             commands::pick_image,
             commands::pick_home_html,
+            commands::set_fullscreen,
+            commands::is_fullscreen,
             commands::deck_url,
             commands::pptx_url,
             commands::enter_playback,

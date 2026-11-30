@@ -381,6 +381,29 @@ pub fn exit_playback(app: AppHandle) -> Result<(), String> {
     Ok(())
 }
 
+/// Go fullscreen without starting a show.
+///
+/// Separate from enter_playback on purpose: that one also flips the app into presentation
+/// mode, which replaces the whole window with the playback page. A reader who only wants
+/// more room for their document wants the window to grow, not the reader to be swapped out
+/// from under them.
+#[tauri::command]
+pub fn set_fullscreen(app: AppHandle, on: bool) -> Result<bool, String> {
+    let Some(window) = app.get_webview_window("main") else {
+        return Err("no window".into());
+    };
+    window.set_fullscreen(on).map_err(|e| e.to_string())?;
+    window.is_fullscreen().map_err(|e| e.to_string())
+}
+
+/// Whether the window is currently fullscreen.
+#[tauri::command]
+pub fn is_fullscreen(app: AppHandle) -> bool {
+    app.get_webview_window("main")
+        .and_then(|w| w.is_fullscreen().ok())
+        .unwrap_or(false)
+}
+
 /// Tell the UI whether a show is active.
 pub fn emit_play_state(app: &AppHandle) {
     let active = app
