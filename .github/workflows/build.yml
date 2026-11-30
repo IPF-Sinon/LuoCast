@@ -226,6 +226,18 @@ jobs:
     steps:
       - uses: actions/checkout@v7.0.1
 
+      # This job does not depend on the version job, so needs.version is empty here and the
+      # artifact names came out as "LuoCast--x64-lite-Setup.exe". The version comes from
+      # package.json instead: same value, and available without a dependency edge that would
+      # serialise two slow jobs.
+      - name: Read the app version
+        id: ver
+        shell: pwsh
+        run: |
+          $version = node -p "require('./package.json').version"
+          "tag=v$version" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
+          Write-Host "artifact version: v$version"
+
       - uses: pnpm/action-setup@v6.1.1
         with:
           version: ${{ env.PNPM_VERSION }}
