@@ -9,6 +9,15 @@ import { zh } from '@shared/strings.zh'
 import { Close } from './icons'
 import { platform } from '../platform/api'
 
+/** The settings sections, in the order the sheet shows them. */
+const SECTIONS: Array<{ id: string; label: string }> = [
+  { id: 'general', label: '常规与窗口' },
+  { id: 'appearance', label: '外观与主题' },
+  { id: 'home', label: '首页与拖拽' },
+  { id: 'reading', label: '阅读与批注' },
+  { id: 'engine', label: '引擎与诊断' }
+]
+
 /** The accent colours offered as one-click presets. */
 const THEME_PRESETS = [
   { name: '天依蓝', color: '#66CCFF' },
@@ -36,6 +45,7 @@ interface SettingsSheetProps {
 export function SettingsSheet({ open, onClose, onSaved }: SettingsSheetProps) {
   const [settings, setSettings] = useState<AppSettings | null>(null)
   const [busy, setBusy] = useState(false)
+  const [section, setSection] = useState('general')
 
   useEffect(() => {
     if (!open) return
@@ -77,8 +87,24 @@ export function SettingsSheet({ open, onClose, onSaved }: SettingsSheetProps) {
           </button>
         </header>
 
-        <div className="sheet-body">
-          <div className="sheet-row">
+        <div className="sheet-split">
+          <nav className="sheet-nav" aria-label="设置分类">
+            {SECTIONS.map((item) => (
+              <button
+                key={item.id}
+                type="button"
+                className="sheet-nav-item"
+                data-active={section === item.id}
+                data-testid={'settings-tab-' + item.id}
+                onClick={() => setSection(item.id)}
+              >
+                {item.label}
+              </button>
+            ))}
+          </nav>
+
+          <div className="sheet-body" data-section-active={section}>
+          <div className="sheet-row" data-section="engine">
             <div>
               <label htmlFor="lo-path">{zh.engine.chooseLoPath}</label>
               <p className="sheet-hint">{settings?.loPathOverride || zh.engine.bundled}</p>
@@ -110,7 +136,7 @@ export function SettingsSheet({ open, onClose, onSaved }: SettingsSheetProps) {
             </div>
           </div>
 
-          <div className="sheet-row">
+          <div className="sheet-row" data-section="general">
             <div>
               <label htmlFor="cache-budget">缓存上限</label>
               <p className="sheet-hint">{settings?.cacheBudgetMb ?? 2048} MB</p>
@@ -127,7 +153,7 @@ export function SettingsSheet({ open, onClose, onSaved }: SettingsSheetProps) {
             />
           </div>
 
-          <div className="sheet-row">
+          <div className="sheet-row" data-section="reading">
             <div>
               <label htmlFor="nav-position">翻页按钮位置</label>
               <p className="sheet-hint">放映时上一页/下一页放在底栏还是屏幕两侧</p>
@@ -147,7 +173,7 @@ export function SettingsSheet({ open, onClose, onSaved }: SettingsSheetProps) {
             </select>
           </div>
 
-          <div className="sheet-row">
+          <div className="sheet-row" data-section="reading">
             <div>
               <label htmlFor="keep-toolbar">写字时底栏常驻</label>
               <p className="sheet-hint">使用画笔或橡皮时不再自动隐藏工具栏</p>
@@ -162,7 +188,7 @@ export function SettingsSheet({ open, onClose, onSaved }: SettingsSheetProps) {
             />
           </div>
 
-          <div className="sheet-row">
+          <div className="sheet-row" data-section="reading">
             <div>
               <label htmlFor="ink-on-exit">退出时的批注</label>
               <p className="sheet-hint">结束放映时如何处理本场新画的笔迹</p>
@@ -186,7 +212,7 @@ export function SettingsSheet({ open, onClose, onSaved }: SettingsSheetProps) {
             </select>
           </div>
 
-          <div className="sheet-row">
+          <div className="sheet-row" data-section="reading">
             <div>
               <label htmlFor="transitions">幻灯片切换动画</label>
               <p className="sheet-hint">放映翻页时播放转场效果</p>
@@ -214,7 +240,7 @@ export function SettingsSheet({ open, onClose, onSaved }: SettingsSheetProps) {
               })
             }
             return (
-              <div className="sheet-row" key={key}>
+              <div className="sheet-row" data-section="reading" key={key}>
                 <div>
                   <label>{label}</label>
                   <p className="sheet-hint">默认视图与工具栏样式</p>
@@ -251,7 +277,7 @@ export function SettingsSheet({ open, onClose, onSaved }: SettingsSheetProps) {
             )
           })}
 
-          <div className="sheet-row">
+          <div className="sheet-row" data-section="general">
             <div>
               <label htmlFor="autostart">开机自启动</label>
               <p className="sheet-hint">
@@ -268,7 +294,7 @@ export function SettingsSheet({ open, onClose, onSaved }: SettingsSheetProps) {
             />
           </div>
 
-          <div className="sheet-row">
+          <div className="sheet-row" data-section="appearance">
             <div>
               <label>主题色</label>
               <p className="sheet-hint">界面强调色，默认天依蓝</p>
@@ -314,7 +340,7 @@ export function SettingsSheet({ open, onClose, onSaved }: SettingsSheetProps) {
 
 
 
-          <div className="sheet-row">
+          <div className="sheet-row" data-section="appearance">
             <div>
               <label htmlFor="toolbar-color">悬浮球配色</label>
               <p className="sheet-hint">单独设置工具栏颜色，留空跟随主题色</p>
@@ -339,7 +365,7 @@ export function SettingsSheet({ open, onClose, onSaved }: SettingsSheetProps) {
               </button>
             </div>
           </div>
-          <div className="sheet-row">
+          <div className="sheet-row" data-section="appearance">
             <div>
               <label htmlFor="reader-bg">阅读区背景</label>
               <p className="sheet-hint">文档纸面背后的底色</p>
@@ -374,7 +400,7 @@ export function SettingsSheet({ open, onClose, onSaved }: SettingsSheetProps) {
               )}
             </div>
           </div>
-          <div className="sheet-row">
+          <div className="sheet-row" data-section="home">
             <div>
               <label htmlFor="home-mode">首页</label>
               <p className="sheet-hint">内置首页，或用你自己的 HTML 替换</p>
@@ -400,7 +426,7 @@ export function SettingsSheet({ open, onClose, onSaved }: SettingsSheetProps) {
           </div>
 
           {settings?.home?.mode === 'custom-html' ? (
-            <div className="sheet-row">
+            <div className="sheet-row" data-section="home">
               <div>
                 <label>首页文件</label>
                 <p className="sheet-hint">
@@ -426,7 +452,7 @@ export function SettingsSheet({ open, onClose, onSaved }: SettingsSheetProps) {
             </div>
           ) : (
             <>
-              <div className="sheet-row">
+              <div className="sheet-row" data-section="general">
                 <div>
                   <label htmlFor="home-title">首页标题</label>
                   <p className="sheet-hint">留空使用默认「洛 映」</p>
@@ -441,7 +467,7 @@ export function SettingsSheet({ open, onClose, onSaved }: SettingsSheetProps) {
                 />
               </div>
 
-              <div className="sheet-row">
+              <div className="sheet-row" data-section="general">
                 <div>
                   <label htmlFor="home-subtitle">首页提示语</label>
                   <p className="sheet-hint">留空使用默认文案</p>
@@ -458,7 +484,7 @@ export function SettingsSheet({ open, onClose, onSaved }: SettingsSheetProps) {
                 />
               </div>
 
-              <div className="sheet-row">
+              <div className="sheet-row" data-section="home">
                 <div>
                   <label>首页角色图</label>
                   <p className="sheet-hint">静止图与拖入文件时的期待图</p>
@@ -510,7 +536,7 @@ export function SettingsSheet({ open, onClose, onSaved }: SettingsSheetProps) {
           )}
 
 
-          <div className="sheet-row">
+          <div className="sheet-row" data-section="engine">
             <div>
               <label>诊断</label>
               <p className="sheet-hint">日志与缓存目录</p>
@@ -523,6 +549,7 @@ export function SettingsSheet({ open, onClose, onSaved }: SettingsSheetProps) {
                 {zh.common.revealCache}
               </button>
             </div>
+          </div>
           </div>
         </div>
       </div>

@@ -270,3 +270,76 @@ button:disabled {
   outline: none;
   border-color: var(--accent-border);
 }
+
+/* ---- settings split */
+
+/* A left rail of sections beside the rows. Seventeen rows in one column is a list nobody
+   reads to the end; five named groups is something you can navigate. */
+.sheet-split {
+  display: flex;
+  flex: 1;
+  min-height: 0;
+}
+
+.sheet-nav {
+  flex: none;
+  width: 148px;
+  padding: 8px;
+  border-right: 1px solid var(--line);
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  overflow-y: auto;
+}
+
+.sheet-nav-item {
+  padding: 7px 10px;
+  border: none;
+  border-radius: 8px;
+  background: none;
+  color: var(--text-muted);
+  font-size: 13px;
+  text-align: left;
+  cursor: pointer;
+  transition: background 0.14s ease, color 0.14s ease;
+}
+
+.sheet-nav-item:hover {
+  background: color-mix(in srgb, var(--accent-base) 8%, transparent);
+  color: var(--text-strong);
+}
+
+.sheet-nav-item[data-active='true'] {
+  background: color-mix(in srgb, var(--accent-base) 16%, transparent);
+  color: var(--accent-strong);
+  font-weight: 600;
+}
+
+/* Only the chosen section's rows are shown. Done with attribute selectors rather than by
+   filtering in JS, so a row keeps its own markup and the sections stay one list to read. */
+.sheet-body[data-section-active='general'] .sheet-row:not([data-section='general']),
+.sheet-body[data-section-active='appearance'] .sheet-row:not([data-section='appearance']),
+.sheet-body[data-section-active='home'] .sheet-row:not([data-section='home']),
+.sheet-body[data-section-active='reading'] .sheet-row:not([data-section='reading']),
+.sheet-body[data-section-active='engine'] .sheet-row:not([data-section='engine']) {
+  display: none;
+}
+
+/* A narrow window has no room for a rail beside the rows, so the sections become a strip
+   above them. */
+@media (max-width: 640px) {
+  .sheet-split {
+    flex-direction: column;
+  }
+  .sheet-nav {
+    width: auto;
+    flex-direction: row;
+    overflow-x: auto;
+    border-right: none;
+    border-bottom: 1px solid var(--line);
+  }
+  .sheet-nav-item {
+    white-space: nowrap;
+  }
+}
+
