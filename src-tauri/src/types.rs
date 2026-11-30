@@ -200,10 +200,14 @@ impl Default for WindowState {
 pub const MIN_WINDOW_WIDTH: u32 = 720;
 pub const MIN_WINDOW_HEIGHT: u32 = 500;
 
-/// The size a first launch opens at. 960x640 fits a 1366x768 laptop at 150% scaling, where
-/// the old 1280x820 did not.
-pub const DEFAULT_WINDOW_WIDTH: u32 = 960;
-pub const DEFAULT_WINDOW_HEIGHT: u32 = 640;
+/// The size a first launch opens at.
+///
+/// 1100x720 fits a 1366x768 laptop at 150% scaling, where the old 1280x820 did not, and
+/// leaves enough room for the reading column to show a page at a comfortable width. It must
+/// match the window declared in tauri.conf.json: this is what a settings file written before
+/// the field existed falls back to.
+pub const DEFAULT_WINDOW_WIDTH: u32 = 1100;
+pub const DEFAULT_WINDOW_HEIGHT: u32 = 720;
 
 /// How the home page is built and what it shows.
 #[derive(Debug, Clone, Serialize, Deserialize)]

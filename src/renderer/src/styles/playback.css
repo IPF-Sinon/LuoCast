@@ -82,7 +82,10 @@
   font-family: 'Microsoft YaHei', 'PingFang SC', 'Hiragino Sans GB', 'Source Han Sans SC',
     'Noto Sans CJK SC', 'Times New Roman', serif;
   font-size: 14.6667px;
-  line-height: 1.5;
+  /* Explicit rather than inherited: the reading column's page box carried line-height: 0,
+     and an inherited zero collapses every line of a paragraph onto the one before it. 1.55
+     is close to Word's own single spacing for these fonts. */
+  line-height: 1.55;
   /* A long unbroken string (a URL in a teaching handout) must wrap rather than
      escape the page. */
   overflow-wrap: break-word;

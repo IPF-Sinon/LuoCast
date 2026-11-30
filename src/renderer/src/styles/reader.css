@@ -484,7 +484,11 @@
 .sc-page-inner {
   position: absolute;
   inset: 0;
-  line-height: 0;
+  /* line-height: 0 used to sit here to collapse the gap an inline child leaves below its
+     baseline. It also collapsed the line box of any real text inside, so a Word page drawn
+     into this box had every line of a paragraph stacked on the line before it. The gap is
+     handled by the child being a block instead. */
+  line-height: normal;
 }
 
 .sc-canvas {
@@ -550,24 +554,13 @@
   transition: opacity 0.28s ease, transform 0.18s ease;
 }
 
-/* At rest the ball is tucked behind the window edge.
-   A document read in a column has text right up to both edges, so any circle floating
-   over the page covers something. Tucked, only a 14px nub shows at the very edge of
-   the window and no line of text is hidden; hovering or expanding pulls the ball back
-   out, and a drag is never tucked. The nub is still a real hit target, so the ball
-   stays one gesture away at all times. */
-.fab-root[data-expanded='false']:not([data-dragging='true']):not(:hover):not(:focus-within) {
-  transform: translateX(var(--fab-tuck, 0));
-}
-
-/* 54px of a 48px ball that sits 20px from the edge leaves a 14px nub on screen. */
-.fab-root[data-side='right'] {
-  --fab-tuck: 54px;
-}
-
-.fab-root[data-side='left'] {
-  --fab-tuck: -54px;
-}
+/* The ball stays fully on screen at rest.
+   It used to tuck itself 54px off the edge, leaving a 14px nub, on the reasoning that a
+   column of text runs to both margins and any floating circle covers a line. In practice a
+   14px nub of a translucent circle is not recognisable as a control at all: it reads as a
+   rendering artefact, and the tools behind it are effectively gone. A visible ball over one
+   line of text is the better trade — and the position is draggable, so the reader can move
+   it off whatever it covers. */
 
 .fab-root[data-visible='false'] {
   opacity: 0;
@@ -594,8 +587,12 @@
 }
 
 .fab-root[data-expanded='false'] .fab-ball {
-  transform: scale(0.52);
-  opacity: 0.55;
+  /* Full size and nearly opaque at rest. The ball used to shrink to 52% and drop to 55%
+     opacity, which on top of the old off-screen tuck made it all but invisible — three
+     separate reductions of the same control, none of which was enough on its own to be the
+     obvious culprit. */
+  transform: scale(1);
+  opacity: 0.94;
 }
 
 .fab-root[data-expanded='false'] .fab-ball:hover,

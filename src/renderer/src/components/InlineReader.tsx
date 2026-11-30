@@ -15,6 +15,7 @@ import {
   type SingleColumnController
 } from './SingleColumnView'
 import { FloatingBallToolbar, type FabPosition } from './FloatingBallToolbar'
+import { Whiteboard } from './Whiteboard'
 import type { PlayTool } from './PlayToolbar'
 import type { TabItem } from '../lib/tabs'
 // The reading workspace's own styles. They cannot live in playback.css: that file is only
@@ -58,6 +59,9 @@ export function InlineReader({
   const [eraserSize, setEraserSize] = useState(18)
   const [expanded, setExpanded] = useState(false)
   const [fabPosition, setFabPosition] = useState<FabPosition | null>(null)
+  /** The whiteboard is a scratch surface over the document, not part of it. */
+  const [boardOpen, setBoardOpen] = useState(false)
+  const [boardStrokes, setBoardStrokes] = useState<InkStroke[]>([])
   const columnRef = useRef<SingleColumnController | null>(null)
   // One queue per reader, so a fast scroll cannot ask for more concurrent renders than the
   // browser can service. The queue holds no resources to release when the reader goes away.
@@ -159,13 +163,25 @@ export function InlineReader({
       />
 
       {/* The reading position, kept small: the page is what matters. */}
-      <div className="inline-reader-badge" data-testid="reader-badge">
-        {tab.currentPage + 1} / {tab.pageCount}
-      </div>
+      {!boardOpen && (
+        <div className="inline-reader-badge" data-testid="reader-badge">
+          {tab.currentPage + 1} / {tab.pageCount}
+        </div>
+      )}
+
+      {boardOpen && (
+        <Whiteboard
+          strokes={boardStrokes}
+          tool={tool === 'eraser' ? 'eraser' : 'pen'}
+          color={penColor}
+          widthPx={penWidth}
+          onCommit={(stroke) => setBoardStrokes((prev) => [...prev, stroke])}
+        />
+      )}
 
       <FloatingBallToolbar
         tool={tool}
-        boardOpen={false}
+        boardOpen={boardOpen}
         canUndo={currentStrokes.length > 0}
         penColor={penColor}
         penWidth={penWidth}
@@ -200,7 +216,10 @@ export function InlineReader({
           )
           writeInk(pages)
         }}
-        onToggleBoard={() => undefined}
+        onToggleBoard={() => {
+          setBoardOpen((open) => !open)
+          setExpanded(false)
+        }}
         onViewMode={(_mode: ViewMode) => onSwitchToSlides()}
         onToolbarStyle={() => undefined}
         onEnd={onToggleFullscreen}
