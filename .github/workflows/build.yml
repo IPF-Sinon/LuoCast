@@ -438,23 +438,6 @@ jobs:
             Remove-Item -Recurse -Force 'src-tauri/target/release/bundle/nsis'
             Write-Host 'cleared the previous bundle output'
           }
-          # Build the exe alone first, and keep a copy.
-          #
-          # tauri build patches "bundle type information: nsis" into the binary during the
-          # bundling phase, which grew the portable .exe from about 4.5 MB to 7.3 MB — larger
-          # than the installer that contains it. Copying before that phase is the only way to
-          # ship the real executable.
-          tauri build --config src-tauri/tauri.conf.json --no-bundle 2>&1 | Tee-Object -FilePath tauri-lite-exe.log
-          if ($LASTEXITCODE -ne 0) {
-            Get-Content tauri-lite-exe.log -Tail 80
-            throw 'tauri build (lite, exe only) failed'
-          }
-          New-Item -ItemType Directory -Force -Path artifacts | Out-Null
-          Copy-Item 'src-tauri/target/release/LuoCast.exe' "artifacts/LuoCast-${{ steps.ver.outputs.tag }}-x64-lite-portable.exe" -Force
-          Write-Host ('lite portable: {0} MB' -f [math]::Round((Get-Item 'src-tauri/target/release/LuoCast.exe').Length / 1MB, 2))
-
-          # Then bundle. The second build reuses the compiled artifacts, so it costs a link
-          # rather than a full compile.
           tauri build --config src-tauri/tauri.conf.json --bundles nsis 2>&1 | Tee-Object -FilePath tauri-lite.log
           if ($LASTEXITCODE -ne 0) {
             Get-Content tauri-lite.log -Tail 80
@@ -510,6 +493,11 @@ jobs:
             throw ('lite installer is ' + $liteMb + ' MB, the budget is 20 MB')
           }
           Copy-Item $installer.FullName "artifacts/LuoCast-${{ steps.ver.outputs.tag }}-x64-lite-Setup.exe" -Force
+
+          # The lite portable is a single .exe. It used to be a zip wrapping one file plus
+          # engine.json; the manifest is compiled into the binary now, so there is nothing
+          # left to wrap.
+          Copy-Item 'src-tauri/target/release/LuoCast.exe' "artifacts/LuoCast-${{ steps.ver.outputs.tag }}-x64-lite-portable.exe" -Force
 
           # The lite package must not carry an engine. If it does, the two variants
           # have collapsed into one and the on-demand download path is dead code.
