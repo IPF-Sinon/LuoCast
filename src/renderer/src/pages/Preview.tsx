@@ -556,6 +556,17 @@ export default function PreviewPage() {
             onOpenSettings={() => setSettingsOpen(true)}
             onOpenAbout={() => setAboutOpen(true)}
             onPick={(category) => void pick(category)}
+            recent={recent}
+            onOpenRecent={(path) => void openFile(path)}
+            onRemoveRecent={(path) => {
+              const next = recent.filter((item) => item !== path)
+              setRecent(next)
+              void platform().setSettings({ recentFiles: next })
+            }}
+            onClearRecent={() => {
+              setRecent([])
+              void platform().setSettings({ recentFiles: [] })
+            }}
           />
         </div>
       ) : singleColumn && tab && binding ? (

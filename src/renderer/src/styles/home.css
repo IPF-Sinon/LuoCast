@@ -337,3 +337,198 @@
   box-shadow: 0 10px 22px color-mix(in srgb, var(--card-color, var(--accent-base)) 16%, transparent);
 }
 
+
+/* ---- recent files */
+
+.home-recent {
+  width: min(364px, 100%);
+  margin-top: 20px;
+  text-align: left;
+}
+
+.home-recent-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 6px;
+  font-size: 11px;
+  color: var(--text-faint);
+}
+
+.home-recent-clear {
+  border: none;
+  background: none;
+  padding: 0;
+  font-size: 11px;
+  color: var(--text-faint);
+  cursor: pointer;
+}
+
+.home-recent-clear:hover {
+  color: var(--accent);
+}
+
+.home-recent-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.home-recent-item {
+  display: flex;
+  align-items: center;
+  border-radius: 9px;
+  transition: background 0.14s ease;
+}
+
+.home-recent-item:hover {
+  background: color-mix(in srgb, var(--accent-base) 8%, transparent);
+}
+
+.home-recent-open {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  padding: 6px 8px;
+  border: none;
+  background: none;
+  cursor: pointer;
+  text-align: left;
+}
+
+/* The tag repeats the card colours, so a glance down the list groups by format. */
+.home-recent-tag {
+  flex: none;
+  width: 42px;
+  padding: 1px 0;
+  border-radius: 5px;
+  font-size: 9px;
+  font-weight: 700;
+  text-align: center;
+  letter-spacing: 0.04em;
+}
+
+.home-recent-tag[data-kind='ppt'] { background: #fff1e6; color: #f97316; }
+.home-recent-tag[data-kind='pdf'] { background: #fee7e7; color: #ef4444; }
+.home-recent-tag[data-kind='xls'] { background: #e5f8f1; color: #10b981; }
+.home-recent-tag[data-kind='docx'] { background: #e5f4fd; color: #0ea5e9; }
+
+.home-recent-name {
+  flex: 1;
+  min-width: 0;
+  font-size: 12px;
+  color: var(--text-muted);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.home-recent-remove {
+  flex: none;
+  width: 22px;
+  height: 22px;
+  margin-right: 4px;
+  border: none;
+  border-radius: 50%;
+  background: none;
+  color: var(--text-faint);
+  font-size: 14px;
+  line-height: 1;
+  cursor: pointer;
+  opacity: 0;
+  transition: opacity 0.12s ease, color 0.12s ease;
+}
+
+.home-recent-item:hover .home-recent-remove,
+.home-recent-remove:focus-visible {
+  opacity: 1;
+}
+
+.home-recent-remove:hover {
+  color: #ef4444;
+}
+
+
+/* ---- responsive */
+
+/* The page has to survive anything from the minimum window to a 4K panel. Sizes are
+   clamped rather than fixed so the column grows with the window instead of leaving a small
+   design in the middle of a large one. */
+.home-main {
+  padding: clamp(12px, 3vh, 28px) clamp(12px, 4vw, 32px);
+  max-height: 100%;
+  overflow-y: auto;
+  scrollbar-width: thin;
+}
+
+.home-title {
+  font-size: clamp(24px, 4.4vh, 40px);
+}
+
+.home-mascot img {
+  width: clamp(104px, 19vh, 180px);
+  height: clamp(104px, 19vh, 180px);
+}
+
+.home-cards {
+  grid-template-columns: repeat(2, minmax(140px, clamp(150px, 17vw, 190px)));
+  gap: clamp(8px, 1.4vh, 14px);
+  margin-top: clamp(12px, 2.2vh, 24px);
+}
+
+.home-recent {
+  width: min(clamp(280px, 42vw, 420px), 100%);
+}
+
+/* On a short window the mascot and the cards are what has to give: the title and the
+   format cards are what the page is for. */
+@media (max-height: 620px) {
+  .home-mascot img {
+    width: 96px;
+    height: 96px;
+  }
+  .home-hint {
+    font-size: 13px;
+  }
+  .home-card {
+    padding: 8px 10px;
+  }
+  .home-card-glyph {
+    width: 30px;
+    height: 30px;
+    font-size: 13px;
+  }
+}
+
+
+/* The bun hops while a file is over the page: a small motion is what makes the hint read as
+   "waiting for you" rather than as a static label. */
+.home-hint-drag {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--accent);
+  font-weight: 600;
+}
+
+.home-bun {
+  display: inline-flex;
+  animation: bun-hop 0.9s ease-in-out infinite;
+}
+
+@keyframes bun-hop {
+  0%, 100% { transform: translateY(0); }
+  50% { transform: translateY(-3px); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .home-bun {
+    animation: none;
+  }
+}
+

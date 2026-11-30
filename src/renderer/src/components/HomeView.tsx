@@ -21,6 +21,11 @@ export interface HomeViewProps {
   onOpenAbout: () => void
   /** Called with the chosen file, or with a category when a card is clicked. */
   onPick: (category?: HomeCategory) => void
+  /** Most recent files, newest first. */
+  recent?: string[]
+  onOpenRecent?: (path: string) => void
+  onRemoveRecent?: (path: string) => void
+  onClearRecent?: () => void
 }
 
 
@@ -131,6 +136,38 @@ function useCustomHome(
  * than it reads four words. The hues also differ in lightness, so they stay apart in the
  * common forms of colour blindness where a pure hue difference would not.
  */
+/** The format tag shown beside a recent file. */
+function recentCategory(path: string): HomeCategory {
+  const ext = (path.split('.').pop() ?? '').toLowerCase()
+  if (ext === 'pdf') return 'pdf'
+  if (ext === 'docx' || ext === 'doc') return 'docx'
+  if (ext === 'xlsx' || ext === 'xls' || ext === 'csv') return 'xls'
+  return 'ppt'
+}
+
+/** A steamed bun in a basket, for the "feed me a file" hint while a drag is over the page. */
+function BunIcon({ size = 22 }: { size?: number }): React.JSX.Element {
+  return (
+    <svg
+      width={size}
+      height={size}
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="1.6"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      aria-hidden="true"
+    >
+      {/* The basket. */}
+      <path d="M3.5 15h17l-1.2 4.2a1 1 0 0 1-1 .8H5.7a1 1 0 0 1-1-.8L3.5 15z" />
+      {/* The bun sitting in it, with the pleats on top. */}
+      <path d="M7 15a5 5 0 0 1 10 0" />
+      <path d="M12 10.2v-1.4M9.6 10.8l-.8-1.2M14.4 10.8l.8-1.2" />
+    </svg>
+  )
+}
+
 const CARDS: Array<{
   category: HomeCategory
   label: string
@@ -159,7 +196,11 @@ export function HomeView({
   accentColor,
   onOpenSettings,
   onOpenAbout,
-  onPick
+  onPick,
+  recent = [],
+  onOpenRecent,
+  onRemoveRecent,
+  onClearRecent
 }: HomeViewProps): React.JSX.Element {
   const custom = useCustomHome(customHtmlPath, accentColor, onPick, onOpenSettings, onOpenAbout)
   const [dragging, setDragging] = useState(false)
@@ -273,7 +314,16 @@ export function HomeView({
           <span className="home-mascot-shadow" aria-hidden="true" />
         </button>
 
-        <p className="home-hint">{dragging ? '松手即可打开' : subtitle || '请将文件拖到窗口内以打开'}</p>
+        {dragging ? (
+          <p className="home-hint home-hint-drag" data-testid="home-drag-hint">
+            <span className="home-bun" aria-hidden="true">
+              <BunIcon size={20} />
+            </span>
+            投喂文件即可打开
+          </p>
+        ) : (
+          <p className="home-hint">{subtitle || '请将文件拖到窗口内以打开'}</p>
+        )}
 
         <button type="button" className="home-link" onClick={() => pick()}>
           或点击这里选择文件
@@ -298,6 +348,54 @@ export function HomeView({
               </span>
             </button>
           ))}
+
+        {recent.length > 0 && (
+          <section className="home-recent" data-testid="home-recent">
+            <header className="home-recent-head">
+              <span>最近打开</span>
+              {onClearRecent && (
+                <button type="button" className="home-recent-clear" onClick={onClearRecent}>
+                  清空记录
+                </button>
+              )}
+            </header>
+            <ul className="home-recent-list">
+              {recent.slice(0, 6).map((path) => {
+                const name = path.split(/[\\/]/).pop() ?? path
+                const kind = recentCategory(path)
+                return (
+                  <li key={path} className="home-recent-item">
+                    <button
+                      type="button"
+                      className="home-recent-open"
+                      // The full path is the tooltip: the file name alone is ambiguous when a
+                      // teacher has one deck per class.
+                      title={path}
+                      onClick={() => onOpenRecent?.(path)}
+                    >
+                      <span className="home-recent-tag" data-kind={kind}>
+                        {kind.toUpperCase()}
+                      </span>
+                      <span className="home-recent-name">{name}</span>
+                    </button>
+                    {onRemoveRecent && (
+                      <button
+                        type="button"
+                        className="home-recent-remove"
+                        title="从记录中移除"
+                        aria-label={'移除 ' + name}
+                        onClick={() => onRemoveRecent(path)}
+                      >
+                        ×
+                      </button>
+                    )}
+                  </li>
+                )
+              })}
+            </ul>
+          </section>
+        )}
+
         </div>
       </div>
     </div>
