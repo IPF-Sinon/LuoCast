@@ -659,15 +659,15 @@
 }
 /* ---- inline single-column reader */
 
-/* Fills the space between the tab bar and the window edge. The column itself scrolls; this
-   box only has to give it a height to scroll inside. */
+/* .single-column inside is absolutely positioned and fills its containing block, so this box
+   only has to establish that block and take the height the tab bar leaves. overflow: hidden
+   belongs here rather than on the column: the scroller inside does the scrolling. */
 .inline-reader {
   position: relative;
   flex: 1;
   min-height: 0;
   min-width: 0;
-  display: flex;
-  background: #eef0f4;
+  overflow: hidden;
 }
 
 /* The reading position. Small, low-contrast, bottom-left: it is a reference, not a control,
@@ -687,10 +687,5 @@
   z-index: 3;
 }
 
-/* The column is the scroller; it needs the full width of this box. */
-.inline-reader .sc-scroller {
-  flex: 1;
-  min-width: 0;
-  background: #eef0f4;
-}
+
 

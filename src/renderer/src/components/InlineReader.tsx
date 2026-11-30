@@ -17,6 +17,10 @@ import {
 import { FloatingBallToolbar, type FabPosition } from './FloatingBallToolbar'
 import type { PlayTool } from './PlayToolbar'
 import type { TabItem } from '../lib/tabs'
+// The reading workspace's own styles. They cannot live in playback.css: that file is only
+// imported by the lazily loaded Playback page, so on a cold start the column had no
+// overflow and the document could not be scrolled at all.
+import '../styles/reader.css'
 
 export interface InlineReaderProps {
   tab: TabItem

@@ -1,0 +1,723 @@
+/**
+ * Styles the reading workspace shares with playback.
+ *
+ * These used to live in playback.css, which only Playback.tsx imports. The single-column
+ * reader is rendered from Preview, so on a cold start none of this was loaded: .sc-scroller
+ * had no overflow, no height, and the document could not be scrolled at all — it only
+ * started working after the user had entered a slide show once and the stylesheet happened
+ * to arrive with it.
+ *
+ * Anything here must stay free of rules that only make sense during a show.
+ */
+
+
+/* Annotations sit exactly over the slide and stay mounted when not drawing, so
+   switching back to the pointer tool never removes what was already drawn. */
+.ink-layer {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  z-index: 10;
+  touch-action: none;
+}
+
+.ink-layer[data-drawing='true'] {
+  cursor: crosshair;
+}
+
+/* ------------------------------------------------------------------ whiteboard */
+/* The board is a card, not a takeover. Leaving the slide visible around the edges
+   keeps the presenter oriented: they can see which slide they are annotating. */
+.whiteboard {
+  position: absolute;
+  top: 12px;
+  left: 28px;
+  right: 28px;
+  bottom: 76px;
+  z-index: 15;
+  border-radius: 14px;
+  background: #fff;
+  box-shadow: 0 18px 48px rgba(0, 0, 0, 0.3);
+  cursor: crosshair;
+  touch-action: none;
+}
+
+/* A light scrim dims the slide without hiding it, so the edges still read as the
+   deck behind the board. */
+.playback[data-board='true'] .slide-wrap::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background: rgba(0, 0, 0, 0.18);
+  pointer-events: none;
+}
+
+/* ------------------------------------------------------------ board paging */
+/* The page pill sits inside the board's bottom-right corner, clear of the toolbar. */
+.board-pager {
+  position: absolute;
+  right: 44px;
+  bottom: 88px;
+  z-index: 16;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 8px;
+  border-radius: 999px;
+  background: rgba(18, 22, 30, 0.55);
+  backdrop-filter: blur(14px);
+  color: #f8fafc;
+  font-size: 12.5px;
+  font-variant-numeric: tabular-nums;
+}
+
+.board-pager button {
+  width: 22px;
+  height: 22px;
+  display: grid;
+  place-items: center;
+  border: 0;
+  border-radius: 50%;
+  background: rgba(255, 255, 255, 0.14);
+  color: inherit;
+  font-size: 13px;
+  line-height: 1;
+  cursor: pointer;
+}
+
+.board-pager button:disabled {
+  opacity: 0.35;
+  cursor: default;
+}
+
+/* --------------------------------------------------------------------- chrome */
+.play-chrome {
+  position: absolute;
+  left: 50%;
+  bottom: 24px;
+  transform: translateX(-50%);
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  z-index: 20;
+  transition: opacity 0.28s ease;
+}
+
+.play-chrome[data-visible='false'] {
+  opacity: 0;
+  pointer-events: none;
+}
+
+/* One translucent treatment for every surface, readable over dark slides and over
+   the pure white board alike. */
+.tool-cluster {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  height: 52px;
+  padding: 0 8px;
+  border-radius: 26px;
+  background: rgba(18, 22, 30, 0.42);
+  border: 1px solid rgba(255, 255, 255, 0.18);
+  backdrop-filter: blur(18px) saturate(1.5);
+  box-shadow: 0 8px 32px rgba(0, 0, 0, 0.32);
+}
+
+.tool-btn,
+.tool-end {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 38px;
+  height: 38px;
+  border-radius: 11px;
+  border: 0;
+  background: transparent;
+  color: rgba(255, 255, 255, 0.9);
+  cursor: pointer;
+  transition: background 0.12s ease, color 0.12s ease;
+}
+
+.tool-btn:hover:not(:disabled) {
+  background: rgba(255, 255, 255, 0.16);
+}
+
+.tool-btn:disabled {
+  opacity: 0.35;
+  cursor: default;
+}
+
+.tool-btn[data-active='true'] {
+  background: rgba(59, 130, 246, 0.9);
+  color: #fff;
+}
+
+.tool-sep {
+  width: 1px;
+  height: 20px;
+  margin: 0 4px;
+  background: rgba(255, 255, 255, 0.22);
+}
+
+.tool-end {
+  width: 52px;
+  height: 52px;
+  border-radius: 26px;
+  background: rgba(18, 22, 30, 0.42);
+  border: 1px solid rgba(255, 255, 255, 0.18);
+  backdrop-filter: blur(18px) saturate(1.5);
+  box-shadow: 0 8px 32px rgba(0, 0, 0, 0.32);
+}
+
+.tool-end:hover {
+  background: rgba(220, 38, 38, 0.85);
+}
+
+/* Pen colour and width pickers, revealed on hover to keep the bar compact. */
+.pen-swatches {
+  display: flex;
+  align-items: center;
+  gap: 3px;
+  max-width: 0;
+  overflow: hidden;
+  opacity: 0;
+  transition: max-width 0.2s ease, opacity 0.2s ease;
+}
+
+.play-chrome:hover .pen-swatches {
+  max-width: 220px;
+  opacity: 1;
+}
+
+.swatch {
+  width: 20px;
+  height: 20px;
+  border-radius: 50%;
+  border: 2px solid transparent;
+  padding: 0;
+  cursor: pointer;
+}
+
+.swatch[data-active='true'] {
+  border-color: rgba(255, 255, 255, 0.95);
+  box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.4);
+}
+
+.swatch-width {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 22px;
+  background: transparent;
+  border-radius: 6px;
+}
+
+.swatch-width i {
+  display: block;
+  width: 14px;
+  background: rgba(255, 255, 255, 0.85);
+  border-radius: 2px;
+}
+
+.swatch-width[data-active='true'] {
+  background: rgba(255, 255, 255, 0.2);
+  border-color: transparent;
+}
+
+/* ------------------------------------------------------------------ indicators */
+.page-indicator {
+  position: absolute;
+  right: 24px;
+  bottom: 26px;
+  z-index: 20;
+  padding: 6px 12px;
+  border-radius: 14px;
+  background: rgba(18, 22, 30, 0.42);
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  backdrop-filter: blur(14px);
+  color: rgba(255, 255, 255, 0.9);
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+  transition: opacity 0.28s ease;
+}
+
+.page-indicator[data-visible='false'] {
+  opacity: 0;
+}
+
+.play-toast {
+  position: absolute;
+  left: 50%;
+  top: 32px;
+  transform: translateX(-50%);
+  z-index: 30;
+  padding: 8px 16px;
+  border-radius: 12px;
+  background: rgba(18, 22, 30, 0.78);
+  color: #fff;
+  font-size: 13px;
+  backdrop-filter: blur(10px);
+}
+
+/* --------------------------------------------------------------- ink popovers */
+/* The pen and eraser panels float above the toolbar. Keeping them out of the bar
+   itself is what stops the bar from stretching when a tool is selected. */
+.ink-popover {
+  position: absolute;
+  bottom: calc(100% + 10px);
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 30;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 12px 14px;
+  min-width: 220px;
+  border-radius: 14px;
+  background: rgba(20, 24, 32, 0.82);
+  backdrop-filter: blur(18px) saturate(1.4);
+  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.36);
+  color: #e5e7eb;
+}
+
+.ink-swatches {
+  display: flex;
+  gap: 8px;
+  justify-content: center;
+}
+
+.ink-swatch {
+  width: 22px;
+  height: 22px;
+  border-radius: 50%;
+  border: 2px solid rgba(255, 255, 255, 0.35);
+  cursor: pointer;
+  padding: 0;
+  transition: transform 0.12s ease, border-color 0.12s ease;
+}
+
+.ink-swatch:hover {
+  transform: scale(1.12);
+}
+
+.ink-swatch[data-active='true'] {
+  border-color: #ffffff;
+  box-shadow: 0 0 0 2px rgba(255, 255, 255, 0.35);
+}
+
+.ink-width {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.ink-width input[type='range'] {
+  flex: 1;
+  min-width: 100px;
+  accent-color: var(--accent);
+}
+
+.ink-width-value {
+  font-size: 11.5px;
+  font-variant-numeric: tabular-nums;
+  color: #cbd5e1;
+  min-width: 46px;
+  text-align: right;
+}
+
+.ink-width-preview {
+  display: block;
+  border-radius: 50%;
+  background: #fff;
+  flex-shrink: 0;
+}
+
+.ink-eraser-preview {
+  border: 1.5px dashed rgba(255, 255, 255, 0.75);
+  background: transparent;
+}
+
+/* ------------------------------------------------------------ eraser cursor */
+/* The circle under the pointer shows the real eraser footprint, so what is about to
+   be removed is visible before the stroke is made. */
+.eraser-cursor {
+  position: fixed;
+  z-index: 25;
+  border-radius: 50%;
+  border: 1.5px solid rgba(255, 255, 255, 0.9);
+  background: rgba(255, 255, 255, 0.12);
+  pointer-events: none;
+  transform: translate(-50%, -50%);
+}
+
+/* --------------------------------------------------------------- side paging */
+/* Optional side navigation. It shares the toolbar's auto-hide so the slide stays
+   clear while the presenter talks. */
+.side-nav {
+  position: absolute;
+  top: 50%;
+  transform: translateY(-50%);
+  width: 46px;
+  height: 92px;
+  display: grid;
+  place-items: center;
+  border: 0;
+  border-radius: 12px;
+  background: rgba(18, 22, 30, 0.42);
+  backdrop-filter: blur(14px);
+  color: #f8fafc;
+  cursor: pointer;
+  transition: opacity 0.2s ease, background 0.15s ease;
+  z-index: 20;
+}
+
+.side-nav:hover {
+  background: rgba(18, 22, 30, 0.62);
+}
+
+.side-nav[data-side='left'] {
+  left: 14px;
+}
+
+.side-nav[data-side='right'] {
+  right: 14px;
+}
+
+.side-nav[data-visible='false'] {
+  opacity: 0;
+  pointer-events: none;
+}
+
+/* -------------------------------------------------------------- exit dialog */
+.exit-dialog-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 70;
+  display: grid;
+  place-items: center;
+  background: rgba(10, 14, 20, 0.45);
+  backdrop-filter: blur(4px);
+}
+
+.exit-dialog {
+  width: min(420px, 92vw);
+  padding: 22px 24px 18px;
+  border-radius: 16px;
+  background: rgba(255, 255, 255, 0.97);
+  box-shadow: 0 20px 56px rgba(0, 0, 0, 0.32);
+}
+
+.exit-dialog h2 {
+  margin: 0 0 8px;
+  font-size: 16px;
+  font-weight: 650;
+  color: #111827;
+}
+
+.exit-dialog p {
+  margin: 0 0 14px;
+  font-size: 13px;
+  line-height: 1.6;
+  color: #4b5563;
+}
+
+.exit-dialog-remember {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  margin-bottom: 16px;
+  font-size: 12.5px;
+  color: #4b5563;
+  cursor: pointer;
+}
+
+.exit-dialog-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+}
+/* ------------------------------------------------------- single-column view */
+/* Documents read as one continuous column: full width, no side letterboxing, no
+   page-at-a-time stage. The scroller is the only scrolling element, so the scrollbar
+   belongs to the document rather than to a page. */
+.single-column {
+  position: absolute;
+  inset: 0;
+  background: #1b1f26;
+}
+
+.sc-scroller {
+  position: absolute;
+  inset: 0;
+  overflow: auto;
+  overscroll-behavior: contain;
+  /* Pinch is handled in JS about the gesture midpoint; the browser's own page zoom
+     would otherwise fight it. */
+  touch-action: pan-x pan-y;
+}
+
+.sc-track {
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+  margin: 0 auto;
+  padding: 18px 0 40px;
+}
+
+/* The page box is sized from JS: height is held even while the page is unmounted,
+   so the scrollbar never jumps when a canvas appears. */
+.sc-page {
+  position: relative;
+  flex: 0 0 auto;
+  width: 100%;
+  background: #fff;
+  box-shadow: 0 2px 18px rgba(0, 0, 0, 0.35);
+  overflow: hidden;
+}
+
+.sc-page[data-mounted='false'] {
+  /* A placeholder must not look like an empty white page. */
+  background: #f3f4f6;
+}
+
+.sc-page-inner {
+  position: absolute;
+  inset: 0;
+  line-height: 0;
+}
+
+.sc-canvas {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
+/* Native slides are laid out at their authored size and scaled into the page box by
+   the same component the stage uses, so text wraps identically in both views. */
+.sc-pptx {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+}
+
+.sc-page-number {
+  position: absolute;
+  left: 8px;
+  bottom: 6px;
+  z-index: 12;
+  padding: 1px 7px;
+  border-radius: 9px;
+  background: rgba(18, 22, 30, 0.42);
+  color: rgba(255, 255, 255, 0.86);
+  font-size: 11px;
+  line-height: 1.6;
+  font-variant-numeric: tabular-nums;
+  pointer-events: none;
+}
+
+.sc-zoom {
+  position: absolute;
+  right: 20px;
+  top: 16px;
+  z-index: 22;
+  padding: 5px 11px;
+  border-radius: 12px;
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  background: rgba(18, 22, 30, 0.55);
+  backdrop-filter: blur(14px);
+  color: rgba(255, 255, 255, 0.92);
+  font-size: 12.5px;
+  font-variant-numeric: tabular-nums;
+  cursor: pointer;
+}
+
+.sc-zoom:hover {
+  background: rgba(18, 22, 30, 0.75);
+}
+
+/* --------------------------------------------------------- floating ball */
+/* The ball lives in a margin and expands inward, so at rest it covers as little of
+   the text as possible. Its hit area stays a full 48px even while it is drawn small
+   and translucent, which is what keeps it usable without it being loud. */
+/* The root is exactly the ball. The menu hangs off it as an absolutely positioned
+   sibling, so a ball snapped to the right edge cannot push its own menu off screen. */
+.fab-root {
+  position: fixed;
+  width: 48px;
+  height: 48px;
+  z-index: 24;
+  transition: opacity 0.28s ease, transform 0.18s ease;
+}
+
+/* At rest the ball is tucked behind the window edge.
+   A document read in a column has text right up to both edges, so any circle floating
+   over the page covers something. Tucked, only a 14px nub shows at the very edge of
+   the window and no line of text is hidden; hovering or expanding pulls the ball back
+   out, and a drag is never tucked. The nub is still a real hit target, so the ball
+   stays one gesture away at all times. */
+.fab-root[data-expanded='false']:not([data-dragging='true']):not(:hover):not(:focus-within) {
+  transform: translateX(var(--fab-tuck, 0));
+}
+
+/* 54px of a 48px ball that sits 20px from the edge leaves a 14px nub on screen. */
+.fab-root[data-side='right'] {
+  --fab-tuck: 54px;
+}
+
+.fab-root[data-side='left'] {
+  --fab-tuck: -54px;
+}
+
+.fab-root[data-visible='false'] {
+  opacity: 0;
+  pointer-events: none;
+}
+
+.fab-ball {
+  width: 48px;
+  height: 48px;
+  flex: 0 0 auto;
+  display: grid;
+  place-items: center;
+  border-radius: 50%;
+  background: rgba(18, 22, 30, 0.42);
+  border: 1px solid rgba(255, 255, 255, 0.2);
+  backdrop-filter: blur(18px) saturate(1.5);
+  box-shadow: 0 8px 28px rgba(0, 0, 0, 0.32);
+  color: rgba(255, 255, 255, 0.92);
+  cursor: grab;
+  touch-action: none;
+  transform: scale(1);
+  opacity: 1;
+  transition: transform 0.16s ease, opacity 0.16s ease, background 0.16s ease;
+}
+
+.fab-root[data-expanded='false'] .fab-ball {
+  transform: scale(0.52);
+  opacity: 0.55;
+}
+
+.fab-root[data-expanded='false'] .fab-ball:hover,
+.fab-root[data-expanded='false'] .fab-ball:focus-visible,
+.fab-root[data-expanded='true'] .fab-ball {
+  transform: scale(1);
+  opacity: 1;
+  background: rgba(18, 22, 30, 0.66);
+}
+
+.fab-root[data-dragging='true'] .fab-ball {
+  cursor: grabbing;
+  transform: scale(1.04);
+  opacity: 1;
+}
+
+/* The dot inside the ball says whether an ink tool is live without needing a label. */
+.fab-ball-dot {
+  width: 14px;
+  height: 14px;
+  border-radius: 50%;
+  background: rgba(255, 255, 255, 0.82);
+  transition: background 0.16s ease, box-shadow 0.16s ease;
+}
+
+.fab-ball-dot[data-active='true'] {
+  background: #3b82f6;
+  box-shadow: 0 0 0 3px rgba(59, 130, 246, 0.28);
+}
+
+/* The menu grows out of the ball towards the middle of the window. */
+.fab-menu {
+  position: absolute;
+  bottom: 0;
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  white-space: nowrap;
+  padding: 6px;
+  border-radius: 22px;
+  background: rgba(18, 22, 30, 0.55);
+  border: 1px solid rgba(255, 255, 255, 0.18);
+  backdrop-filter: blur(18px) saturate(1.5);
+  box-shadow: 0 10px 32px rgba(0, 0, 0, 0.36);
+  animation: fab-menu-in 0.14s ease-out;
+}
+
+@keyframes fab-menu-in {
+  from { opacity: 0; transform: translateY(4px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+
+.fab-item {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 34px;
+  height: 34px;
+  border: 0;
+  border-radius: 10px;
+  background: transparent;
+  color: rgba(255, 255, 255, 0.9);
+  cursor: pointer;
+  transition: background 0.12s ease;
+}
+
+.fab-item:hover:not(:disabled) {
+  background: rgba(255, 255, 255, 0.16);
+}
+
+.fab-item:disabled {
+  opacity: 0.35;
+  cursor: default;
+}
+
+.fab-item[data-active='true'] {
+  background: rgba(59, 130, 246, 0.9);
+  color: #fff;
+}
+
+/* The two mode switches are words, not icons: a single glyph cannot say 单栏/单页. */
+.fab-item-text {
+  width: auto;
+  min-width: 34px;
+  padding: 0 8px;
+  font-size: 12.5px;
+  white-space: nowrap;
+}
+
+.fab-item-end:hover {
+  background: rgba(220, 38, 38, 0.85);
+}
+
+.fab-sep {
+  width: 1px;
+  height: 18px;
+  margin: 0 2px;
+  background: rgba(255, 255, 255, 0.2);
+}
+
+/* The menu grows towards the middle of the window, away from the edge it snapped to. */
+.fab-root[data-side='right'] .fab-menu {
+  right: calc(100% + 10px);
+}
+
+.fab-root[data-side='left'] .fab-menu {
+  left: calc(100% + 10px);
+}
+
+/* The pen and eraser panels anchor to the ball, not to the bar. */
+.fab-root .ink-popover {
+  position: absolute;
+  bottom: calc(100% + 10px);
+}
+
+.fab-root[data-side='left'] .ink-popover {
+  left: 0;
+  transform: none;
+}
+
+.fab-root[data-side='right'] .ink-popover {
+  right: 0;
+  left: auto;
+  transform: none;
+}

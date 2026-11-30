@@ -37,6 +37,9 @@ import {
   type SingleColumnController
 } from '../components/SingleColumnView'
 import { FloatingBallToolbar, type FabPosition } from '../components/FloatingBallToolbar'
+// The reading workspace's styles are shared with Preview's inline reader, so they live in
+// their own file rather than in playback.css.
+import '../styles/reader.css'
 import '../styles/playback.css'
 import '../styles/pptx.css'
 import { platform } from '../platform/api'
