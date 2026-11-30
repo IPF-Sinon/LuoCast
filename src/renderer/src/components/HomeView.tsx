@@ -1,6 +1,8 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
+import type { CSSProperties } from 'react'
 import { platform } from '../platform/api'
 import type { HomeCategory } from '../platform/api'
+import { Info, Settings } from './icons'
 import idleImage from '../assets/mascot-idle.png'
 import dragImage from '../assets/mascot-drag.png'
 
@@ -122,12 +124,23 @@ function useCustomHome(
   return { active, frameRef }
 }
 
-/** The four formats the cards offer, in the order the design shows them. */
-const CARDS: Array<{ category: HomeCategory; label: string; detail: string; glyph: string }> = [
-  { category: 'ppt', label: 'PPTX', detail: '.pptx / .ppt', glyph: '▤' },
-  { category: 'pdf', label: 'PDF', detail: '便携文档', glyph: '▭' },
-  { category: 'xls', label: 'XLS', detail: '.xlsx / .xls', glyph: '▦' },
-  { category: 'docx', label: 'DOCX', detail: '.docx', glyph: '▥' }
+/**
+ * The four formats, each with its own colour.
+ *
+ * The colour is doing real work rather than decorating: the eye finds "the red one" faster
+ * than it reads four words. The hues also differ in lightness, so they stay apart in the
+ * common forms of colour blindness where a pure hue difference would not.
+ */
+const CARDS: Array<{
+  category: HomeCategory
+  label: string
+  detail: string
+  color: string
+}> = [
+  { category: 'ppt', label: 'PPTX', detail: '.pptx / .ppt', color: '#F97316' },
+  { category: 'pdf', label: 'PDF', detail: '.pdf', color: '#EF4444' },
+  { category: 'xls', label: 'XLS', detail: '.xlsx / .xls', color: '#10B981' },
+  { category: 'docx', label: 'DOCX', detail: '.docx', color: '#0EA5E9' }
 ]
 
 /**
@@ -230,7 +243,7 @@ export function HomeView({
           data-testid="home-about"
           onClick={onOpenAbout}
         >
-          i
+          <Info size={17} />
         </button>
         <button
           type="button"
@@ -240,7 +253,7 @@ export function HomeView({
           data-testid="home-settings"
           onClick={onOpenSettings}
         >
-          ⚙
+          <Settings size={17} />
         </button>
       </div>
 
@@ -255,6 +268,9 @@ export function HomeView({
           aria-label="选择文件"
         >
           <img src={dragging ? dragPose : idle} alt="" draggable={false} />
+          {/* The soft shadow under the mascot: she is standing on something, and without it
+              she floats in the middle of the page. */}
+          <span className="home-mascot-shadow" aria-hidden="true" />
         </button>
 
         <p className="home-hint">{dragging ? '松手即可打开' : subtitle || '请将文件拖到窗口内以打开'}</p>
@@ -271,12 +287,15 @@ export function HomeView({
               className="home-card"
               data-testid={'home-card-' + card.category}
               onClick={() => pick(card.category)}
+              style={{ '--card-color': card.color } as CSSProperties}
             >
               <span className="home-card-glyph" aria-hidden="true">
-                {card.glyph}
+                {card.label.charAt(0)}
               </span>
-              <span className="home-card-label">{card.label}</span>
-              <span className="home-card-detail">{card.detail}</span>
+              <span className="home-card-text">
+                <span className="home-card-label">{card.label}</span>
+                <span className="home-card-detail">{card.detail}</span>
+              </span>
             </button>
           ))}
         </div>
