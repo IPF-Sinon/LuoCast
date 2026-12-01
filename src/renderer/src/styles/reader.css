@@ -27,23 +27,107 @@
 }
 
 /* ------------------------------------------------------------------ whiteboard */
-/* The board is a card, not a takeover. Leaving the slide visible around the edges
-   keeps the presenter oriented: they can see which slide they are annotating. */
+/* A blind that drops from the top edge, not a card floating in the middle.
+
+   The slide stays visible down both sides and along the bottom: the presenter can see
+   which slide they are annotating, which is the whole reason the board is not a
+   takeover. The side margins are wide enough to clear the paging stacks, so those stay
+   reachable while the board is down. */
 .whiteboard {
   position: absolute;
-  /* Wide margins on purpose: the point of the board is that the slide stays visible around
-     it, so the presenter can see what they are annotating. 12px of margin was not enough to
-     read the slide through, and on a small window it left nothing at all. */
-  top: clamp(32px, 5vh, 56px);
-  left: clamp(48px, 7vw, 108px);
-  right: clamp(48px, 7vw, 108px);
-  bottom: clamp(84px, 11vh, 112px);
+  top: 0;
+  left: clamp(56px, 5.5vw, 80px);
+  right: clamp(56px, 5.5vw, 80px);
+  /* The height is set inline by the component, because it is what the drag changes.
+     There is deliberately no bottom here: a bottom would fight the inline height. */
+  display: flex;
+  flex-direction: column;
   z-index: 15;
-  border-radius: 14px;
-  background: #fff;
-  box-shadow: 0 18px 48px rgba(0, 0, 0, 0.3);
+  /* The roll animates, so the blind grows and shrinks with the same easing as the
+     collapse. Height is the animated property because that is the one being dragged. */
+  transition: height 220ms cubic-bezier(0.22, 1, 0.36, 1);
+  will-change: height;
+}
+
+/* The paper itself. The canvas measures against this box, so it must be the element
+   that actually has the drawn size — not the outer blind, which also contains the roll
+   bar and would make the ink stop short of the bottom edge. */
+.whiteboard-paper {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+  overflow: hidden;
+  border-radius: 0 0 14px 14px;
+  /* A soft off-white rather than pure #fff: a full-screen white sheet at projector
+     brightness is the most fatiguing surface there is, and this reads as paper. */
+  background: #fdfdfb;
+  /* The shadow falls downward only — the board is attached at the top, so a shadow
+     above it would break the illusion of it hanging from the frame. */
+  box-shadow: 0 14px 34px rgba(0, 0, 0, 0.22);
+}
+
+.whiteboard-surface {
+  display: block;
+  width: 100%;
+  height: 100%;
   cursor: crosshair;
   touch-action: none;
+}
+
+/* The roll bar: the bar you drag, with the handle in the middle. */
+.board-roll {
+  position: relative;
+  flex: none;
+  height: 22px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  cursor: ns-resize;
+  touch-action: none;
+  /* Dark frosted bar with a thread of accent along its top edge, which is what reads as
+     "this is the mechanism" rather than "this is part of the paper". */
+  background: rgba(28, 32, 40, 0.82);
+  backdrop-filter: blur(12px);
+  border-top: 1px solid color-mix(in srgb, var(--toolbar-accent, var(--accent)) 55%, transparent);
+  border-radius: 0 0 12px 12px;
+  box-shadow: 0 10px 26px rgba(0, 0, 0, 0.28);
+}
+
+.board-roll[data-dragging='true'] {
+  cursor: grabbing;
+}
+
+.board-handle {
+  width: 44px;
+  height: 18px;
+  display: grid;
+  place-items: center;
+  padding: 0;
+  border: 0;
+  border-radius: 9px;
+  background: rgba(255, 255, 255, 0.12);
+  color: rgba(255, 255, 255, 0.86);
+  cursor: pointer;
+  transition: background 0.15s ease, color 0.15s ease;
+}
+
+.board-handle:hover {
+  background: color-mix(in srgb, var(--toolbar-accent, var(--accent)) 40%, rgba(255, 255, 255, 0.16));
+  color: #fff;
+}
+
+/* Rolling up is a shorter, faster motion than dragging: it is a dismissal, and the
+   presenter is already turning back to the slide. */
+.whiteboard[data-closing='true'] {
+  height: 0 !important;
+  transition: height 220ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .whiteboard,
+  .whiteboard[data-closing='true'] {
+    transition: none;
+  }
 }
 
 /* A light scrim dims the slide without hiding it, so the edges still read as the
@@ -57,36 +141,44 @@
 }
 
 /* ------------------------------------------------------------ board paging */
-/* The page pill sits inside the board's bottom-right corner, clear of the toolbar. */
+/* The page pill sits inside the board's own bottom-right corner now, on the paper rather
+   than floating over the slide: it controls the board, so it belongs to the board. */
 .board-pager {
   position: absolute;
-  right: 44px;
-  bottom: 88px;
+  right: 12px;
+  bottom: 10px;
   z-index: 16;
   display: flex;
   align-items: center;
-  gap: 6px;
-  padding: 5px 8px;
+  gap: 4px;
+  padding: 3px 6px;
   border-radius: 999px;
-  background: rgba(18, 22, 30, 0.55);
-  backdrop-filter: blur(14px);
-  color: #f8fafc;
-  font-size: 12.5px;
+  background: color-mix(in srgb, var(--toolbar-accent, var(--accent)) 8%, rgba(255, 255, 255, 0.82));
+  backdrop-filter: blur(10px);
+  border: 1px solid color-mix(in srgb, var(--toolbar-accent, var(--accent)) 26%, rgba(255, 255, 255, 0.6));
+  color: #1f2937;
+  font-size: 11.5px;
   font-variant-numeric: tabular-nums;
 }
 
 .board-pager button {
-  width: 22px;
-  height: 22px;
+  width: 20px;
+  height: 20px;
   display: grid;
   place-items: center;
   border: 0;
   border-radius: 50%;
-  background: rgba(255, 255, 255, 0.14);
+  background: transparent;
   color: inherit;
-  font-size: 13px;
+  font-size: 12px;
   line-height: 1;
   cursor: pointer;
+  transition: background 0.14s ease, color 0.14s ease;
+}
+
+.board-pager button:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--toolbar-accent, var(--accent)) 22%, transparent);
+  color: #0f172a;
 }
 
 .board-pager button:disabled {
@@ -524,41 +616,139 @@
 }
 
 /* --------------------------------------------------------------- side paging */
-/* Optional side navigation. It shares the toolbar's auto-hide so the slide stays
-   clear while the presenter talks. */
+/* A column of three frosted tiles, mirrored on both edges.
+   It shares the toolbar's auto-hide so the slide stays clear while the presenter talks.
+
+   Light rather than dark: the old tiles were near-black with white glyphs, which
+   disappeared against a pale slide and read as a hole in the deck. These are tinted
+   from the accent over white, with dark text on top, so they read on any background. */
 .side-nav {
   position: absolute;
   top: 50%;
   transform: translateY(-50%);
-  width: 46px;
-  height: 92px;
-  display: grid;
-  place-items: center;
-  border: 0;
-  border-radius: 12px;
-  background: rgba(18, 22, 30, 0.42);
-  backdrop-filter: blur(14px);
-  color: #f8fafc;
-  cursor: pointer;
-  transition: opacity 0.2s ease, background 0.15s ease;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
   z-index: 20;
-}
-
-.side-nav:hover {
-  background: rgba(18, 22, 30, 0.62);
+  transition: opacity 0.2s ease;
 }
 
 .side-nav[data-side='left'] {
-  left: 14px;
+  left: 12px;
 }
 
 .side-nav[data-side='right'] {
-  right: 14px;
+  right: 12px;
 }
 
 .side-nav[data-visible='false'] {
   opacity: 0;
   pointer-events: none;
+}
+
+/* One tile. 44x42 with a 12px radius, per the design. */
+.side-nav-tile {
+  position: relative;
+  width: 44px;
+  height: 42px;
+  display: grid;
+  place-items: center;
+  padding: 0;
+  border: 1px solid color-mix(in srgb, var(--toolbar-accent, var(--accent)) 45%, rgba(255, 255, 255, 0.5));
+  border-radius: 12px;
+  background: color-mix(in srgb, var(--toolbar-accent, var(--accent)) 22%, rgba(255, 255, 255, 0.72));
+  backdrop-filter: blur(12px);
+  /* Dark text, not white: these tiles sit on a pale tint, where white glyphs vanish. */
+  color: #1f2937;
+  cursor: pointer;
+  overflow: hidden;
+  transition: background 0.16s ease, border-color 0.16s ease, transform 0.1s ease;
+}
+
+.side-nav-tile:hover {
+  background: color-mix(in srgb, var(--toolbar-accent, var(--accent)) 34%, rgba(255, 255, 255, 0.78));
+  border-color: color-mix(in srgb, var(--toolbar-accent, var(--accent)) 62%, rgba(255, 255, 255, 0.5));
+}
+
+/* The press. A quick scale reads as the tile being pushed into the screen. */
+.side-nav-tile:active {
+  transform: scale(0.94);
+}
+
+/* The page tile carries the count and the progress bar, so it is a little wider than the
+   arrow tiles would be if they were the same — the count needs the room for "14/62". */
+.side-nav-page {
+  font-variant-numeric: tabular-nums;
+}
+
+/* A page tile with no jump handler is a readout, not a control: it must not look dimmed
+   the way a disabled button does, because the number is still worth reading. */
+.side-nav-page[data-jumpable='false'] {
+  cursor: default;
+  opacity: 1;
+}
+
+.side-nav-count {
+  font-size: 11.5px;
+  font-weight: 600;
+  letter-spacing: -0.02em;
+  line-height: 1;
+}
+
+/* The progress bar, inset along the tile's bottom edge. Two pixels, so it reads as a
+   rule rather than as a control, and full-bleed so it follows the rounded corner. */
+.side-nav-progress {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  height: 2px;
+  background: color-mix(in srgb, var(--toolbar-accent, var(--accent)) 22%, transparent);
+}
+
+.side-nav-progress-fill {
+  display: block;
+  height: 100%;
+  background: color-mix(in srgb, var(--toolbar-accent, var(--accent)) 88%, #0369a1);
+  /* Only the width is animated: the fraction jumps when the page changes, and a snap
+     there looks like a glitch. */
+  transition: width 0.24s ease;
+}
+
+/* The jump field, anchored to the page tile. */
+.side-nav-jump {
+  position: absolute;
+  top: 50%;
+  transform: translateY(-50%);
+  z-index: 21;
+}
+
+.side-nav[data-side='left'] .side-nav-jump {
+  left: calc(100% + 6px);
+}
+
+.side-nav[data-side='right'] .side-nav-jump {
+  right: calc(100% + 6px);
+}
+
+.side-nav-jump-input {
+  width: 62px;
+  padding: 6px 8px;
+  border: 1px solid color-mix(in srgb, var(--toolbar-accent, var(--accent)) 45%, rgba(255, 255, 255, 0.5));
+  border-radius: 9px;
+  background: rgba(255, 255, 255, 0.94);
+  backdrop-filter: blur(12px);
+  color: #111827;
+  font-family: var(--font-ui);
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+  text-align: center;
+  box-shadow: 0 8px 20px rgba(17, 24, 39, 0.18);
+}
+
+.side-nav-jump-input:focus {
+  outline: 2px solid color-mix(in srgb, var(--toolbar-accent, var(--accent)) 60%, transparent);
+  outline-offset: 1px;
 }
 
 /* -------------------------------------------------------------- exit dialog */

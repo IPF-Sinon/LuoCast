@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import type { PointerEvent as ReactPointerEvent } from 'react'
 import type { InkStroke } from '@shared/types'
+import { BoardRoll, clampBoardHeight } from './BoardRoll'
 import { drawStroke, paintStrokes, sizeCanvasToBox } from '../lib/stroke-canvas'
 import {
   LATE_PALM_FRAMES,
@@ -23,6 +24,23 @@ interface WhiteboardProps {
   /** Minimum contact size, in CSS pixels, that counts as a palm rather than a fingertip. */
   palmThreshold?: number
   onCommit: (stroke: InkStroke) => void
+  /** Children drawn over the paper, such as the page pill. */
+  children?: React.ReactNode
+  /** Called when the presenter rolls the blind up. */
+  onCollapse?: () => void
+}
+
+/**
+ * The height the board opens at: the full window less the space the roll bar and the
+ * bottom chrome need.
+ *
+ * Computed rather than left to CSS because the same number has to be a real pixel value for
+ * the drag to start from, and because a percentage here would disagree with the clamp the
+ * moment the window was resized.
+ */
+function initialBoardHeight(): number {
+  if (typeof window === 'undefined') return 0
+  return clampBoardHeight(window.innerHeight - 82, window.innerHeight)
 }
 
 /** The eraser glyph shown in the middle of the cue ring. */
@@ -63,7 +81,9 @@ export function Whiteboard({
   widthPx,
   eraserSize = 24,
   palmThreshold = PALM_DEFAULT,
-  onCommit
+  onCommit,
+  children,
+  onCollapse
 }: WhiteboardProps) {
   const canvasRef = useRef<HTMLCanvasElement | null>(null)
   const drawingRef = useRef<InkStroke | null>(null)
@@ -76,19 +96,76 @@ export function Whiteboard({
   const [palmMode, setPalmMode] = useState(false)
   const strokesRef = useRef<InkStroke[]>(strokes)
   const dprRef = useRef(1)
+  /**
+   * How tall the blind is, in CSS pixels.
+   *
+   * Held here rather than in Playback on purpose: Playback.tsx is being edited by another
+   * task at the same time, and a board height is this component's own concern — nothing
+   * outside needs to know it. It starts at the initial height the design calls for and is
+   * dragged from there.
+   */
+  const [height, setHeight] = useState(() => initialBoardHeight())
+  /** The window height the clamp is measured against, kept current for the drag. */
+  const [viewport, setViewport] = useState(() => (typeof window === 'undefined' ? 0 : window.innerHeight))
 
   strokesRef.current = strokes
 
+  /**
+   * Size the canvas to the board, not to the window.
+   *
+   * This used to read window.innerWidth/innerHeight, which was correct while the board
+   * filled the viewport. It is now a blind that can be dragged to any height, so a
+   * viewport-sized canvas would be clipped by the board and — worse — every stroke is
+   * stored as a fraction of the canvas, so a canvas taller than the board would stretch
+   * the ink vertically.
+   *
+   * A ResizeObserver rather than a window listener: the height changes when the roll bar is
+   * dragged, which fires no window resize at all.
+   */
   useEffect(() => {
+    const canvas = canvasRef.current
+    if (!canvas) return
+    const box = canvas.parentElement ?? canvas
+
+    /** The CSS box the canvas was last sized to, so a no-op observer callback costs nothing. */
+    let lastWidth = -1
+    let lastHeight = -1
+
     const resize = (): void => {
-      const canvas = canvasRef.current
-      if (!canvas) return
-      dprRef.current = sizeCanvasToBox(canvas, window.innerWidth, window.innerHeight)
+      // clientWidth/Height of the board itself, so the canvas and its strokes share one
+      // coordinate space with what the presenter sees.
+      const width = box.clientWidth
+      const height = box.clientHeight
+      if (width <= 0 || height <= 0) return
+      // An observer fires on every drag frame; repainting an unchanged box would redraw
+      // thousands of points per frame for nothing.
+      if (width === lastWidth && height === lastHeight) return
+      lastWidth = width
+      lastHeight = height
+      dprRef.current = sizeCanvasToBox(canvas, width, height)
+      // Repainting is what keeps the ink undistorted: every point is a fraction of the
+      // canvas, so the same fractions on the new box land on the same place in the board.
       paintStrokes(canvas, strokesRef.current, dprRef.current)
     }
+
     resize()
+    // The clamp is measured against the window, so a window resize can put the board's
+    // current height outside the range; it is pulled back in rather than left hanging.
+    const onWindowResize = (): void => {
+      setViewport(window.innerHeight)
+      setHeight((current) => clampBoardHeight(current, window.innerHeight))
+    }
+    window.addEventListener('resize', onWindowResize)
+    const observer = new ResizeObserver(resize)
+    observer.observe(box)
+    // The window listener stays for a device-pixel-ratio change on a monitor switch, which
+    // ResizeObserver does not report when the CSS box is unchanged.
     window.addEventListener('resize', resize)
-    return () => window.removeEventListener('resize', resize)
+    return () => {
+      observer.disconnect()
+      window.removeEventListener('resize', resize)
+      window.removeEventListener('resize', onWindowResize)
+    }
   }, [])
 
   useEffect(() => {
@@ -199,16 +276,34 @@ export function Whiteboard({
 
   return (
     <>
-      <canvas
-        ref={canvasRef}
+      {/* The blind. Its height is the one thing the drag changes, and the canvas measures
+          against it rather than against the window: every stroke is stored as a fraction of
+          the canvas, so a canvas taller than the paper would stretch the ink. */}
+      <div
         className="whiteboard"
         data-testid="whiteboard"
-        onPointerDown={onDown}
-        onPointerMove={onMove}
-        onPointerUp={onUp}
-        onPointerCancel={onUp}
-        onPointerLeave={onLeave}
-      />
+        style={{ height }}
+      >
+        <div className="whiteboard-paper">
+          <canvas
+            ref={canvasRef}
+            className="whiteboard-surface"
+            data-testid="whiteboard-canvas"
+            onPointerDown={onDown}
+            onPointerMove={onMove}
+            onPointerUp={onUp}
+            onPointerCancel={onUp}
+            onPointerLeave={onLeave}
+          />
+          {children}
+        </div>
+        <BoardRoll
+          height={height}
+          viewportHeight={viewport}
+          onResize={setHeight}
+          onCollapse={() => onCollapse?.()}
+        />
+      </div>
       {cue ? (
         <span
           className="eraser-cursor"
