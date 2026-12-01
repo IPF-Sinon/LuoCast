@@ -170,6 +170,14 @@ pub fn run() {
 
             // Put the window back before it is shown, so it never appears in one place and
             // then jumps to another.
+            //
+            // The window is declared with "visible": false for exactly this reason. Without
+            // it the runtime showed the window at the config's 1100x720 the moment it was
+            // created, and the restore below then resized it — so a launch showed a large
+            // window for a frame or two and then snapped to the remembered size. Keeping it
+            // hidden until the geometry is settled makes the first visible frame the correct
+            // one. The show happens at the end of setup, where the silent-launch decision
+            // already lived.
             let saved = settings::load(app.handle()).window;
             window_state::restore(&window, &saved);
 
@@ -456,6 +464,30 @@ mod tests {
         let parsed = crate::settings::parse_window_for_test(&serde_json::json!({
             "width": 100,
             "height": 80
+        }));
+        assert_eq!(parsed.width, crate::types::DEFAULT_WINDOW_WIDTH);
+        assert_eq!(parsed.height, crate::types::DEFAULT_WINDOW_HEIGHT);
+    }
+
+    #[test]
+    fn a_window_at_the_new_minimum_is_kept() {
+        // The floor moved from 720x500 to 480x360. A stored 480x360 has to survive, or a
+        // window the user deliberately shrank reopens at the default size.
+        let parsed = crate::settings::parse_window_for_test(&serde_json::json!({
+            "width": 480,
+            "height": 360
+        }));
+        assert_eq!(parsed.width, 480);
+        assert_eq!(parsed.height, 360);
+    }
+
+    #[test]
+    fn a_window_just_below_the_new_minimum_falls_back() {
+        // The other side of the same boundary: 479x359 is not a usable window and must not
+        // be obeyed just because it is larger than the old 100x80 case.
+        let parsed = crate::settings::parse_window_for_test(&serde_json::json!({
+            "width": 479,
+            "height": 359
         }));
         assert_eq!(parsed.width, crate::types::DEFAULT_WINDOW_WIDTH);
         assert_eq!(parsed.height, crate::types::DEFAULT_WINDOW_HEIGHT);

@@ -212,10 +212,17 @@ impl Default for WindowState {
     }
 }
 
-/// The smallest window worth restoring. Below this the app is unusable and the stored value
-/// is treated as corrupt rather than obeyed.
-pub const MIN_WINDOW_WIDTH: u32 = 720;
-pub const MIN_WINDOW_HEIGHT: u32 = 500;
+/// The smallest window worth restoring. Below this the stored value is treated as corrupt
+/// rather than obeyed.
+///
+/// 480x360 is small enough to sit beside a document on a laptop screen without the window
+/// taking the whole display, which is the case this used to refuse. The layout was checked at
+/// this size: the reading column reflows and the toolbars overlap the page rather than
+/// squeezing it, so nothing is cut off. It must match minWidth/minHeight in tauri.conf.json,
+/// because the window manager and this check both enforce a floor and the lower of the two
+/// wins in practice.
+pub const MIN_WINDOW_WIDTH: u32 = 480;
+pub const MIN_WINDOW_HEIGHT: u32 = 360;
 
 /// What the reading column's backdrop is.
 ///

@@ -15,11 +15,12 @@
         "title": "洛映",
         "width": 1100,
         "height": 720,
-        "minWidth": 720,
-        "minHeight": 500,
+        "minWidth": 480,
+        "minHeight": 360,
         "resizable": true,
         "fullscreen": false,
-        "center": true
+        "center": true,
+        "visible": false
       }
     ],
     "security": {

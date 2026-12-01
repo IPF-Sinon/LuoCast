@@ -15,7 +15,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Mutex;
 use std::time::Duration;
 
-use tauri::{AppHandle, PhysicalPosition, PhysicalSize, WebviewWindow};
+use tauri::{AppHandle, LogicalPosition, LogicalSize, WebviewWindow};
 
 use crate::types::{WindowState, MIN_WINDOW_HEIGHT, MIN_WINDOW_WIDTH};
 
@@ -44,13 +44,27 @@ pub fn remember(window: &WebviewWindow) {
     // that size would make "unmaximize after restart" impossible — the window would come back
     // full-screen-sized with no memory of the smaller box.
     let maximized = window.is_maximized().unwrap_or(false);
-    let (size, position) = if maximized {
+
+    // Both branches below end up with LOGICAL pixels, which is the unit tauri.conf.json
+    // declares and the unit this field has always meant. Storing physical instead was the
+    // startup jump: a window the user sized to 1100 logical was written down as 1650 on a
+    // 150% display, and the next launch opened it at 1650 logical — 2475 physical — before
+    // snapping back.
+    //
+    // The factor comes from the window rather than a monitor, so a window straddling two
+    // displays is converted by the rule the window itself is using.
+    let scale = window.scale_factor().unwrap_or(1.0);
+    if !scale.is_finite() || scale <= 0.0 {
+        return;
+    }
+
+    let (width, height, x, y) = if maximized {
+        // LAST already holds logical values, so it is used as it stands. Converting it again
+        // would divide by the scale a second time and shrink the remembered size on every
+        // maximize.
         let previous = LAST.lock().ok().and_then(|slot| slot.clone());
         match previous {
-            Some(prev) if !prev.maximized => (
-                PhysicalSize::new(prev.width, prev.height),
-                prev.x.zip(prev.y).map(|(x, y)| PhysicalPosition::new(x, y)),
-            ),
+            Some(prev) if !prev.maximized => (prev.width, prev.height, prev.x, prev.y),
             _ => {
                 // Nothing smaller was ever recorded: keep the declared default size and only
                 // remember that the window was maximized.
@@ -63,22 +77,42 @@ pub fn remember(window: &WebviewWindow) {
             }
         }
     } else {
-        match (window.inner_size(), window.outer_position()) {
-            (Ok(size), Ok(pos)) => (size, Some(pos)),
-            (Ok(size), Err(_)) => (size, None),
-            _ => return,
+        let size = match window.inner_size() {
+            Ok(size) => size,
+            Err(_) => return,
+        };
+        let logical = size.to_logical::<f64>(scale);
+        if !logical.width.is_finite() || !logical.height.is_finite() {
+            return;
         }
+        // The position is converted to the same frame as the size. A physical position
+        // paired with a logical size would place the window at the wrong spot on any
+        // display whose scale is not 100%.
+        let logical_pos = window.outer_position().ok().and_then(|p| {
+            let converted = p.to_logical::<f64>(scale);
+            if converted.x.is_finite() && converted.y.is_finite() {
+                Some((converted.x.round() as i32, converted.y.round() as i32))
+            } else {
+                None
+            }
+        });
+        (
+            logical.width.round().max(0.0) as u32,
+            logical.height.round().max(0.0) as u32,
+            logical_pos.map(|(px, _)| px),
+            logical_pos.map(|(_, py)| py),
+        )
     };
 
-    if size.width < MIN_WINDOW_WIDTH || size.height < MIN_WINDOW_HEIGHT {
+    if width < MIN_WINDOW_WIDTH || height < MIN_WINDOW_HEIGHT {
         return;
     }
 
     store(WindowState {
-        width: size.width,
-        height: size.height,
-        x: position.map(|p| p.x),
-        y: position.map(|p| p.y),
+        width,
+        height,
+        x,
+        y,
         maximized,
     });
 }
@@ -122,14 +156,19 @@ pub fn restore(window: &WebviewWindow, saved: &WindowState) {
     let width = saved.width.max(MIN_WINDOW_WIDTH);
     let height = saved.height.max(MIN_WINDOW_HEIGHT);
 
+    // Logical, matching tauri.conf.json and matching what `remember` writes. Restoring a
+    // physical size here was the other half of the startup jump: the config declares 1100
+    // logical, then this set 1100 physical, which is 733 logical at 150%. The window appeared
+    // at one size and snapped to another.
+    //
     // Only apply a position that still lands on a monitor. A saved position is a guess about
     // hardware that may have changed since; the size is not.
     if let (Some(x), Some(y)) = (saved.x, saved.y) {
         if is_on_some_monitor(window, x, y, width, height) {
-            let _ = window.set_position(PhysicalPosition::new(x, y));
+            let _ = window.set_position(LogicalPosition::new(x, y));
         }
     }
-    let _ = window.set_size(PhysicalSize::new(width, height));
+    let _ = window.set_size(LogicalSize::new(width, height));
 
     if saved.maximized {
         let _ = window.maximize();
@@ -150,6 +189,11 @@ pub fn restore(window: &WebviewWindow, saved: &WindowState) {
 ///
 /// Overlap rather than containment: a window taller than the screen still belongs on that
 /// screen, and requiring full containment would reject a perfectly usable position.
+/// The rectangle passed in is in LOGICAL pixels, so each monitor's physical bounds are
+/// converted to logical before comparing. Mixing the two would call a perfectly visible
+/// position unreachable at any scale other than 100%: a window at logical x=1600 on a 150%
+/// display sits at physical 2400, and comparing it against a physical screen width of 2880
+/// would pass while the same numbers in the other frame would not.
 fn is_on_some_monitor(window: &WebviewWindow, x: i32, y: i32, width: u32, height: u32) -> bool {
     let Ok(monitors) = window.available_monitors() else {
         // Without monitor information, trusting the saved value is better than refusing to
@@ -160,17 +204,23 @@ fn is_on_some_monitor(window: &WebviewWindow, x: i32, y: i32, width: u32, height
         return true;
     }
     monitors.iter().any(|m| {
-        let pos = m.position();
-        let size = m.size();
+        // Each monitor carries its own scale factor, so a window saved on a 150% display is
+        // checked against that display's logical bounds and not its neighbour's.
+        let scale = m.scale_factor();
+        if !scale.is_finite() || scale <= 0.0 {
+            return false;
+        }
+        let pos = m.position().to_logical::<f64>(scale);
+        let size = m.size().to_logical::<f64>(scale);
         overlaps(
             x,
             y,
             width,
             height,
-            pos.x,
-            pos.y,
-            size.width as i32,
-            size.height as i32,
+            pos.x.round() as i32,
+            pos.y.round() as i32,
+            size.width.round() as i32,
+            size.height.round() as i32,
         )
     })
 }
