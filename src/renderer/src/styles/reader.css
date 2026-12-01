@@ -466,7 +466,12 @@
   padding: 12px 14px;
   min-width: 220px;
   border-radius: 14px;
-  background: rgba(20, 24, 32, 0.82);
+  /* Tinted from the accent rather than a fixed near-black, so the panel reads as part of
+     the application instead of as a system menu dropped on top of it. The same recipe as
+     the bottom bar, which is what makes the two look like one surface. */
+  background: color-mix(in srgb, var(--toolbar-accent, var(--accent)) 22%, rgba(18, 22, 30, 0.42));
+  border: 1px solid
+    color-mix(in srgb, var(--toolbar-accent, var(--accent)) 38%, rgba(255, 255, 255, 0.22));
   backdrop-filter: blur(18px) saturate(1.4);
   box-shadow: 0 12px 32px rgba(0, 0, 0, 0.36);
   color: #e5e7eb;
@@ -547,9 +552,13 @@
   align-items: center;
   justify-content: center;
   border-radius: 50%;
-  border: 2px solid rgba(15, 23, 42, 0.82);
-  background: rgba(15, 23, 42, 0.08);
-  color: rgba(15, 23, 42, 0.9);
+  /* The ring follows the theme like every other control, with a white outer stroke kept
+     from the dark version: a themed ring alone disappears into a slide that happens to
+     share the accent, and the halo is what makes it read on white, on the dark stage and
+     on a photograph alike. */
+  border: 2px solid var(--toolbar-accent, var(--accent));
+  background: color-mix(in srgb, var(--toolbar-accent, var(--accent)) 10%, transparent);
+  color: var(--toolbar-accent, var(--accent));
   box-shadow:
     0 0 0 1.5px rgba(255, 255, 255, 0.92),
     0 2px 8px rgba(0, 0, 0, 0.2);

@@ -128,10 +128,6 @@ export default function PlaybackPage() {
   const [exitPrompt, setExitPrompt] = useState(false)
   /** True when this show changed the annotations, so exiting has something to ask about. */
   const [inkDirty, setInkDirty] = useState(false)
-  /** Cursor position while erasing, for the footprint circle. */
-  const [eraserAt, setEraserAt] = useState<{ x: number; y: number } | null>(null)
-  /** True while a palm rests on the screen, so the eraser cue shows even in pen mode. */
-  const [palmActive, setPalmActive] = useState(false)
   const [palmThreshold, setPalmThreshold] = useState(PALM_DEFAULT)
   const [painted, setPainted] = useState(false)
   const [box, setBox] = useState({ width: 0, height: 0 })
@@ -417,23 +413,6 @@ export default function PlaybackPage() {
     if (viewMode !== 'single-column') return
     columnRef.current?.scrollToPage(pageIndex)
   }, [viewMode, pageIndex])
-
-  /**
-   * The eraser footprint in the column view.
-   *
-   * The stage tracks the pointer on its own wrapper, but the column is a scroller
-   * with many pages, so the position is taken from the window instead. Without this
-   * the eraser works in the column and shows no circle at all.
-   */
-  useEffect(() => {
-    if (viewMode !== 'single-column' || tool !== 'eraser') {
-      setEraserAt(null)
-      return
-    }
-    const onMove = (event: MouseEvent): void => setEraserAt({ x: event.clientX, y: event.clientY })
-    window.addEventListener('mousemove', onMove)
-    return () => window.removeEventListener('mousemove', onMove)
-  }, [viewMode, tool])
 
   // One stable key listener reading the latest handlers through a ref.
   useEffect(() => {
@@ -936,12 +915,7 @@ export default function PlaybackPage() {
             // The same rule as the column: a stroke starting puts the ball away.
             if (tool === 'pen' || tool === 'eraser') collapseBall()
           }}
-          onMouseMove={(event) => {
-            if (tool === 'eraser') setEraserAt({ x: event.clientX, y: event.clientY })
-            else if (eraserAt) setEraserAt(null)
-            pokeChrome()
-          }}
-          onMouseLeave={() => setEraserAt(null)}
+          onMouseMove={() => pokeChrome()}
           role="presentation"
         >
           <div
@@ -988,7 +962,6 @@ export default function PlaybackPage() {
               widthPx={penWidth}
               palmThreshold={palmThreshold}
               eraserSize={eraserSize}
-              onPalmChange={setPalmActive}
               onCommit={commitStroke}
             />
           </div>
@@ -996,16 +969,22 @@ export default function PlaybackPage() {
       )}
 
       {boardOpen ? (
-        <>
-          <Whiteboard
-            strokes={boardStrokes}
-            tool={tool === 'eraser' ? 'eraser' : 'pen'}
-            color={penColor}
-            widthPx={penWidth}
-            eraserSize={eraserSize}
-            palmThreshold={palmThreshold}
-            onCommit={(stroke) => setBoardStrokes([...boardStrokes, stroke])}
-          />
+        <Whiteboard
+          strokes={boardStrokes}
+          tool={tool === 'eraser' ? 'eraser' : 'pen'}
+          color={penColor}
+          widthPx={penWidth}
+          eraserSize={eraserSize}
+          palmThreshold={palmThreshold}
+          onCommit={(stroke) => setBoardStrokes([...boardStrokes, stroke])}
+          // The ^ on the roll bar asks the board to go away. Without a handler the button
+          // was there and did nothing, which reads as a broken control rather than as a
+          // missing feature.
+          onCollapse={() => setBoardOpen(false)}
+        >
+          {/* Inside the paper, not beside it. As a sibling of the board this pill was
+              positioned against the window and sat outside the sheet it belongs to —
+              floating over the slide behind the board, which is where it looked wrong. */}
           <BoardPager
             index={boardPageIndex}
             total={boardPages.length}
@@ -1016,7 +995,7 @@ export default function PlaybackPage() {
               setBoardPageIndex(boardPages.length)
             }}
           />
-        </>
+        </Whiteboard>
       ) : null}
 
       {/* The bar carries the page number in its own middle, so the corner pill would be the
@@ -1064,14 +1043,10 @@ export default function PlaybackPage() {
         />
       ) : null}
 
-      {(tool === 'eraser' || palmActive) && eraserAt ? (
-        <div
-          className="eraser-cursor"
-          data-testid="eraser-cursor"
-          style={{ left: eraserAt.x, top: eraserAt.y, width: eraserSize, height: eraserSize }}
-          aria-hidden="true"
-        />
-      ) : null}
+      {/* No eraser cursor here. InkLayer draws one that knows the contact size and whether
+          the contact is a palm, and the whiteboard draws its own; a second copy at the
+          pointer put two rings on top of each other, offset by however far apart the two
+          event handlers last fired. */}
 
       {toolbarStyle === 'fab' ? (
         <FloatingBallToolbar
@@ -1129,6 +1104,10 @@ export default function PlaybackPage() {
           visible={toolbarVisible}
           popover={popover}
           hidePaging={navPosition === 'side'}
+          // With the buttons on the side, the column there already shows the page number
+          // and the progress bar. Leaving the capsule in the bar as well showed the same
+          // "14 / 62" twice on one screen.
+          hidePageCapsule={navPosition === 'side'}
           magnifierOn={magnifierOn}
           pageIndex={pageIndex}
           pageCount={pageCount}
