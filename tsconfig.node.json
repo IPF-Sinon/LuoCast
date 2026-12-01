@@ -54,6 +54,8 @@
     "tests/unit/reader-backdrop.test.ts",
     "tests/unit/fab-arc.test.ts",
     "tests/unit/palm.test.ts",
-    "tests/unit/pptx-text-inheritance.test.ts"
+    "tests/unit/pptx-text-inheritance.test.ts",
+    "tests/unit/pptx-render-fixes.test.ts",
+    "tests/unit/auto-hide.test.ts"
   ]
 }
