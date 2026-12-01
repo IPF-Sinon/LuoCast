@@ -171,6 +171,12 @@ pub struct AppSettings {
     /// Configurable because "a hand resting on the screen" is a different size on a 55-inch
     /// classroom panel and on a 13-inch tablet.
     pub palm_threshold: u32,
+    /// How large the interface text is. 13 / 14 / 16 px.
+    pub ui_font_size: UiFontSize,
+    /// When the bottom toolbar gets out of the way during a show.
+    pub toolbar_auto_hide: AutoHideConfig,
+    /// When the side paging buttons get out of the way during a show.
+    pub side_nav_auto_hide: AutoHideConfig,
     /// The home page: what it says, what it shows, and whether it is the user's own HTML.
     pub home: HomeConfig,
     /// Where the window was and how big it was when it last closed.
@@ -236,6 +242,25 @@ impl Default for ReaderBackground {
     }
 }
 
+/// How large the interface text is.
+///
+/// The default is the size the app has always used, so an existing settings file keeps
+/// looking the same. A classroom projector is read from the back of a room and a 13-inch
+/// laptop is read from 50 cm, and one size cannot serve both.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum UiFontSize {
+    Small,
+    Normal,
+    Large,
+}
+
+impl Default for UiFontSize {
+    fn default() -> Self {
+        Self::Normal
+    }
+}
+
 /// The size a first launch opens at.
 ///
 /// 1100x720 fits a 1366x768 laptop at 150% scaling, where the old 1280x820 did not, and
@@ -256,6 +281,11 @@ pub struct HomeConfig {
     /// Empty means the built-in mascot. Otherwise an absolute path to the user's image.
     pub idle_image_path: String,
     pub drag_image_path: String,
+    /// The small image that follows the cursor during a drag. Empty means the built-in bun.
+    ///
+    /// Separate from `drag_image_path`, which replaces the mascot standing on the page:
+    /// this one travels with the pointer and has to read at 48px.
+    pub drag_badge_image_path: String,
     /// Absolute path to the user's own .html entry file.
     pub custom_html_path: String,
 }
@@ -275,6 +305,7 @@ impl Default for HomeConfig {
             subtitle: "请将文件拖到窗口内以打开".to_string(),
             idle_image_path: String::new(),
             drag_image_path: String::new(),
+            drag_badge_image_path: String::new(),
             custom_html_path: String::new(),
         }
     }
@@ -361,6 +392,77 @@ impl Bindings {
     }
 }
 
+/// How a piece of chrome decides whether to be on screen during a show.
+///
+/// - Never  it stays put; the presenter decides when it goes away.
+/// - Delay  it fades after a few idle seconds and returns on any pointer movement.
+/// - Always it is hidden until the pointer enters its hot zone at the screen edge.
+///
+/// "Always" is not "always visible": the point of it is a projector, where a bar sitting
+/// across the bottom of the frame is the one thing an audience keeps looking at.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum AutoHideMode {
+    Never,
+    Always,
+    Delay,
+}
+
+/// When a piece of chrome hides itself, and how long it waits.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AutoHideConfig {
+    pub mode: AutoHideMode,
+    /// Idle seconds before hiding. Only meaningful when the mode is Delay.
+    pub seconds: u32,
+}
+
+/// The range a delay is clamped into.
+///
+/// Clamped rather than rejected, for the same reason the palm threshold is: a slider that
+/// can reach 0 would hide the bar before it finished animating in, and the file and the UI
+/// must not be able to disagree about what a legal value is.
+pub const AUTO_HIDE_MIN_SECONDS: u32 = 1;
+pub const AUTO_HIDE_MAX_SECONDS: u32 = 60;
+pub const AUTO_HIDE_DEFAULT_SECONDS: u32 = 3;
+
+impl AutoHideConfig {
+    /// A delay-mode config, the shape the bottom toolbar defaults to.
+    pub const fn delay(seconds: u32) -> Self {
+        Self {
+            mode: AutoHideMode::Delay,
+            seconds,
+        }
+    }
+
+    /// A config that never hides, the shape the side paging buttons default to.
+    pub const fn never() -> Self {
+        Self {
+            mode: AutoHideMode::Never,
+            seconds: AUTO_HIDE_DEFAULT_SECONDS,
+        }
+    }
+
+    /// The same config with its delay clamped into the offered range.
+    ///
+    /// Applied on both the patch path and the parse path, so a hand-edited file cannot
+    /// carry a value the settings UI could never produce.
+    pub fn clamped(self) -> Self {
+        Self {
+            seconds: self
+                .seconds
+                .clamp(AUTO_HIDE_MIN_SECONDS, AUTO_HIDE_MAX_SECONDS),
+            ..self
+        }
+    }
+}
+
+impl Default for AutoHideConfig {
+    fn default() -> Self {
+        Self::delay(AUTO_HIDE_DEFAULT_SECONDS)
+    }
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum NavPosition {
@@ -397,6 +499,13 @@ impl Default for AppSettings {
             reader_background_custom: String::new(),
             palm_threshold: 28,
             toolbar_theme_color: String::new(),
+            ui_font_size: UiFontSize::default(),
+            // A bar across the bottom of the frame is what a projector shows worst, so
+            // the toolbar fades on its own after a few idle seconds. The side paging
+            // buttons are two small targets at the edge, not something an audience
+            // notices, so they stay put unless the presenter says otherwise.
+            toolbar_auto_hide: AutoHideConfig::delay(AUTO_HIDE_DEFAULT_SECONDS),
+            side_nav_auto_hide: AutoHideConfig::never(),
             home: HomeConfig::default(),
             window: WindowState::default(),
         }
@@ -550,6 +659,9 @@ pub struct SettingsPatch {
     pub reader_background_custom: Option<String>,
     pub palm_threshold: Option<u32>,
     pub toolbar_theme_color: Option<String>,
+    pub ui_font_size: Option<UiFontSize>,
+    pub toolbar_auto_hide: Option<AutoHideConfig>,
+    pub side_nav_auto_hide: Option<AutoHideConfig>,
     pub home: Option<HomeConfig>,
     pub window: Option<WindowState>,
 }

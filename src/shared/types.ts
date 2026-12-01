@@ -110,8 +110,66 @@ export interface AppSettings {
   toolbarThemeColor: string
   /** Contact size, in CSS pixels, at which a touch counts as a palm. */
   palmThreshold: number
+  /** How large the interface text is. */
+  uiFontSize: UiFontSize
   /** What the home page shows. */
   home: HomeConfig
+  /** When the bottom toolbar gets out of the way during a show. */
+  toolbarAutoHide: AutoHideConfig
+  /** When the side paging buttons get out of the way during a show. */
+  sideNavAutoHide: AutoHideConfig
+}
+
+/**
+ * How a piece of chrome decides whether to be on screen.
+ *
+ * - never  it stays put; the presenter decides when it goes away.
+ * - delay  it fades after a few idle seconds and comes back on any pointer movement.
+ * - always it is hidden until the pointer enters its hot zone at the screen edge, and
+ *          hides again when the pointer leaves. For a projector, where a bar sitting at
+ *          the bottom of the frame is the one thing an audience keeps looking at.
+ */
+export type AutoHideMode = 'never' | 'always' | 'delay'
+
+export interface AutoHideConfig {
+  mode: AutoHideMode
+  /** Idle seconds before hiding. Only meaningful when mode is 'delay'. */
+  seconds: number
+}
+
+/** The range the settings UI offers for the idle delay. */
+export const AUTO_HIDE_MIN_SECONDS = 1
+export const AUTO_HIDE_MAX_SECONDS = 60
+export const AUTO_HIDE_DEFAULT_SECONDS = 3
+
+/**
+ * How close to the screen edge the pointer has to be for a hot zone to open.
+ *
+ * The bottom bar sits 26px off the bottom edge, so 28 covers it; the side paging
+ * buttons are narrower than they are tall, so they get 32.
+ */
+export const TOOLBAR_HOT_ZONE_PX = 28
+export const SIDE_NAV_HOT_ZONE_PX = 32
+
+/** The default for both new fields, kept here so Rust and the UI cannot disagree. */
+export const DEFAULT_TOOLBAR_AUTO_HIDE: AutoHideConfig = { mode: 'delay', seconds: 3 }
+export const DEFAULT_SIDE_NAV_AUTO_HIDE: AutoHideConfig = { mode: 'never', seconds: 3 }
+
+/**
+ * How large the interface text is.
+ *
+ * A classroom projector is read from the back of a room and a 13-inch laptop from 50 cm,
+ * so one size cannot serve both. The steps are fixed rather than a number: every value in
+ * the stylesheet is derived from --ui-font-size, so an arbitrary number would scale
+ * layout that was never checked at that size.
+ */
+export type UiFontSize = 'small' | 'normal' | 'large'
+
+/** The pixel size each step maps to. */
+export const UI_FONT_SIZE_PX: Record<UiFontSize, number> = {
+  small: 13,
+  normal: 14,
+  large: 16
 }
 
 /**
@@ -130,6 +188,8 @@ export interface HomeConfig {
   /** Empty means the bundled mascot. */
   idleImagePath: string
   dragImagePath: string
+  /** The small image that follows the cursor during a drag. Empty means the built-in bun. */
+  dragBadgeImagePath: string
   /** Absolute path to the user's own .html entry file. */
   customHtmlPath: string
 }

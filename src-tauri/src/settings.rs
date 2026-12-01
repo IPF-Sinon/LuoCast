@@ -86,6 +86,16 @@ pub fn apply_patch(current: &mut AppSettings, patch: SettingsPatch) {
         // settings slider offers, so the file and the UI cannot disagree.
         current.palm_threshold = v.clamp(16, 80);
     }
+    if let Some(v) = patch.ui_font_size {
+        current.ui_font_size = v;
+    }
+    if let Some(v) = patch.toolbar_auto_hide {
+        // Clamped for the same reason: a delay of 0 would hide the bar mid-animation.
+        current.toolbar_auto_hide = v.clamped();
+    }
+    if let Some(v) = patch.side_nav_auto_hide {
+        current.side_nav_auto_hide = v.clamped();
+    }
     if let Some(v) = patch.reader_background {
         current.reader_background = v;
     }
@@ -173,6 +183,21 @@ pub fn parse_settings(value: &serde_json::Value) -> AppSettings {
     if let Some(v) = value.get("palmThreshold").and_then(|v| v.as_u64()) {
         out.palm_threshold = (v as u32).clamp(16, 80);
     }
+    if let Some(v) = value.get("uiFontSize").and_then(|v| v.as_str()) {
+        // An unrecognised value keeps the default rather than failing the whole file, the
+        // same rule every other field here follows.
+        out.ui_font_size = match v {
+            "small" => crate::types::UiFontSize::Small,
+            "large" => crate::types::UiFontSize::Large,
+            _ => crate::types::UiFontSize::Normal,
+        };
+    }
+    if let Some(v) = value.get("toolbarAutoHide") {
+        out.toolbar_auto_hide = parse_auto_hide(v, out.toolbar_auto_hide);
+    }
+    if let Some(v) = value.get("sideNavAutoHide") {
+        out.side_nav_auto_hide = parse_auto_hide(v, out.side_nav_auto_hide);
+    }
     if let Some(window) = value.get("window") {
         out.window = parse_window(window);
     }
@@ -182,6 +207,30 @@ pub fn parse_settings(value: &serde_json::Value) -> AppSettings {
         if is_css_colour(v) {
             out.theme_color = v.to_string();
         }
+    }
+    out
+}
+
+/// Read one auto-hide config, keeping the default for anything unusable.
+///
+/// A field at a time, like everything else here: an unrecognised mode must not discard a
+/// good delay beside it, and a settings file written by a newer build must not stop this
+/// one from starting.
+fn parse_auto_hide(value: &serde_json::Value, fallback: crate::types::AutoHideConfig) -> crate::types::AutoHideConfig {
+    let mut out = fallback;
+    if let Some(v) = value.get("mode").and_then(|v| v.as_str()) {
+        out.mode = match v {
+            "never" => crate::types::AutoHideMode::Never,
+            "always" => crate::types::AutoHideMode::Always,
+            "delay" => crate::types::AutoHideMode::Delay,
+            // Unrecognised keeps the fallback, which for the toolbar is the delay it has
+            // always had, so an older file does not suddenly pin a bar to the screen.
+            _ => fallback.mode,
+        };
+    }
+    if let Some(v) = value.get("seconds").and_then(|v| v.as_u64()) {
+        out.seconds = (v.min(u32::MAX as u64) as u32)
+            .clamp(crate::types::AUTO_HIDE_MIN_SECONDS, crate::types::AUTO_HIDE_MAX_SECONDS);
     }
     out
 }
@@ -391,6 +440,37 @@ mod tests {
     }
 
     #[test]
+    fn the_interface_font_size_survives_a_save_and_a_reload() {
+        // A setting the UI can choose but the backend drops is worse than no setting: the
+        // dropdown moves, the app does not change, and nothing reports a failure. This
+        // pins the whole path — patch in, file out, file in.
+        let mut settings = AppSettings::default();
+        apply_patch(
+            &mut settings,
+            SettingsPatch {
+                ui_font_size: Some(crate::types::UiFontSize::Large),
+                ..Default::default()
+            },
+        );
+        assert_eq!(settings.ui_font_size, crate::types::UiFontSize::Large);
+
+        // Written to the file and read back.
+        let json = serde_json::to_value(&settings).expect("serialises");
+        let reloaded = parse_settings(&json);
+        assert_eq!(reloaded.ui_font_size, crate::types::UiFontSize::Large);
+    }
+
+    #[test]
+    fn an_unreadable_font_size_falls_back_rather_than_failing_the_file() {
+        // A file from a newer build must not stop this one from starting.
+        let settings = parse_settings(&serde_json::json!({ "uiFontSize": "enormous" }));
+        assert_eq!(settings.ui_font_size, crate::types::UiFontSize::Normal);
+        // And a file that predates the field keeps the size the app has always used.
+        let older = parse_settings(&serde_json::json!({ "cacheBudgetMb": 512 }));
+        assert_eq!(older.ui_font_size, crate::types::UiFontSize::Normal);
+    }
+
+    #[test]
     fn a_presentation_keeps_the_slide_view_and_a_document_does_not() {
         // The defaults are a product decision: a deck is presented, a document is read.
         let bindings = crate::types::Bindings::default();
@@ -423,6 +503,71 @@ mod tests {
         // ...an unusable one falls back, and the untouched categories keep defaults.
         assert_eq!(settings.bindings.docx.view_mode, crate::types::ViewMode::Slide);
         assert_eq!(settings.bindings.pdf.view_mode, crate::types::ViewMode::SingleColumn);
+    }
+
+    #[test]
+    fn the_toolbar_fades_and_the_side_buttons_stay() {
+        // The defaults are a product decision: a bar across the bottom of a projected
+        // frame is what an audience stares at, two small edge buttons are not.
+        let settings = crate::types::AppSettings::default();
+        assert_eq!(settings.toolbar_auto_hide.mode, crate::types::AutoHideMode::Delay);
+        assert_eq!(settings.toolbar_auto_hide.seconds, 3);
+        assert_eq!(settings.side_nav_auto_hide.mode, crate::types::AutoHideMode::Never);
+    }
+
+    #[test]
+    fn a_delay_is_clamped_into_the_offered_range() {
+        // The slider cannot produce 0 or 500, so neither can the file: a zero delay would
+        // hide the bar before it finished animating in.
+        let low = parse_settings(&serde_json::json!({
+            "toolbarAutoHide": { "mode": "delay", "seconds": 0 }
+        }));
+        assert_eq!(low.toolbar_auto_hide.seconds, crate::types::AUTO_HIDE_MIN_SECONDS);
+
+        let high = parse_settings(&serde_json::json!({
+            "toolbarAutoHide": { "mode": "delay", "seconds": 500 }
+        }));
+        assert_eq!(high.toolbar_auto_hide.seconds, crate::types::AUTO_HIDE_MAX_SECONDS);
+    }
+
+    #[test]
+    fn an_unusable_auto_hide_field_does_not_discard_the_good_one() {
+        // Same rule as every other field here: fall back per field, not per object.
+        let settings = parse_settings(&serde_json::json!({
+            "sideNavAutoHide": { "mode": "sometimes", "seconds": 12 }
+        }));
+        // The mode is nonsense, so the side nav keeps its default...
+        assert_eq!(settings.side_nav_auto_hide.mode, crate::types::AutoHideMode::Never);
+        // ...but the delay beside it is still honoured.
+        assert_eq!(settings.side_nav_auto_hide.seconds, 12);
+    }
+
+    #[test]
+    fn an_older_settings_file_keeps_the_toolbar_delay() {
+        // A file written before these fields existed has neither, and must not come back
+        // with a toolbar pinned permanently to the screen.
+        let settings = parse_settings(&serde_json::json!({ "cacheBudgetMb": 512 }));
+        assert_eq!(settings.toolbar_auto_hide.mode, crate::types::AutoHideMode::Delay);
+        assert_eq!(settings.side_nav_auto_hide.mode, crate::types::AutoHideMode::Never);
+    }
+
+    #[test]
+    fn a_patch_clamps_the_delay_it_carries() {
+        let mut settings = AppSettings::default();
+        apply_patch(
+            &mut settings,
+            SettingsPatch {
+                side_nav_auto_hide: Some(crate::types::AutoHideConfig {
+                    mode: crate::types::AutoHideMode::Always,
+                    seconds: 0,
+                }),
+                ..Default::default()
+            },
+        );
+        assert_eq!(settings.side_nav_auto_hide.mode, crate::types::AutoHideMode::Always);
+        assert_eq!(settings.side_nav_auto_hide.seconds, crate::types::AUTO_HIDE_MIN_SECONDS);
+        // The other config is untouched by a patch that does not carry it.
+        assert_eq!(settings.toolbar_auto_hide.mode, crate::types::AutoHideMode::Delay);
     }
 
     #[test]
