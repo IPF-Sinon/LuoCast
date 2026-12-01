@@ -53,6 +53,21 @@ import {
 } from './placeholder'
 import { parseRelationships, relsPartFor, resolvePartTarget } from './rels'
 
+/**
+ * One level of the slide's inheritance chain, as far as its decoration goes.
+ *
+ * A master and a layout each own a spTree whose non-placeholder shapes are drawn behind
+ * the slide's own content. Each level resolves its pictures against its own rels — a
+ * layout's image is in the layout's part, not the slide's — so the rels travel with it.
+ */
+interface DecorationSource {
+  spTree: Element | null
+  ctx: SlideLoadContext
+  partPath: string
+  rels: RelMap
+  level: 'master' | 'layout'
+}
+
 export interface SlideLoadContext {
   deckId: string
   theme: Theme
@@ -148,8 +163,17 @@ function parsePicture(
 
 function parseShape(sp: Element, ctx: SlideLoadContext, textOptions: TextBodyOptions = {}): ShapeElement | null {
   const spPr = first(sp, 'spPr')
-  const transform = resolveTransform(first(spPr, 'xfrm'))
-  if (!transform) return null
+  // A placeholder is allowed to state no box at all: a cover slide usually says only
+  // "this is the title" and lets the layout supply the geometry. Returning null here
+  // dropped those shapes before the inheritance pass could ever reach them, which is why
+  // pages 8 and 11 came out missing their title.
+  //
+  // The zero box is a marker, not a value: the slide loader fills it from the layout or
+  // master for any shape whose rect is still empty. A shape with neither an xfrm nor a
+  // placeholder is genuinely empty and is still dropped.
+  const declared = resolveTransform(first(spPr, 'xfrm'))
+  if (!declared && placeholderKeyOf(sp) === null) return null
+  const transform = declared ?? { x: 0, y: 0, width: 0, height: 0 }
 
   const prstGeom = first(spPr, 'prstGeom')
   const custGeom = first(spPr, 'custGeom')
@@ -310,6 +334,13 @@ async function parseGroup(
     name: elementName(grp),
     rect: { x: transform.x, y: transform.y, width: transform.width, height: transform.height },
     rotation: transform.rotation,
+    // A group can be mirrored, and eleven of them in this deck are. The flip belongs to
+    // the group's own box, not to each child: the children were positioned inside the
+    // group's coordinate space above, so mirroring that space mirrors all of them at once
+    // and keeps their relative layout. Flipping each child individually would also mirror
+    // the gap between them, which is not what the format means.
+    flipH: transform.flipH,
+    flipV: transform.flipV,
     children: childrenOut
   }
 }
@@ -383,6 +414,60 @@ async function parseElementList(
   return out
 }
 
+/**
+ * The non-placeholder shapes of a master and a layout, in drawing order.
+ *
+ * A placeholder is skipped because it is not decoration: it is a hole that the slide or a
+ * more specific layout fills, and it was already collected separately as part of the
+ * placeholder chain. Drawing it here as well would put an empty box behind the real one,
+ * and on a title slide it would put a second, stale copy of the title text underneath.
+ *
+ * "Contains no p:ph" is checked on the shape's own nvSpPr, and on the picture's nvPicPr,
+ * because a picture placeholder also carries a p:ph and must be skipped for the same
+ * reason. A group is decoration if it is not itself a placeholder; its children are
+ * filtered by the same rule as they are walked.
+ */
+async function parseDecoration(
+  sources: DecorationSource[],
+  textOptionsFor: (el: Element) => TextBodyOptions
+): Promise<SlideElement[]> {
+  const out: SlideElement[] = []
+  for (const source of sources) {
+    if (!source.spTree) continue
+    for (const el of shapeChildren(source.spTree)) {
+      if (isPlaceholderElement(el)) continue
+      const parsed = await parseElement(el, source.ctx, source.partPath, source.rels, textOptionsFor(el))
+      if (parsed) out.push(parsed)
+    }
+  }
+  return out
+}
+
+/**
+ * Whether a shape element declares itself a placeholder.
+ *
+ * The p:ph sits under a different container depending on the element: nvSpPr for a shape,
+ * nvPicPr for a picture, nvGraphicFramePr for a table or chart, nvGrpSpPr for a group.
+ * Looking only at nvSpPr missed the picture placeholders, whose images then appeared twice.
+ */
+function isPlaceholderElement(el: Element): boolean {
+  const name = localName(el)
+  const containers =
+    name === 'pic'
+      ? ['nvPicPr']
+      : name === 'graphicFrame'
+        ? ['nvGraphicFramePr']
+        : name === 'grpSp'
+          ? ['nvGrpSpPr']
+          : ['nvSpPr', 'nvPicPr', 'nvGraphicFramePr', 'nvGrpSpPr']
+  for (const containerName of containers) {
+    const container = first(el, containerName)
+    const nvPr = container ? child(container, 'nvPr') : null
+    if (nvPr && child(nvPr, 'ph')) return true
+  }
+  return false
+}
+
 /** Find the placeholder key of the shape with the given id, if it is one. */
 function findPlaceholderKey(spTree: Element | null, id: string) {
   if (!spTree) return null
@@ -432,6 +517,17 @@ export async function parseSlide(
   // The master's p:txStyles, read from the same walk that collects the placeholders.
   let masterTextStyles: MasterTextStyles | undefined = ctx.masterTextStyles
 
+  /**
+   * The decoration each level contributes, in the order it is drawn.
+   *
+   * A master and a layout both carry shapes that are not placeholders: the silver band
+   * across the top of a title slide, the round "back" button in the corner, the footer
+   * rule. None of it was rendered before, because only placeholders were collected and
+   * everything else was discarded with them. Master first, then layout, so the more
+   * specific artwork sits above the more general.
+   */
+  const decorationSources: DecorationSource[] = []
+
   const layoutRel = Array.from(rels.values()).find((rel) => rel.type.endsWith('/slideLayout'))
   if (layoutRel) {
     const layoutPath = resolvePartTarget(slidePath, layoutRel.target)
@@ -441,20 +537,22 @@ export async function parseSlide(
       if (layoutDoc) {
         const layoutRoot = layoutDoc.documentElement
         const layoutCld = first(layoutRoot, 'cSld')
+        const layoutSpTree = layoutCld ? first(layoutCld, 'spTree') : null
         layoutName = attr(layoutCld, 'name') ?? undefined
-        placeholderChain.push(collectPlaceholders(layoutCld ? first(layoutCld, 'spTree') : null, ctx.theme))
+        placeholderChain.push(collectPlaceholders(layoutSpTree, ctx.theme))
+
+        const layoutRels = await loadRels(ctx, layoutPath)
 
         if (!background) {
           const layoutBg = layoutCld ? first(layoutCld, 'bg') : null
           const layoutBgPr = layoutBg ? first(layoutBg, 'bgPr') : null
           if (layoutBgPr) {
-            const layoutRels = await loadRels(ctx, layoutPath)
             background = blipFill(layoutBgPr, ctx, layoutPath, layoutRels)
           }
         }
 
-        // The master sits one level further up.
-        const layoutRels = await loadRels(ctx, layoutPath)
+        // The master sits one level further up, and is pushed first so that its artwork
+        // ends up behind the layout's.
         const masterRel = Array.from(layoutRels.values()).find((rel) => rel.type.endsWith('/slideMaster'))
         if (masterRel) {
           const masterPath = resolvePartTarget(layoutPath, masterRel.target)
@@ -464,9 +562,8 @@ export async function parseSlide(
             if (masterDoc) {
               const masterRoot = masterDoc.documentElement
               const masterCld = first(masterRoot, 'cSld')
-              placeholderChain.push(
-                collectPlaceholders(masterCld ? first(masterCld, 'spTree') : null, ctx.theme)
-              )
+              const masterSpTree = masterCld ? first(masterCld, 'spTree') : null
+              placeholderChain.push(collectPlaceholders(masterSpTree, ctx.theme))
               // The master's text styles are the deck-wide defaults: a run that
               // states no size inherits the one named here.
               masterTextStyles = masterTextStyles ?? parseTxStyles(masterRoot)
@@ -478,9 +575,18 @@ export async function parseSlide(
                   background = blipFill(masterBgPr, ctx, masterPath, masterRels)
                 }
               }
+              decorationSources.push({
+                spTree: masterSpTree,
+                ctx,
+                partPath: masterPath,
+                rels: await loadRels(ctx, masterPath),
+                level: 'master'
+              })
             }
           }
         }
+
+        decorationSources.push({ spTree: layoutSpTree, ctx, partPath: layoutPath, rels: layoutRels, level: 'layout' })
       }
     }
   }
@@ -501,9 +607,27 @@ export async function parseSlide(
     return { inheritedStyles }
   }
 
-  const elements = spTree
+  const slideElements = spTree
     ? await parseElementList(spTree, ctx, slidePath, rels, textOptionsFor)
     : []
+
+  /**
+   * The decoration from the master and the layout, drawn behind the slide's own content.
+   *
+   * A slide can switch this off. showMasterSp="0" on the slide root means "do not draw the
+   * master's shapes on me", which decks use for a full-bleed photo page that must not have
+   * the header band over it. Honouring it matters in both directions: ignoring it puts
+   * chrome on a page designed to have none, and treating a missing attribute as "off"
+   * would drop the decoration from every page in the deck.
+   */
+  const showMasterShapes = attr(root, 'showMasterSp') !== '0'
+  const decoration: SlideElement[] = showMasterShapes
+    ? await parseDecoration(decorationSources, textOptionsFor)
+    : []
+
+  // Decoration first, so it is painted underneath. The slide's own shapes then cover
+  // whatever they overlap, which is the order PowerPoint draws them in.
+  const elements = [...decoration, ...slideElements]
 
   // Fill in geometry for placeholders that did not declare their own box. A cover
   // slide usually only says "this is the title", so without this the title lands at

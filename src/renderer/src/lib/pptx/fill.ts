@@ -326,12 +326,37 @@ const ARROW_PRESETS: Record<string, ArrowDirection> = {
  * everything else degrades to a rectangle rather than disappearing, so content is
  * never silently lost.
  */
+/**
+ * The elbow connector presets.
+ *
+ * They differ in how many turns they make; with a box that has no thickness in one axis —
+ * how an elbow is normally authored — the turns collapse onto each other, so one
+ * polyline serves all of them. A four-turn connector on a box with real height in both
+ * axes is approximated by the same elbow, which is closer than the rectangle it used to
+ * get.
+ */
+const BENT_CONNECTORS = new Set(['bentconnector2', 'bentconnector3', 'bentconnector4', 'bentconnector5'])
+
 export function resolveGeometry(preset: string | null, rect: { width: number; height: number }): ShapeGeometry {
   const name = (preset ?? 'rect').toLowerCase()
 
   if (name === 'line' || name === 'straightconnector1') {
     return { kind: 'line', from: { x: 0, y: 0 }, to: { x: rect.width, y: rect.height } }
   }
+  // A bent connector turns on its way across. It used to fall through to 'unknown' and
+  // then to a rectangle, which drew an opaque slab where an elbow line belongs — the red
+  // crosses on pages 4, 24 and 54.
+  //
+  // The axis it turns about follows the direction of travel: a box wider than it is tall
+  // is a connector running left to right that steps up or down halfway, and a taller box
+  // is one running top to bottom that steps sideways. That is decided here, from the
+  // authored box, and not at render time.
+  if (BENT_CONNECTORS.has(name)) {
+    return { kind: 'bentConnector', vertical: rect.height > rect.width }
+  }
+  // A multiply sign is the outline of two crossed bars, not a filled block. Without this
+  // it also fell through to a rectangle and hid the artwork beneath it on page 28.
+  if (name === 'mathmultiply') return { kind: 'multiply' }
   if (name === 'ellipse' || name === 'circle' || name === 'oval') return { kind: 'ellipse' }
   if (name === 'triangle' || name === 'rtTriangle') return { kind: 'triangle' }
   if (name === 'diamond') return { kind: 'diamond' }

@@ -101,13 +101,22 @@ function baseStyle(
     style.transform = `rotate(${element.rotation}deg)`
     style.transformOrigin = 'center center'
   }
-  if (element.type !== 'group') {
-    if (element.flipH || element.flipV) {
-      const parts: string[] = []
-      if (element.rotation) parts.push(`rotate(${element.rotation}deg)`)
-      parts.push(`scaleX(${element.flipH ? -1 : 1})`, `scaleY(${element.flipV ? -1 : 1})`)
-      style.transform = parts.join(' ')
-    }
+  // Groups are flipped by this same rule, not by a per-child pass.
+  //
+  // A group's children were positioned inside the group's own box when the deck was
+  // parsed, so mirroring that box mirrors all of them together and preserves the spacing
+  // between them. Flipping each child instead would mirror the gaps as well and pull the
+  // arrangement apart — and on a group whose children are already absolute in slide
+  // coordinates it would do nothing at all.
+  //
+  // The scale is applied about the group's centre, which is where the format puts the
+  // origin for a mirrored frame.
+  if (element.flipH || element.flipV) {
+    const parts: string[] = []
+    if (element.rotation) parts.push(`rotate(${element.rotation}deg)`)
+    parts.push(`scaleX(${element.flipH ? -1 : 1})`, `scaleY(${element.flipV ? -1 : 1})`)
+    style.transform = parts.join(' ')
+    style.transformOrigin = 'center center'
   }
   return style
 }
@@ -128,10 +137,20 @@ function TextBlock({
   return (
     <div
       className="pptx-text"
+      data-vertical={body.vertical ? 'true' : undefined}
       style={{
         padding: `${body.inset.top}px ${body.inset.right}px ${body.inset.bottom}px ${body.inset.left}px`,
+        // The anchor runs along the flow axis, so a vertical body anchors across the box
+        // rather than down it. The flex direction below already follows writing-mode, so
+        // the same justifyContent value keeps meaning "start / centre / end of the flow".
         justifyContent: body.anchor === 'middle' ? 'center' : body.anchor === 'bottom' ? 'flex-end' : 'flex-start',
-        whiteSpace: body.wrap ? 'pre-wrap' : 'pre'
+        whiteSpace: body.wrap ? 'pre-wrap' : 'pre',
+        // Vertical Chinese and Japanese text: columns run right to left, glyphs upright.
+        writingMode: body.vertical ? 'vertical-rl' : undefined,
+        // In a vertical body the inline axis is vertical, so a line that would overflow
+        // has to be allowed to grow downwards; without this the columns are clipped at
+        // the frame's width and the last characters vanish.
+        ...(body.vertical ? { height: '100%', maxWidth: '100%' } : {})
       }}
     >
       {body.paragraphs.map((paragraph, index) => (
@@ -310,9 +329,41 @@ function shapeClip(shape: ShapeElement): React.CSSProperties {
           shape.geometry.points.map((p) => `${(p.x / shape.rect.width) * 100}% ${(p.y / shape.rect.height) * 100}%`).join(', ') +
           ')'
       }
+    case 'multiply':
+      return { clipPath: MULTIPLY_CLIP }
     default:
       return {}
   }
+}
+
+/**
+ * A multiply sign, as an outline.
+ *
+ * Twelve points: four at the corners of the box (where the stroke arms end) and eight
+ * where the arms cross. Two bars drawn corner to corner and rotated 45 degrees is what
+ * the shape actually is; this single polygon is the same silhouette without needing two
+ * elements and a rotation, and it keeps the four corners of the box empty so whatever is
+ * behind the sign still shows through.
+ *
+ * It is a clip path rather than a stroke because the shape carries a fill — a multiply
+ * sign in a deck is usually a solid red or grey glyph, not a thin line.
+ */
+export const MULTIPLY_CLIP =
+  'polygon(20% 0%, 50% 30%, 80% 0%, 100% 20%, 70% 50%, 100% 80%, 80% 100%, 50% 70%, 20% 100%, 0% 80%, 30% 50%, 0% 20%)'
+
+/**
+ * The corner path of a bent connector, in a 0..100 box.
+ *
+ * Drawn left-to-right (or top-to-bottom) with the turn halfway along, which is what
+ * bentConnector3 does when its box has no thickness in the other axis — the usual way an
+ * elbow is authored.
+ *
+ * flipH and flipV are deliberately not applied here. They are already applied once, as a
+ * CSS scale on the element box in baseStyle; folding them in as well would mirror the
+ * path a second time and leave the elbow pointing the original way.
+ */
+export function bentConnectorPath(vertical: boolean): string {
+  return vertical ? 'M 0 0 L 0 50 L 100 50 L 100 100' : 'M 0 0 L 50 0 L 50 100 L 100 100'
 }
 
 /**
@@ -361,7 +412,11 @@ function ArrowMarker({
 function renderShape(shape: ShapeElement, hiddenParagraphs?: Array<{ start: number; end: number }>): React.JSX.Element {
   const fill = paintToCss(shape.fill)
   const border = shape.border
-  const isLine = shape.geometry.kind === 'line'
+  // A bent connector is drawn like a line — same stroke, same arrowheads — but along a
+  // path with a corner instead of corner to corner. Both go through the SVG branch below
+  // because both are strokes, not filled outlines; only the geometry of the stroke differs.
+  const isBent = shape.geometry.kind === 'bentConnector'
+  const isLine = shape.geometry.kind === 'line' || isBent
 
   if (isLine) {
     const stroke = border ? paintToCss(border.paint) : '#000'
@@ -382,23 +437,42 @@ function renderShape(shape: ShapeElement, hiddenParagraphs?: Array<{ start: numb
           {border?.tail ? <ArrowMarker id={markerId + '-tail'} type={border.tail} color={stroke} /> : null}
           {border?.head ? <ArrowMarker id={markerId + '-head'} type={border.head} color={stroke} /> : null}
         </defs>
-        <line
-          // Always drawn corner to corner. flipH/flipV are applied once, as a CSS
-          // scale on the element box in baseStyle; swapping the endpoints here as
-          // well would flip the line twice and leave it pointing the original way.
-          x1={0}
-          y1={0}
-          x2={100}
-          y2={100}
-          stroke={stroke}
-          strokeWidth={width}
-          vectorEffect="non-scaling-stroke"
-          strokeDasharray={
-            border?.dash === 'dash' ? '6 4' : border?.dash === 'dot' ? '2 3' : border?.dash === 'dashDot' ? '6 3 2 3' : undefined
-          }
-          markerStart={border?.head ? `url(#${markerId}-head)` : undefined}
-          markerEnd={border?.tail ? `url(#${markerId}-tail)` : undefined}
-        />
+        {isBent ? (
+          <path
+            // A polyline with one corner. Same rule as the line below: flipH/flipV are
+            // applied once, as a CSS scale on the element box in baseStyle, so the path
+            // is always authored in the unmirrored direction.
+            d={bentConnectorPath(shape.geometry.kind === 'bentConnector' && shape.geometry.vertical)}
+            fill="none"
+            stroke={stroke}
+            strokeWidth={width}
+            vectorEffect="non-scaling-stroke"
+            strokeLinejoin="round"
+            strokeDasharray={
+              border?.dash === 'dash' ? '6 4' : border?.dash === 'dot' ? '2 3' : border?.dash === 'dashDot' ? '6 3 2 3' : undefined
+            }
+            markerStart={border?.head ? `url(#${markerId}-head)` : undefined}
+            markerEnd={border?.tail ? `url(#${markerId}-tail)` : undefined}
+          />
+        ) : (
+          <line
+            // Always drawn corner to corner. flipH/flipV are applied once, as a CSS
+            // scale on the element box in baseStyle; swapping the endpoints here as
+            // well would flip the line twice and leave it pointing the original way.
+            x1={0}
+            y1={0}
+            x2={100}
+            y2={100}
+            stroke={stroke}
+            strokeWidth={width}
+            vectorEffect="non-scaling-stroke"
+            strokeDasharray={
+              border?.dash === 'dash' ? '6 4' : border?.dash === 'dot' ? '2 3' : border?.dash === 'dashDot' ? '6 3 2 3' : undefined
+            }
+            markerStart={border?.head ? `url(#${markerId}-head)` : undefined}
+            markerEnd={border?.tail ? `url(#${markerId}-tail)` : undefined}
+          />
+        )}
       </svg>
     )
   }

@@ -39,6 +39,16 @@ const DEFAULT_SIZE_PX = 18
  */
 const CJK_FALLBACK = '"Microsoft YaHei", "PingFang SC", sans-serif'
 
+/**
+ * The bodyPr@vert values that mean "lay this text out in columns".
+ *
+ * All four are vertical; they differ only in how a column of Latin text is rotated inside
+ * its column, which is a typographic refinement this renderer does not reproduce. The
+ * distinction that matters is vertical versus not: without it a vertical poem renders as
+ * one long horizontal line across the slide.
+ */
+const VERTICAL_MODES = new Set(['eaVert', 'vert', 'mongolianVert', 'wordArtVert', 'vert270'])
+
 /** Resolve one typeface attribute, following a +mn-lt / +mj-ea theme reference. */
 function typefaceOf(el: Element | null, theme: Theme, isHeading: boolean): string | undefined {
   const direct = attr(el, 'typeface')
@@ -453,6 +463,7 @@ export function parseTextBody(
   const anchorRaw = attr(bodyPr, 'anchor') ?? 't'
   const anchor = anchorRaw === 'ctr' ? 'middle' : anchorRaw === 'b' ? 'bottom' : 'top'
   const wrap = attr(bodyPr, 'wrap') !== 'none'
+  const vertical = VERTICAL_MODES.has(attr(bodyPr, 'vert') ?? '')
 
   return {
     paragraphs,
@@ -463,7 +474,8 @@ export function parseTextBody(
       bottom: emu(attrNum(bodyPr, 'bIns', 45720))
     },
     anchor,
-    wrap
+    wrap,
+    vertical: vertical || undefined
   }
 }
 

@@ -100,6 +100,15 @@ export interface TextBody {
   wrap: boolean
   /** Rotation of the text body itself, degrees. */
   rotation?: number
+  /**
+   * True when the text runs vertically.
+   *
+   * Chinese and Japanese decks set this for a vertical column of text, and a deck whose
+   * page 2 is a vertical poem renders as one long horizontal line without it. The flag is
+   * a direction, not a rotation: the frame keeps its own box and the glyphs are laid out
+   * top to bottom inside it.
+   */
+  vertical?: boolean
 }
 
 /** Which way a block arrow points, and how many heads it has. */
@@ -128,6 +137,20 @@ export type ShapeGeometry =
   | { kind: 'chevron' }
   | { kind: 'star' }
   | { kind: 'polygon'; points: Point[] }
+  /**
+   * A multiply sign: two crossed strokes, drawn as an outline so a filled shape shows a
+   * cross rather than a solid block. PowerPoint's mathMultiply is exactly this, and
+   * falling back to a rectangle put an opaque slab over the artwork underneath.
+   */
+  | { kind: 'multiply' }
+  /**
+   * A connector that bends once on its way across.
+   *
+   * Kept apart from 'line' because the two draw differently: a line is a single stroke
+   * corner to corner, a bent connector is a polyline with a corner in it. Rendering the
+   * latter as the former drew a diagonal across the box, which is not the same shape.
+   */
+  | { kind: 'bentConnector'; vertical: boolean }
   /** Anything we do not model precisely falls back to a rectangle. */
   | { kind: 'unknown' }
 
