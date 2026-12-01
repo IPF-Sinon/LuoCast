@@ -23,6 +23,14 @@ interface PptxElementProps {
   /** True when this shape starts a trigger track. */
   isTrigger?: boolean
   onTrigger?: (id: string) => void
+  /**
+   * Whether an ancestor's flip leaves this element mirrored.
+   *
+   * Passed down rather than read from the element, because a flip belongs to the whole
+   * subtree: a shape nested two groups deep inherits both flips, and two of them cancel.
+   */
+  inheritedFlipH?: boolean
+  inheritedFlipV?: boolean
 }
 
 /** CSS value for a paint, including gradients. */
@@ -121,13 +129,35 @@ function baseStyle(
   return style
 }
 
+/**
+ * The transform that cancels an enclosing mirror, or undefined when there is none.
+ *
+ * Reflecting about the text box's own centre restores left-to-right glyph order inside a
+ * horizontally flipped parent. Line boxes, wrapping and alignment are computed by the
+ * layout engine before this transform applies, so they are unaffected: only the painted
+ * glyphs are reflected back.
+ */
+function textUnmirror(flipH?: boolean, flipV?: boolean): string | undefined {
+  if (!flipH && !flipV) return undefined
+  const parts: string[] = []
+  if (flipH) parts.push('scaleX(-1)')
+  if (flipV) parts.push('scaleY(-1)')
+  return parts.join(' ')
+}
+
 /** Render a text body, hiding paragraphs a step has not revealed yet. */
 function TextBlock({
   body,
-  hidden
+  hidden,
+  flipH,
+  flipV
 }: {
   body: TextBody
   hidden?: Array<{ start: number; end: number }>
+  /** True when the accumulated flip leaves the box mirrored horizontally. */
+  flipH?: boolean
+  /** True when the accumulated flip leaves the box mirrored vertically. */
+  flipV?: boolean
 }): React.JSX.Element {
   const isHidden = (index: number): boolean => {
     if (!hidden) return false
@@ -139,6 +169,18 @@ function TextBlock({
       className="pptx-text"
       data-vertical={body.vertical ? 'true' : undefined}
       style={{
+        // Undo the mirror an enclosing flip put on this text.
+        //
+        // PowerPoint's flipH/flipV mirror a shape's geometry, not its glyphs: a flipped
+        // group shows its text the right way round. Rendering the flip as a CSS scale on
+        // the group therefore mirrored every character inside it, which is why a question
+        // mark on page 22 came out as "؟".
+        //
+        // Reflecting the text box about its own centre cancels the mirror for the glyphs
+        // while leaving the box exactly where the flip moved it. The origin has to be the
+        // centre: any other origin would translate the text as well as unmirror it.
+        transform: textUnmirror(flipH, flipV),
+        transformOrigin: flipH || flipV ? 'center center' : undefined,
         padding: `${body.inset.top}px ${body.inset.right}px ${body.inset.bottom}px ${body.inset.left}px`,
         // The anchor runs along the flow axis, so a vertical body anchors across the box
         // rather than down it. The flex direction below already follows writing-mode, so
@@ -409,7 +451,12 @@ function ArrowMarker({
   )
 }
 
-function renderShape(shape: ShapeElement, hiddenParagraphs?: Array<{ start: number; end: number }>): React.JSX.Element {
+function renderShape(
+  shape: ShapeElement,
+  hiddenParagraphs?: Array<{ start: number; end: number }>,
+  flipH?: boolean,
+  flipV?: boolean
+): React.JSX.Element {
   const fill = paintToCss(shape.fill)
   const border = shape.border
   // A bent connector is drawn like a line — same stroke, same arrowheads — but along a
@@ -489,7 +536,9 @@ function renderShape(shape: ShapeElement, hiddenParagraphs?: Array<{ start: numb
         ...shapeClip(shape)
       }}
     >
-      {shape.text ? <TextBlock body={shape.text} hidden={hiddenParagraphs} /> : null}
+      {shape.text ? (
+        <TextBlock body={shape.text} hidden={hiddenParagraphs} flipH={flipH} flipV={flipV} />
+      ) : null}
     </div>
   )
 }
@@ -513,9 +562,15 @@ function renderPicture(pic: PictureElement): React.JSX.Element {
     )
   }
 
-  // With a crop, scale the image up by the reciprocal of the kept fraction and pull
-  // it back by the trimmed edge. clipPath with transformOrigin:center was symmetric,
-  // so a crop that trimmed only the left edge also moved the picture down and right.
+  // With a crop, scale the image up by the reciprocal of the kept fraction and pull it
+  // back by the trimmed edge.
+  //
+  // The offset must be left/top, not margin. A percentage margin — including margin-top —
+  // resolves against the containing block's WIDTH (CSS 2.1 §8.3), so a vertical offset
+  // written as a percentage of the image height was being applied as a percentage of its
+  // width. On page 26 that put all seven heavily cropped figures out of place vertically.
+  // A percentage top resolves against the containing block's height, which is what a
+  // vertical crop offset means.
   const keepX = Math.max(0.01, 1 - crop.left - crop.right)
   const keepY = Math.max(0.01, 1 - crop.top - crop.bottom)
   const wScale = 1 / keepX
@@ -527,12 +582,13 @@ function renderPicture(pic: PictureElement): React.JSX.Element {
         src={pic.src}
         alt=""
         style={{
+          position: 'absolute',
           display: 'block',
           objectFit: 'fill',
+          left: -crop.left * wScale * 100 + '%',
+          top: -crop.top * hScale * 100 + '%',
           width: wScale * 100 + '%',
-          height: hScale * 100 + '%',
-          marginLeft: -crop.left * wScale * 100 + '%',
-          marginTop: -crop.top * hScale * 100 + '%'
+          height: hScale * 100 + '%'
         }}
         draggable={false}
       />
@@ -600,6 +656,13 @@ export function PptxElement(props: PptxElementProps): React.JSX.Element | null {
   const { element, visible, animation, hiddenParagraphs, offset, isTrigger, onTrigger } = props
   const style = { ...baseStyle(element, visible, offset), ...animationStyle(animation) }
 
+  // Flips accumulate down the tree by XOR: a group that is flipped inside another flipped
+  // group is not mirrored at all, because two reflections cancel. This is the state the
+  // text needs, not the geometry — the geometry is already handled by the CSS scale on
+  // each element's own box.
+  const flipH = (props.inheritedFlipH ?? false) !== (element.flipH ?? false)
+  const flipV = (props.inheritedFlipV ?? false) !== (element.flipV ?? false)
+
   if (element.type === 'group') {
     return (
       <div style={style}>
@@ -612,6 +675,8 @@ export function PptxElement(props: PptxElementProps): React.JSX.Element | null {
             showAll={props.showAll}
             isTrigger={isTrigger}
             onTrigger={onTrigger}
+            inheritedFlipH={flipH}
+            inheritedFlipV={flipV}
           />
         ))}
       </div>
@@ -638,7 +703,7 @@ export function PptxElement(props: PptxElementProps): React.JSX.Element | null {
           : undefined
       }
     >
-      {element.type === 'shape' ? renderShape(element, hiddenParagraphs) : null}
+      {element.type === 'shape' ? renderShape(element, hiddenParagraphs, flipH, flipV) : null}
       {element.type === 'picture' ? renderPicture(element) : null}
       {element.type === 'table' ? renderTable(element) : null}
     </div>

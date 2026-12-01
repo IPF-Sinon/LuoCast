@@ -294,11 +294,17 @@ describe('1.4 and 1.1 are CSS and markup rules, asserted against the source', ()
     expect(componentCode).toMatch(/objectFit:\s*'fill'/)
   })
 
-  it('positions a crop by margin rather than a symmetric clip', () => {
+  it('positions a crop by an offset rather than a symmetric clip', () => {
     // clipPath with transformOrigin:center moved a left-only crop down and right.
+    //
+    // The offset was originally a pair of percentage margins. That was wrong for the
+    // vertical axis — a percentage margin resolves against the containing block's WIDTH
+    // (CSS 2.1 §8.3) — so it is now absolute left/top, whose percentages each resolve
+    // against the matching axis. See pptx-crop-flip.test.ts for the positioning itself.
     expect(componentCode).not.toMatch(/transformOrigin:\s*'center'[^\n]*crop/)
-    expect(componentCode).toMatch(/marginLeft:\s*-crop\.left/)
-    expect(componentCode).toMatch(/marginTop:\s*-crop\.top/)
+    expect(componentCode).toMatch(/left:\s*-crop\.left/)
+    expect(componentCode).toMatch(/top:\s*-crop\.top/)
+    expect(componentCode).not.toMatch(/marginTop:\s*-crop/)
   })
 })
 describe('the five fixes through the real slide parser', () => {
