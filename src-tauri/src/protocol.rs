@@ -7,8 +7,10 @@
 //! native renderer. Both are cross-origin from the page, so both must carry CORS
 //! headers; the spike proved this the hard way with a bare "Failed to fetch".
 
+use std::collections::HashMap;
 use std::io::{Read, Seek, SeekFrom};
 use std::path::Path;
+use std::sync::{Arc, Mutex, OnceLock};
 
 use tauri::http::{header, Method, Request, Response, StatusCode};
 use tauri::{AppHandle, Manager};
@@ -70,7 +72,102 @@ pub fn handle_pptx(app: &AppHandle, request: &Request<Vec<u8>>) -> Response<Vec<
         }
     };
 
+    // A TIFF cannot be drawn by any webview: Chromium has no decoder for it, so an
+    // <img> pointed at one shows the broken-image icon. Deck masters still use it for
+    // the odd legacy logo, so transcode on the way out rather than asking the renderer
+    // to care. Everything else is served untouched.
+    if is_tiff(&part_path) {
+        if let Some(png) = transcode_tiff_to_png(&deck_id, &part_path, &bytes) {
+            return serve_bytes(png.as_slice(), "image/png")
+        }
+        // A TIFF we cannot decode falls through to the original bytes. That still shows
+        // a broken image, but it is the same broken image as before, and it keeps the
+        // failure somewhere the renderer's own onError can hide it.
+        return serve_bytes(&bytes, content_type_for(&part_path))
+    }
+
     serve_bytes(&bytes, content_type_for(&part_path))
+}
+
+/// Whether a part is a TIFF, by extension.
+///
+/// By extension rather than by magic bytes: the part path is what the renderer asked
+/// for, and a deck that names its TIFF something else is already malformed.
+fn is_tiff(part_path: &str) -> bool {
+    let lower = part_path.to_ascii_lowercase();
+    let ext = lower.rsplit('.').next().unwrap_or_default();
+    ext == "tif" || ext == "tiff"
+}
+
+/// Decoded PNGs, keyed by deck id and part path.
+///
+/// A deck's master image is referenced from every slide, so without this the same
+/// handful of TIFFs is decoded once per page turn: 62 decodes of a scan to show one
+/// logo that never changed.
+///
+/// `Mutex<HashMap>` rather than anything lock-free: the map is read once per image
+/// request and written once per distinct image, so contention is nil and the simpler
+/// structure is the right one. The guard is dropped before the response is built, so a
+/// slow encode never holds the lock across the response path.
+///
+/// Bounded by distinct image count rather than by bytes. A deck holds a fixed, small
+/// number of parts, and the key includes the deck id, so opening decks in sequence
+/// would otherwise accumulate every one of their images for the life of the process.
+/// Entries from other decks are dropped when a new deck is first transcoded.
+fn tiff_cache() -> &'static Mutex<HashMap<String, Arc<Vec<u8>>>> {
+    static CACHE: OnceLock<Mutex<HashMap<String, Arc<Vec<u8>>>>> = OnceLock::new();
+    CACHE.get_or_init(|| Mutex::new(HashMap::new()))
+}
+
+/// The deck whose images the cache currently holds.
+fn tiff_cache_deck() -> &'static Mutex<Option<String>> {
+    static DECK: OnceLock<Mutex<Option<String>>> = OnceLock::new();
+    DECK.get_or_init(|| Mutex::new(None))
+}
+
+/// Transcode a TIFF part to PNG, through the cache.
+///
+/// `None` means the bytes are not a TIFF the decoder accepts. The caller then serves the
+/// original, which is what the renderer's onError exists to hide.
+fn transcode_tiff_to_png(deck_id: &str, part_path: &str, bytes: &[u8]) -> Option<Arc<Vec<u8>>> {
+    let key = format!("{deck_id}/{part_path}");
+
+    // A deck switch drops the previous deck's images. Done under the deck lock first so
+    // the two locks are never held in the opposite order anywhere.
+    {
+        let mut current = match tiff_cache_deck().lock() {
+            Ok(guard) => guard,
+            Err(_) => return None,
+        };
+        if current.as_deref() != Some(deck_id) {
+            if let Ok(mut cache) = tiff_cache().lock() {
+                cache.clear();
+            }
+            *current = Some(deck_id.to_string());
+        }
+    }
+
+    // A poisoned cache is not worth failing the request over: decoding again is correct,
+    // just slower, so both the read and the write treat a poisoned lock as a miss.
+    if let Ok(cache) = tiff_cache().lock() {
+        if let Some(hit) = cache.get(&key) {
+            // Cloning the Arc, not the bytes: a hit must not copy the PNG, or the cache
+            // has bought nothing but a longer-lived copy.
+            return Some(Arc::clone(hit));
+        }
+    }
+
+    let decoded = image::load_from_memory_with_format(bytes, image::ImageFormat::Tiff).ok()?;
+    let mut png: Vec<u8> = Vec::new();
+    decoded
+        .write_to(&mut std::io::Cursor::new(&mut png), image::ImageFormat::Png)
+        .ok()?;
+
+    let png = Arc::new(png);
+    if let Ok(mut cache) = tiff_cache().lock() {
+        cache.insert(key, Arc::clone(&png));
+    }
+    Some(png)
 }
 
 /// Answer a CORS preflight.
@@ -435,6 +532,53 @@ mod tests {
         let (id, rest) = split_path("/abc123/ppt/slides/slide1.xml").unwrap();
         assert_eq!(id, "abc123");
         assert_eq!(rest, "ppt/slides/slide1.xml");
+    }
+
+    #[test]
+    fn recognises_a_tiff_by_extension() {
+        assert!(is_tiff("ppt/media/image3.tiff"));
+        assert!(is_tiff("ppt/media/image3.TIF"));
+        assert!(is_tiff("ppt/media/image3.tif"));
+        // Anything else is served untouched, including names that merely start with the
+        // same letters.
+        assert!(!is_tiff("ppt/media/image3.png"));
+        assert!(!is_tiff("ppt/media/tiff.png"));
+        assert!(!is_tiff("ppt/slides/slide1.xml"));
+    }
+
+    /// A tiny TIFF, built in memory rather than checked in as a fixture.
+    fn sample_tiff() -> Vec<u8> {
+        let mut tiff: Vec<u8> = Vec::new();
+        image::DynamicImage::new_rgb8(2, 2)
+            .write_to(&mut std::io::Cursor::new(&mut tiff), image::ImageFormat::Tiff)
+            .expect("encode the fixture");
+        tiff
+    }
+
+    #[test]
+    fn transcodes_a_tiff_to_png() {
+        let png = transcode_tiff_to_png("deck1", "ppt/media/image3.tiff", &sample_tiff())
+            .expect("transcode succeeds");
+        // The PNG magic number: this asserts the bytes really are PNG, not merely that
+        // something non-empty came back.
+        assert_eq!(&png[..8], &[0x89, b'P', b'N', b'G', 0x0d, 0x0a, 0x1a, 0x0a]);
+    }
+
+    #[test]
+    fn a_second_request_for_the_same_tiff_is_served_from_the_cache() {
+        let tiff = sample_tiff();
+        let first = transcode_tiff_to_png("deck-cache", "ppt/media/a.tiff", &tiff)
+            .expect("first transcode");
+        let second = transcode_tiff_to_png("deck-cache", "ppt/media/a.tiff", &tiff)
+            .expect("second transcode");
+        // Arc identity is the proof that the second call did not decode again.
+        assert!(Arc::ptr_eq(&first, &second));
+    }
+
+    #[test]
+    fn undecodable_bytes_are_reported_as_such() {
+        // The caller falls back to serving the original, which the renderer hides.
+        assert!(transcode_tiff_to_png("deck2", "ppt/media/bad.tiff", b"not a tiff").is_none());
     }
 
     #[test]

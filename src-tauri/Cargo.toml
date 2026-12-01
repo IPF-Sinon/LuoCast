@@ -51,6 +51,15 @@ calamine = "0.26"
 # the documented workaround until calamine catches up. Remove once calamine requires a
 # newer zip itself.
 zip = "=2.5.0"
+# Decoding TIFF, which no webview can render, so it is transcoded to PNG on the way out.
+# Only the two formats are enabled: the default feature set pulls in every codec plus
+# rayon, which is a lot of build time for one legacy logo.
+#
+# Pinned to 0.25.6 rather than "0.25" on purpose. The crate raised its own minimum Rust
+# to 1.85 in 0.25.8 and 1.88 in 0.25.10, while this project declares rust-version = 1.77;
+# a floating requirement would resolve to the newest 0.25.x and fail the build on the
+# declared toolchain. 0.25.6 is the last release that still builds on 1.70.
+image = { version = "=0.25.6", default-features = false, features = ["tiff", "png"] }
 
 [dev-dependencies]
 tempfile = "3"

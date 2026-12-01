@@ -543,6 +543,24 @@ function renderShape(
   )
 }
 
+/**
+ * Hide an image the webview cannot decode.
+ *
+ * Chromium draws its own broken-image icon for a source it fails to load, which on a
+ * slide reads as a defect rather than as a missing asset. A TIFF is transcoded before it
+ * reaches here, but a deck can also carry EMF/WMF or a corrupt part, and those still fail.
+ *
+ * The element is hidden rather than replaced with a placeholder: the slide already has
+ * the shape behind it, and an empty box is closer to the original than an icon.
+ */
+function hideBrokenImage(event: React.SyntheticEvent<HTMLImageElement>): void {
+  const img = event.currentTarget
+  // A zero-size box keeps the layout the same while removing the icon.
+  img.style.display = 'none'
+  // Marked so a test can tell a hidden image from one that never rendered.
+  img.setAttribute('data-broken', 'true')
+}
+
 function renderPicture(pic: PictureElement): React.JSX.Element {
   const crop = pic.crop
   const hasCrop = !!crop && (crop.left !== 0 || crop.top !== 0 || crop.right !== 0 || crop.bottom !== 0)
@@ -558,6 +576,7 @@ function renderPicture(pic: PictureElement): React.JSX.Element {
         alt=""
         style={{ width: '100%', height: '100%', objectFit: 'fill', display: 'block' }}
         draggable={false}
+        onError={hideBrokenImage}
       />
     )
   }
@@ -591,6 +610,7 @@ function renderPicture(pic: PictureElement): React.JSX.Element {
           height: hScale * 100 + '%'
         }}
         draggable={false}
+        onError={hideBrokenImage}
       />
     </div>
   )
