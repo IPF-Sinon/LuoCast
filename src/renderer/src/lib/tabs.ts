@@ -45,6 +45,13 @@ export interface TabItem {
   pdfUrl: string | null
   nativeDeck: LoadedNativeDeck | null
   ink: InkPage[]
+  /**
+   * True when annotations have been drawn or cleared but not yet written to disk.
+   *
+   * Closing a tab throws the parsed deck away, so a stroke that only exists in memory is
+   * gone with it. This flag is what lets the close path ask before that happens.
+   */
+  inkDirty: boolean
   boardStrokes: InkStroke[]
   error: { message: string; detail?: string } | null
   convertMs: number
@@ -74,6 +81,7 @@ export function emptyTab(
     pdfUrl: null,
     nativeDeck: null,
     ink: [],
+    inkDirty: false,
     boardStrokes: [],
     error: null,
     convertMs: 0,

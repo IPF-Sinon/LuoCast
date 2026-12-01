@@ -15,6 +15,7 @@ import { PptxSlideView } from '../components/PptxSlideView'
 import { TabBar } from '../components/TabBar'
 import { ChevronDown, ChevronUp, Folder, Play } from '../components/icons'
 import { SettingsSheet } from '../components/Sheets'
+import { ExitInkDialog } from '../components/ExitInkDialog'
 import { EngineDownloadModal } from '../components/EngineDownloadModal'
 import { HomeView } from '../components/HomeView'
 import { InlineReader } from '../components/InlineReader'
@@ -24,7 +25,7 @@ import '../styles/home.css'
 import '../styles/pptx.css'
 import { platform } from '../platform/api'
 import type { HomeCategory } from '../platform/api'
-import type { AppSettings } from '@shared/types'
+import type { AppSettings, InkPage } from '@shared/types'
 
 export default function PreviewPage() {
   const tabs = useAppStore((s) => s.tabs)
@@ -34,6 +35,22 @@ export default function PreviewPage() {
 
   const [settingsOpen, setSettingsOpen] = useState(false)
   const [aboutOpen, setAboutOpen] = useState(false)
+  /**
+   * A tab waiting on the "keep these annotations?" question.
+   *
+   * The close is parked here rather than done and undone: releaseTab has already thrown
+   * the parsed deck away by the time a prompt could be shown, so the only honest order is
+   * to ask first and close after. Null means no close is pending.
+   */
+  const [inkPrompt, setInkPrompt] = useState<{
+    tabId: string
+    /** 'cancel' means the user kept the tab open, so the close must not proceed. */
+    resolve: (decision: 'keep' | 'discard' | 'cancel') => void
+  } | null>(null)
+  /** The annotations the tab held before this session's drawing, for "discard". */
+  const inkBaseline = useRef<Map<string, InkPage[]>>(new Map())
+  /** The setting that decides whether closing asks at all. */
+  const [inkOnExit, setInkOnExit] = useState<'ask' | 'keep' | 'discard'>('ask')
   /**
    * The home page configuration.
    *
@@ -349,12 +366,71 @@ export default function PreviewPage() {
     [tab, releaseTab, update, mountPdf]
   )
 
+  /**
+   * Undo this session's annotations: restore the baseline and write that to disk.
+   *
+   * Writing the restored set rather than merely dropping the in-memory copy is what makes
+   * "discard" mean the same thing as it does at the end of a show: the file on disk is the
+   * one that decides what the next open shows.
+   */
+  const discardInk = useCallback(async (tabId: string): Promise<void> => {
+    const target = useAppStore.getState().tabs.find((t) => t.tabId === tabId)
+    if (!target) return
+    const baseline = inkBaseline.current.get(tabId) ?? []
+    update(tabId, { ink: baseline, inkDirty: false })
+    if (target.deckId) {
+      await platform()
+        .saveInk(target.deckId, baseline)
+        .catch(() => {
+          // Nothing more can be done here, and the close must not hang on it.
+        })
+    }
+  }, [update])
+
+  /**
+   * Close a tab, first asking about annotations that exist only in memory.
+   *
+   * The prompt is skipped in two cases, and both matter: a tab that was never drawn on
+   * has nothing to lose, and a user who chose 'keep' or 'discard' in settings has already
+   * answered the question once and does not want it again on every close.
+   */
   const closeTab = useCallback(
     async (tabId: string): Promise<void> => {
+      const target = useAppStore.getState().tabs.find((t) => t.tabId === tabId)
+      if (!target) return
+
+      if (target.inkDirty && inkOnExit === 'ask') {
+        // Remember what the annotations were before this session drew on them, so
+        // "discard" can restore exactly that rather than guessing at an empty list.
+        if (!inkBaseline.current.has(tabId)) {
+          inkBaseline.current.set(tabId, target.ink)
+        }
+        // The decision comes back as a value rather than being inferred from the tab
+        // afterwards: a cancel and a keep both leave the strokes in memory, and only the
+        // decision says which one happened.
+        const decision = await new Promise<'keep' | 'discard' | 'cancel'>((resolve) => {
+          setInkPrompt({ tabId, resolve })
+        })
+        if (decision === 'cancel') return
+        if (decision === 'discard') await discardInk(tabId)
+      } else if (target.inkDirty && inkOnExit === 'discard') {
+        // The setting says never keep them, so undo rather than write.
+        await discardInk(tabId)
+      } else if (target.inkDirty && inkOnExit === 'keep' && target.deckId) {
+        // The setting says always keep, so make sure the strokes are on disk before the
+        // tab goes away.
+        await platform()
+          .saveInk(target.deckId, target.ink)
+          .catch(() => {
+            // A failed save must not block the close; the user asked to close.
+          })
+      }
+
       await releaseTab(tabId)
       useAppStore.getState().closeTab(tabId)
+      inkBaseline.current.delete(tabId)
     },
-    [releaseTab]
+    [releaseTab, inkOnExit]
   )
 
   const pick = useCallback(async (category?: HomeCategory): Promise<void> => {
@@ -364,6 +440,46 @@ export default function PreviewPage() {
       : await platform().pickFile()
     if (path) await openFile(path)
   }, [openFile])
+
+  /**
+   * The shell is about to exit, and annotations may still be only in memory.
+   *
+   * Every dirty tab is offered the same choice the close button gives, one at a time; the
+   * exit is held until the last answer arrives, and abandoned entirely if any of them is
+   * cancelled. Annotations belong to a file rather than to the window, so one unanswered
+   * tab is enough reason not to quit.
+   */
+  useEffect(() => {
+    return platform().onCloseRequest(() => {
+      void (async () => {
+        const dirty = useAppStore.getState().tabs.filter((t) => t.inkDirty)
+        if (dirty.length === 0) {
+          await platform().exitApp()
+          return
+        }
+
+        for (const target of dirty) {
+          if (inkOnExit === 'keep' && target.deckId) {
+            await platform().saveInk(target.deckId, target.ink).catch(() => {
+              // Nothing more can be done; do not hold the exit on a failed write.
+            })
+            continue
+          }
+          if (inkOnExit === 'discard') {
+            await discardInk(target.tabId)
+            continue
+          }
+          // 'ask': the same dialog the close button shows.
+          const decision = await new Promise<'keep' | 'discard' | 'cancel'>((resolve) => {
+            setInkPrompt({ tabId: target.tabId, resolve })
+          })
+          if (decision === 'cancel') return
+          if (decision === 'discard') await discardInk(target.tabId)
+        }
+        await platform().exitApp()
+      })()
+    })
+  }, [inkOnExit, discardInk])
 
   // Tauri takes over the platform drop handler, so the DOM drop event never fires and
   // a dropped File carries no path. The real path arrives through onFileDrop instead.
@@ -393,6 +509,7 @@ export default function PreviewPage() {
       setBindings(boot.settings.bindings)
       setFullscreen(boot.fullscreen)
       setRecent(boot.settings.recentFiles)
+      setInkOnExit(boot.settings.inkOnExit)
       if (boot.pendingOpenPath) {
         await openFile(boot.pendingOpenPath)
       } else if (useAppStore.getState().tabs.length === 0) {
@@ -551,6 +668,7 @@ export default function PreviewPage() {
             subtitle={home?.subtitle}
             idleImagePath={home?.idleImagePath}
             dragImagePath={home?.dragImagePath}
+            dragBadgeImagePath={home?.dragBadgeImagePath}
             customHtmlPath={home?.mode === 'custom-html' ? home?.customHtmlPath : ''}
             accentColor={themeColor}
             onOpenSettings={() => setSettingsOpen(true)}
@@ -848,6 +966,24 @@ export default function PreviewPage() {
       />
 
       <AboutModal open={aboutOpen} onClose={() => setAboutOpen(false)} />
+
+      {/* Asked before the tab closes, never after: closing releases the parsed deck, so a
+          prompt shown afterwards would be asking about annotations that no longer exist. */}
+      <ExitInkDialog
+        open={inkPrompt !== null}
+        onDecide={(choice) => {
+          const pending = inkPrompt
+          if (!pending) return
+          setInkPrompt(null)
+          pending.resolve(choice)
+        }}
+        onCancel={() => {
+          const pending = inkPrompt
+          if (!pending) return
+          setInkPrompt(null)
+          pending.resolve('cancel')
+        }}
+      />
     </div>
   )
 }

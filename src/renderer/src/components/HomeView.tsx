@@ -13,6 +13,13 @@ export interface HomeViewProps {
   /** Absolute paths to the user's own art. Empty means the bundled mascot. */
   idleImagePath?: string
   dragImagePath?: string
+  /**
+   * The image that follows the cursor during a drag. Empty means the built-in bun.
+   *
+   * Separate from dragImagePath, which swaps the mascot on the page: this one travels
+   * with the pointer, so it has to be small and readable at 48px.
+   */
+  dragBadgeImagePath?: string
   /** The user's own home page. Empty or missing means the built-in one. */
   customHtmlPath?: string
   /** The accent, pushed to a custom page so it can theme itself. */
@@ -192,6 +199,7 @@ export function HomeView({
   subtitle,
   idleImagePath,
   dragImagePath,
+  dragBadgeImagePath,
   customHtmlPath,
   accentColor,
   onOpenSettings,
@@ -206,6 +214,15 @@ export function HomeView({
   const [dragging, setDragging] = useState(false)
   const [customIdle, setCustomIdle] = useState<string | null>(null)
   const [customDrag, setCustomDrag] = useState<string | null>(null)
+  const [customBadge, setCustomBadge] = useState<string | null>(null)
+  /**
+   * The pointer position during a drag, in client coordinates.
+   *
+   * Held in state rather than written straight to a ref and a style property because the
+   * badge has to re-render as it moves; the drag events arrive at pointer rate, which is
+   * what a CSS transform can absorb cheaply.
+   */
+  const [pointer, setPointer] = useState<{ x: number; y: number } | null>(null)
   const dragTimer = useRef<number | null>(null)
 
   // A user image is served by the host rather than loaded from disk, because the webview
@@ -213,13 +230,17 @@ export function HomeView({
   useEffect(() => {
     setCustomIdle(idleImagePath ? 'http://home.localhost/asset/idle' : null)
     setCustomDrag(dragImagePath ? 'http://home.localhost/asset/drag' : null)
-  }, [idleImagePath, dragImagePath])
+    setCustomBadge(dragBadgeImagePath ? 'http://home.localhost/asset/drag-badge' : null)
+  }, [idleImagePath, dragImagePath, dragBadgeImagePath])
 
   useEffect(() => {
     const stop = (): void => {
       if (dragTimer.current) window.clearTimeout(dragTimer.current)
       dragTimer.current = null
       setDragging(false)
+      // The badge follows the pointer, so it must not outlive the drag: a stale position
+      // would leave a bun stranded on the page.
+      setPointer(null)
     }
 
     const off = platform().onDragEvent((event) => {
@@ -230,6 +251,8 @@ export function HomeView({
         stop()
         return
       }
+      // Every drag event carries the pointer, which is what lets the badge track it.
+      if (event.position) setPointer({ x: event.position.x, y: event.position.y })
       setDragging(true)
       // Safety net for a drag the window loses without either event (alt-tab, a shell
       // that swallows the cancel). This is a timeout on silence rather than a cap on the
@@ -248,6 +271,7 @@ export function HomeView({
 
   const idle = customIdle ?? idleImage
   const dragPose = customDrag ?? dragImage
+  const badge = customBadge
   const customEntryName = (customHtmlPath ?? '').split(/[\\/]/).pop() ?? ''
 
   if (custom.active) {
@@ -275,6 +299,30 @@ export function HomeView({
 
   return (
     <div className="home" data-dragging={dragging} data-testid="home-view">
+      {/* The bun that follows the cursor while a file is dragged over the window.
+
+          Fixed and pointer-events:none, because it is drawn over the page and must not
+          intercept the drag it is reporting: a badge that ate the pointer would break the
+          drop it exists to announce. Offset from the cursor so it does not sit under the
+          pointer arrow, and positioned with transform rather than top/left so the hop can
+          animate without fighting the position. */}
+      {dragging && pointer ? (
+        <div
+          className="home-drag-badge"
+          data-testid="home-drag-badge"
+          aria-hidden="true"
+          style={{ transform: 'translate3d(' + pointer.x + 'px, ' + pointer.y + 'px, 0)' }}
+        >
+          {badge ? (
+            <img src={badge} alt="" draggable={false} />
+          ) : (
+            <span className="home-bun">
+              <BunIcon size={26} />
+            </span>
+          )}
+        </div>
+      ) : null}
+
       <div className="home-actions">
         <button
           type="button"
@@ -348,7 +396,11 @@ export function HomeView({
               </span>
             </button>
           ))}
+        </div>
 
+        {/* Outside .home-cards on purpose. That container is a two-column grid, so a
+            section nested in it became a grid cell: the list was squeezed into one
+            176px column and sat beside the cards instead of under them. */}
         {recent.length > 0 && (
           <section className="home-recent" data-testid="home-recent">
             <header className="home-recent-head">
@@ -395,8 +447,6 @@ export function HomeView({
             </ul>
           </section>
         )}
-
-        </div>
       </div>
     </div>
   )

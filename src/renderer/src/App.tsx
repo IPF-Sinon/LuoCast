@@ -1,4 +1,5 @@
 import { lazy, useEffect, useState } from 'react'
+import { UI_FONT_SIZE_PX, type UiFontSize } from '@shared/types'
 import PreviewPage from './pages/Preview'
 import { platform } from './platform/api'
 
@@ -53,7 +54,13 @@ export default function App() {
   // choice, and painting it from the stylesheet default first would flash the wrong colour
   // behind a document.
   useEffect(() => {
-    const apply = (settings: { themeColor: string; readerBackground: string; readerBackgroundCustom: string; toolbarThemeColor: string }): void => {
+    const apply = (settings: {
+      themeColor: string
+      readerBackground: string
+      readerBackgroundCustom: string
+      toolbarThemeColor: string
+      uiFontSize: UiFontSize
+    }): void => {
       if (settings.themeColor) {
         document.documentElement.style.setProperty('--accent-base', settings.themeColor)
       }
@@ -69,6 +76,11 @@ export default function App() {
       } else {
         document.documentElement.style.removeProperty('--toolbar-accent-base')
       }
+      // The base size every text rule in the stylesheet is derived from. Written as a
+      // px value because that is what those rules expect to multiply and add to; an
+      // unknown value leaves the stylesheet default standing rather than guessing.
+      const size = UI_FONT_SIZE_PX[settings.uiFontSize]
+      if (size) document.documentElement.style.setProperty('--ui-font-size', size + 'px')
     }
     void platform()
       .getSettings()

@@ -134,7 +134,7 @@
 
 .home-hint {
   margin: 2px 0 0;
-  font-size: 14px;
+  font-size: var(--ui-font-size);
   color: var(--text-muted);
   transition: color 0.15s ease;
 }
@@ -148,7 +148,7 @@
   border: none;
   background: none;
   padding: 0;
-  font-size: 12px;
+  font-size: calc(var(--ui-font-size) * 0.857);
   color: var(--text-faint);
   cursor: pointer;
   text-decoration: underline;
@@ -181,13 +181,13 @@
 }
 
 .home-card-label {
-  font-size: 13px;
+  font-size: calc(var(--ui-font-size) * 0.929);
   font-weight: 600;
   color: var(--text-strong);
 }
 
 .home-card-detail {
-  font-size: 11px;
+  font-size: calc(var(--ui-font-size) * 0.786);
   color: var(--text-faint);
 }
 
@@ -246,13 +246,13 @@
 
 .about-version {
   margin: 0 0 12px;
-  font-size: 12px;
+  font-size: calc(var(--ui-font-size) * 0.857);
   color: var(--text-faint);
 }
 
 .about-desc {
   margin: 0 0 18px;
-  font-size: 13px;
+  font-size: calc(var(--ui-font-size) * 0.929);
   line-height: 1.7;
   color: var(--text-muted);
 }
@@ -264,7 +264,7 @@
   border-radius: 999px;
   background: var(--accent);
   color: #fff;
-  font-size: 14px;
+  font-size: var(--ui-font-size);
   font-weight: 600;
   cursor: pointer;
   transition: transform 0.15s ease, filter 0.15s ease;
@@ -319,7 +319,7 @@
   border-radius: 10px;
   background: color-mix(in srgb, var(--card-color, var(--accent-base)) 14%, #ffffff);
   color: var(--card-color, var(--accent-base));
-  font-size: 15px;
+  font-size: calc(var(--ui-font-size) * 1.071);
   font-weight: 700;
   line-height: 1;
 }
@@ -351,7 +351,7 @@
   align-items: center;
   justify-content: space-between;
   margin-bottom: 6px;
-  font-size: 11px;
+  font-size: calc(var(--ui-font-size) * 0.786);
   color: var(--text-faint);
 }
 
@@ -359,7 +359,7 @@
   border: none;
   background: none;
   padding: 0;
-  font-size: 11px;
+  font-size: calc(var(--ui-font-size) * 0.786);
   color: var(--text-faint);
   cursor: pointer;
 }
@@ -407,7 +407,7 @@
   width: 42px;
   padding: 1px 0;
   border-radius: 5px;
-  font-size: 9px;
+  font-size: calc(var(--ui-font-size) * 0.643);
   font-weight: 700;
   text-align: center;
   letter-spacing: 0.04em;
@@ -421,7 +421,7 @@
 .home-recent-name {
   flex: 1;
   min-width: 0;
-  font-size: 12px;
+  font-size: calc(var(--ui-font-size) * 0.857);
   color: var(--text-muted);
   overflow: hidden;
   text-overflow: ellipsis;
@@ -437,7 +437,7 @@
   border-radius: 50%;
   background: none;
   color: var(--text-faint);
-  font-size: 14px;
+  font-size: var(--ui-font-size);
   line-height: 1;
   cursor: pointer;
   opacity: 0;
@@ -493,7 +493,7 @@
     height: 96px;
   }
   .home-hint {
-    font-size: 13px;
+    font-size: calc(var(--ui-font-size) * 0.929);
   }
   .home-card {
     padding: 8px 10px;
@@ -501,7 +501,7 @@
   .home-card-glyph {
     width: 30px;
     height: 30px;
-    font-size: 13px;
+    font-size: calc(var(--ui-font-size) * 0.929);
   }
 }
 
@@ -521,13 +521,52 @@
   animation: bun-hop 0.9s ease-in-out infinite;
 }
 
+/* The badge that follows the cursor during a drag.
+
+   position:fixed with pointer-events:none is the whole trick: it is drawn over the page
+   but takes no input, so it cannot swallow the drag it is reporting. The translate3d is
+   set inline from the pointer position; this rule only adds the offset that keeps the
+   bun clear of the cursor arrow, and the hop.
+
+   The offset lives on the inner element, not the positioned one, because the outer
+   element's transform is rewritten on every pointer move and would overwrite an
+   animation applied to it. */
+.home-drag-badge {
+  position: fixed;
+  top: 0;
+  left: 0;
+  z-index: 40;
+  pointer-events: none;
+  /* No transition: this element is repositioned from pointer events, and a transition
+     would make it lag behind the cursor instead of tracking it. */
+  will-change: transform;
+}
+
+.home-drag-badge > * {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  /* Offset down and right of the pointer, so the badge does not sit under the arrow. */
+  transform: translate(14px, 10px);
+  animation: bun-hop 0.9s ease-in-out infinite;
+  filter: drop-shadow(0 6px 12px rgba(17, 24, 39, 0.22));
+}
+
+.home-drag-badge img {
+  width: 48px;
+  height: 48px;
+  object-fit: contain;
+  border-radius: 10px;
+}
+
 @keyframes bun-hop {
   0%, 100% { transform: translateY(0); }
   50% { transform: translateY(-3px); }
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .home-bun {
+  .home-bun,
+  .home-drag-badge > * {
     animation: none;
   }
 }

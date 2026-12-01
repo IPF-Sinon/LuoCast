@@ -81,7 +81,7 @@ pub fn handle_pptx(app: &AppHandle, request: &Request<Vec<u8>>) -> Response<Vec<
 /// Serve the user's custom home page assets.
 ///
 /// URL shapes:
-///   /asset/idle  and /asset/drag  — the user's replacement mascot images
+///   /asset/idle, /asset/drag, /asset/drag-badge — the user's replacement images
 ///   /custom/<relative path>       — files under the folder of the user's chosen HTML
 ///
 /// The second form is why this exists: a local .html opened as file:// cannot fetch its own
@@ -103,6 +103,7 @@ pub fn handle_home(app: &AppHandle, request: &Request<Vec<u8>>) -> Response<Vec<
             let chosen = match rest.as_str() {
                 "idle" => &settings.home.idle_image_path,
                 "drag" => &settings.home.drag_image_path,
+                "drag-badge" => &settings.home.drag_badge_image_path,
                 _ => return not_found("no such home asset"),
             };
             if chosen.is_empty() {

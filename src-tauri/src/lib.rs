@@ -62,6 +62,12 @@ const TRAY_SHOW: &str = "tray-show";
 const TRAY_AUTOSTART: &str = "tray-autostart";
 const TRAY_QUIT: &str = "tray-quit";
 
+/// Set once the renderer has answered the close request.
+///
+/// The reply closes the window again, which fires CloseRequested a second time; without
+/// this flag that second close would ask the same question and the app could never exit.
+static CLOSE_CONFIRMED: AtomicBool = AtomicBool::new(false);
+
 /// Start the app.
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
@@ -148,6 +154,8 @@ pub fn run() {
             commands::report_ready,
             commands::get_autostart,
             commands::set_autostart,
+            commands::exit_app,
+            commands::uninstall_engine,
         ])
         .setup(move |app| {
             log::init(app.handle());
@@ -193,7 +201,21 @@ pub fn run() {
                         if let Some(window) = handle.get_webview_window("main") {
                             let _ = window.hide();
                         }
+                        return;
                     }
+
+                    // A real exit. Annotations drawn but not yet written live only in the
+                    // renderer, so closing here would destroy them with no chance to say
+                    // otherwise. The window is kept open and the UI is asked; it replies
+                    // through exit_app once it has decided.
+                    //
+                    // The guard is what stops a loop: exit_app closes the window again, and
+                    // without it that second close would ask the same question forever.
+                    if CLOSE_CONFIRMED.swap(true, Ordering::SeqCst) {
+                        return;
+                    }
+                    api.prevent_close();
+                    let _ = handle.emit("app:close-request", ());
                 }
                 // Leaving fullscreen by any route must put the UI back into preview,
                 // otherwise the chrome stays hidden over a normal window.

@@ -129,6 +129,18 @@ export interface PlatformApi {
   onProgress(cb: (progress: ConvertProgress) => void): () => void
   onExternalOpen(cb: (path: string) => void): () => void
 
+  /**
+   * The window is about to close for real, and the renderer may need a moment first.
+   *
+   * Emitted only for a close that would end the process, not one that hides to the tray.
+   * The handler settles anything held in memory and then calls exitApp; the window stays
+   * open until it does, so nothing is lost while it decides.
+   */
+  onCloseRequest(cb: () => void): () => void
+
+  /** Finish the exit the shell asked about. Only meaningful after onCloseRequest. */
+  exitApp(): Promise<void>
+
   // ---- annotations
   loadInk(deckId: string): Promise<InkPage[]>
   saveInk(deckId: string, pages: InkPage[]): Promise<void>
@@ -146,6 +158,13 @@ export interface PlatformApi {
   /** Remove an engine this app downloaded. A user-installed one is left alone. */
   onEngineDownload(cb: (progress: EngineDownloadProgress) => void): () => void
   recheckEngine(): Promise<EngineStatus>
+  /**
+   * Delete the on-demand engine this app downloaded, and report the new status.
+   *
+   * Rejects when the engine in use is not ours to remove: a bundled one, one the user
+   * pointed at, or a system install all refuse.
+   */
+  uninstallEngine(): Promise<EngineStatus>
 
   // ---- shell utilities
   /**
@@ -313,6 +332,20 @@ const tauriApi: PlatformApi = {
   // Preview.tsx needs that event, not this method, to open a dropped deck.
   getPathForFile: (file) => (file as File & { path?: string }).path ?? '',
 
+  onCloseRequest: (cb) => {
+    let dispose: UnlistenFn | undefined
+    void listen('app:close-request', () => cb())
+      .then((unlisten) => {
+        dispose = unlisten
+      })
+      .catch(() => {
+        // Not running under Tauri; there is nothing to close.
+      })
+    return () => dispose?.()
+  },
+
+  exitApp: () => call<void>('exit_app'),
+
   /**
    * Every step of a platform drag.
    *
@@ -403,6 +436,7 @@ const tauriApi: PlatformApi = {
   engineDownloadCancel: () => call<void>('engine_download_cancel'),
   onEngineDownload: (cb) => subscribe<EngineDownloadProgress>(EVENTS.engineDownload, cb),
   recheckEngine: () => call<EngineStatus>('recheck_engine'),
+  uninstallEngine: () => call<EngineStatus>('uninstall_engine'),
 
   reportReady: () => call<void>('report_ready'),
 

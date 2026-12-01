@@ -381,6 +381,20 @@ pub fn exit_playback(app: AppHandle) -> Result<(), String> {
     Ok(())
 }
 
+/// Exit the app, after the renderer has settled anything it was holding.
+///
+/// Called in answer to the app:close-request the window emits when a close would really
+/// end the process. The renderer uses that interval to save or discard annotations that
+/// only exist in memory, then calls this.
+///
+/// The flag is set first so the resulting CloseRequested does not ask again: without it
+/// the close handler would re-emit the request and the app could never exit.
+#[tauri::command]
+pub fn exit_app(app: AppHandle) {
+    crate::CLOSE_CONFIRMED.store(true, std::sync::atomic::Ordering::SeqCst);
+    app.exit(0);
+}
+
 /// Go fullscreen without starting a show.
 ///
 /// Separate from enter_playback on purpose: that one also flips the app into presentation
@@ -465,6 +479,36 @@ pub fn bootstrap(app: AppHandle, state: State<'_, AppState>) -> BootstrapInfo {
 #[tauri::command]
 pub fn engine_status(app: AppHandle) -> EngineStatus {
     engine_resolve::resolve_engine(&app)
+}
+
+/// Remove the on-demand engine the app downloaded for itself.
+///
+/// Only the copy under the app's own data directory is ever deleted. A bundled engine, one
+/// the user pointed at with a path, or a system install found on PATH is not ours to
+/// remove: deleting any of those would either break the build the user installed or reach
+/// outside the app's data folder. The origin in the status decides, not the path alone.
+#[tauri::command]
+pub fn uninstall_engine(app: AppHandle) -> Result<EngineStatus, String> {
+    let status = engine_resolve::resolve_engine(&app);
+    if status.origin != crate::types::EngineOrigin::Installed {
+        return Err(match status.origin {
+            crate::types::EngineOrigin::None => "没有可卸载的兼容引擎".to_string(),
+            _ => "当前兼容引擎不是按需下载的，无法在此卸载".to_string(),
+        });
+    }
+
+    let dir = paths::downloaded_engine_dir(&app);
+    // Refuse to recurse into anything that is not the expected folder: this is a delete of
+    // a whole tree, and a bad path here would be unrecoverable.
+    if dir.file_name().and_then(|n| n.to_str()) != Some("lo") {
+        return Err("兼容引擎目录异常，已取消卸载".to_string());
+    }
+    if dir.exists() {
+        std::fs::remove_dir_all(&dir).map_err(|err| format!("无法删除兼容引擎：{err}"))?;
+    }
+
+    // The resolution is cached, so the new state is what the UI is told.
+    Ok(engine_resolve::resolve_engine(&app))
 }
 
 #[tauri::command]

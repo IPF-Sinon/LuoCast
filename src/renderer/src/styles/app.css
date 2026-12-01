@@ -55,7 +55,7 @@ button:disabled {
   border: 1px solid var(--line-strong);
   background: var(--bg-panel);
   color: var(--text-strong);
-  font-size: 13px;
+  font-size: calc(var(--ui-font-size) * 0.929);
   white-space: nowrap;
   /* Buttons sit in flex rows beside a growing title; without this they shrink and
      the label wraps mid-word. */
@@ -90,7 +90,7 @@ button:disabled {
   border-radius: 6px;
   background: var(--accent-soft);
   color: var(--accent-strong);
-  font-size: 11px;
+  font-size: calc(var(--ui-font-size) * 0.786);
   font-weight: 600;
   letter-spacing: 0.02em;
   /* A badge is a fixed chip: it must never shrink or wrap to a second line. */
@@ -134,7 +134,7 @@ button:disabled {
 
 .sheet-head h2 {
   margin: 0;
-  font-size: 14px;
+  font-size: var(--ui-font-size);
   font-weight: 600;
   color: var(--text-strong);
 }
@@ -174,13 +174,13 @@ button:disabled {
 }
 
 .sheet-row label {
-  font-size: 13px;
+  font-size: calc(var(--ui-font-size) * 0.929);
   color: var(--text-strong);
 }
 
 .sheet-hint {
   margin: 2px 0 0;
-  font-size: 11px;
+  font-size: calc(var(--ui-font-size) * 0.786);
   color: var(--text-faint);
   word-break: break-all;
 }
@@ -207,7 +207,7 @@ button:disabled {
   grid-template-columns: auto 1fr;
   gap: 8px 18px;
   margin: 8px 0 0;
-  font-size: 12px;
+  font-size: calc(var(--ui-font-size) * 0.857);
 }
 
 .sheet-keys dt {
@@ -228,7 +228,7 @@ button:disabled {
   border: 1px solid var(--line-strong);
   background: var(--bg-panel);
   color: var(--text-strong);
-  font-size: 13px;
+  font-size: calc(var(--ui-font-size) * 0.929);
 }
 
 /* ---- theme colour */
@@ -279,7 +279,7 @@ button:disabled {
   border-radius: 8px;
   background: var(--surface, #fff);
   color: var(--text);
-  font-size: 13px;
+  font-size: calc(var(--ui-font-size) * 0.929);
 }
 
 .sheet-input:focus {
@@ -314,7 +314,7 @@ button:disabled {
   border-radius: 8px;
   background: none;
   color: var(--text-muted);
-  font-size: 13px;
+  font-size: calc(var(--ui-font-size) * 0.929);
   text-align: left;
   cursor: pointer;
   transition: background 0.14s ease, color 0.14s ease;

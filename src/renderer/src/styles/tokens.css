@@ -1,6 +1,12 @@
 :root {
   --font-ui: 'Segoe UI', 'Microsoft YaHei UI', 'Microsoft YaHei', system-ui, sans-serif;
 
+  /* The base interface text size, overridden at runtime from the uiFontSize setting
+     (13 / 14 / 16 px). Rules that should scale with the setting derive from this rather
+     than hard-coding a px size; rules that are deliberately fixed, such as the row height
+     of a spreadsheet grid, do not. */
+  --ui-font-size: 14px;
+
   --bg-app: #f3f4f6;
   --bg-panel: #ffffff;
   --bg-panel-soft: #fafafa;

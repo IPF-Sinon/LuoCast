@@ -142,7 +142,9 @@ describe('the magnifier', () => {
   it('is a lens beside the tool, not a fourth tool', () => {
     // A presenter reads a small formula while holding the pen, so switching the lens on
     // must not put the pen away.
-    expect(toolbar).toMatch(/magnifierOn: boolean/)
+    // Optional on purpose: the bar renders without a lens for a caller that has none,
+    // which is what keeps the component usable before the magnifier is wired up.
+    expect(toolbar).toMatch(/magnifierOn\?: boolean/)
     expect(toolbar).toMatch(/data-testid="tool-magnifier"/)
   })
 
