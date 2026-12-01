@@ -132,7 +132,13 @@ function TextBlock({
       }}
     >
       {body.paragraphs.map((paragraph, index) => (
-        <Paragraph key={index} paragraph={paragraph} hidden={isHidden(index)} />
+        <Paragraph
+          key={index}
+          paragraph={paragraph}
+          hidden={isHidden(index)}
+          first={index === 0}
+          last={index === body.paragraphs.length - 1}
+        />
       ))}
     </div>
   )
@@ -140,16 +146,27 @@ function TextBlock({
 
 function Paragraph({
   paragraph,
-  hidden
+  hidden,
+  first,
+  last
 }: {
   paragraph: TextParagraph
   hidden: boolean
+  /** The first paragraph of its text body. */
+  first: boolean
+  /** The last paragraph of its text body. */
+  last: boolean
 }): React.JSX.Element {
   const style: React.CSSProperties = {
     textAlign: paragraph.align,
     lineHeight: paragraph.lineHeight,
-    marginTop: paragraph.spaceBefore,
-    marginBottom: paragraph.spaceAfter,
+    // PowerPoint does not add space before the first paragraph or after the last: the text
+    // box is sized to the text, not to the text plus its outer margins. Applying both made a
+    // four-question block about 1.5 lines taller than the box it was drawn for, which pushed
+    // the later questions down and left the fixed-position answer marks floating above the
+    // brackets they belong in.
+    marginTop: first ? undefined : paragraph.spaceBefore,
+    marginBottom: last ? undefined : paragraph.spaceAfter,
     marginLeft: paragraph.level * 18,
     display: hidden ? 'none' : undefined
   }

@@ -19,6 +19,13 @@ import type { Theme } from './theme'
 import { attr, attrBool, attrNum, child, children, first, localName } from './xml'
 import { levelStyleAt, parseLevelStyles, sizeOfRPr, type LevelStyles } from './text-style'
 
+/**
+ * Line height used when neither the paragraph nor any inherited level declares one.
+ *
+ * PowerPoint's single spacing, near enough to measure against a real deck.
+ */
+const DEFAULT_LINE_HEIGHT = 1.18
+
 /** Default size when neither the run, the paragraph nor any list style says. */
 const DEFAULT_SIZE_PX = 18
 
@@ -181,10 +188,16 @@ function parseParagraph(
   // normal case in a teaching deck.
   const lineHeight =
     lnSpcPct > 0
-      ? (lnSpcPct / 100000) * 1.2
+      ? // An explicit percentage is a multiple of single spacing, and PowerPoint's single
+        // spacing is 1.2x the font size. This 1.2 is a conversion factor, not a default.
+        (lnSpcPct / 100000) * 1.2
       : lnSpcPts > 0
         ? (lnSpcPts / 100) * (96 / 72)
-        : style?.lineHeight
+        : // Nothing declared anywhere in the chain. Stated explicitly rather than left to the
+          // browser's 'normal', which varies with the font's own metrics: PowerPoint lays a
+          // bare paragraph out at about 1.18x the font size, and leaving it to the font made
+          // multi-paragraph text boxes drift a little taller than the box they were drawn in.
+          (style?.lineHeight ?? DEFAULT_LINE_HEIGHT)
   const spaceBefore =
     beforePts > 0 ? (beforePts / 100) * (96 / 72) : style?.spaceBefore
   const spaceAfter = afterPts > 0 ? (afterPts / 100) * (96 / 72) : style?.spaceAfter
@@ -200,12 +213,8 @@ function parseParagraph(
   }
 }
 
-/**
- * Parse a txBody element into a TextBody, or null when it holds no text.
- *
- * The shape's own a:lstStyle is the most specific inherited level, so it leads the
- * chain the caller passes in.
- */
+
+
 export function parseTextBody(
   txBody: Element | null,
   theme: Theme,

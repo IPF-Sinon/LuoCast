@@ -55,7 +55,17 @@ export function PlayToolbar(props: PlayToolbarProps) {
     const panel = id === 'pen' ? 'pen' : id === 'eraser' ? 'eraser' : null
     const sameTool = tool === id
     props.onTool(id)
-    props.onPopover(panel !== null && sameTool && popover === panel ? null : panel)
+    // First click on a tool selects it and nothing else. Opening the colour panel on that
+    // same click put a popover in front of the slide before the presenter had asked for it,
+    // and made switching tools feel like two actions instead of one.
+    //
+    // A second click on the tool that is already selected is a request for its settings, and
+    // clicking it a third time closes them.
+    if (panel === null || !sameTool) {
+      props.onPopover(null)
+      return
+    }
+    props.onPopover(popover === panel ? null : panel)
   }
 
   return (
