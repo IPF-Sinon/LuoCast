@@ -120,10 +120,13 @@ pub fn parse_settings(value: &serde_json::Value) -> AppSettings {
     if let Some(v) = value.get("keepToolbarInInkMode").and_then(|v| v.as_bool()) {
         out.keep_toolbar_in_ink_mode = v;
     }
+    // A file written before this field existed keeps the default, which is the side. Only
+    // an explicit "bottom" moves the buttons into the bar: that way a user who chose it is
+    // never overridden, and an older file is not read as having chosen the old default.
     if let Some(v) = value.get("navButtonPosition").and_then(|v| v.as_str()) {
         out.nav_button_position = match v {
-            "side" => crate::types::NavPosition::Side,
-            _ => crate::types::NavPosition::Bottom,
+            "bottom" => crate::types::NavPosition::Bottom,
+            _ => crate::types::NavPosition::Side,
         };
     }
     if let Some(v) = value.get("inkOnExit").and_then(|v| v.as_str()) {
@@ -338,6 +341,38 @@ mod tests {
     fn unknown_enum_values_fall_back() {
         let settings = parse_settings(&serde_json::json!({ "inkOnExit": "maybe" }));
         assert_eq!(settings.ink_on_exit, crate::types::InkOnExit::Ask);
+    }
+
+    #[test]
+    fn paging_buttons_default_to_the_side() {
+        // A deck projected full screen has two free margins and one busy bottom edge, so
+        // the paging buttons belong at the edge until the user says otherwise.
+        assert_eq!(
+            crate::types::AppSettings::default().nav_button_position,
+            crate::types::NavPosition::Side
+        );
+        assert_eq!(
+            parse_settings(&serde_json::json!({})).nav_button_position,
+            crate::types::NavPosition::Side
+        );
+    }
+
+    #[test]
+    fn an_older_settings_file_gets_the_side_buttons_but_a_chosen_bar_keeps_them() {
+        // The compatibility rule, in both directions. A file with no opinion predates the
+        // field, so it follows the new default; a file that says "bottom" was written by
+        // someone who picked the bar, and moving their buttons would be overriding them.
+        let older = parse_settings(&serde_json::json!({
+            "cacheBudgetMb": 512,
+            "enableTransitions": false
+        }));
+        assert_eq!(older.nav_button_position, crate::types::NavPosition::Side);
+
+        let chosen = parse_settings(&serde_json::json!({ "navButtonPosition": "bottom" }));
+        assert_eq!(chosen.nav_button_position, crate::types::NavPosition::Bottom);
+
+        let chosen_side = parse_settings(&serde_json::json!({ "navButtonPosition": "side" }));
+        assert_eq!(chosen_side.nav_button_position, crate::types::NavPosition::Side);
     }
 
     #[test]

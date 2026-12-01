@@ -383,7 +383,11 @@ impl Default for AppSettings {
             cache_budget_mb: 2048,
             recent_files: Vec::new(),
             enable_transitions: true,
-            nav_button_position: NavPosition::Bottom,
+            // Side, not bottom. The bar already carries the pointer, pen, eraser, undo, clear
+            // and the whiteboard; two more buttons in it push the rest off centre for a
+            // control the presenter only reaches for at the edge of the screen. A deck
+            // projected full screen has two free margins and one busy bottom edge.
+            nav_button_position: NavPosition::Side,
             keep_toolbar_in_ink_mode: true,
             ink_on_exit: InkOnExit::Ask,
             bindings: Bindings::default(),
