@@ -161,11 +161,13 @@ export default function PlaybackPage() {
   const [popover, setPopover] = useState<PopoverKind>(null)
   const [navPosition, setNavPosition] = useState<'bottom' | 'side'>(DEFAULT_NAV_POSITION)
   /**
-   * The magnifier, which is a lens rather than a tool.
+   * The magnifier, which is a lens rather than a fourth tool.
    *
-   * It is kept apart from `tool` on purpose: a presenter reads a small formula while
-   * holding the pen, so turning the lens on must not put the pen away. Escape and the
-   * toolbar button are the only things that turn it off.
+   * It is kept as its own state rather than a `PlayTool` value, so it does not sit in the
+   * pen/eraser group and can be dismissed without disturbing which of those was selected.
+   * It is exclusive with drawing all the same: a lens over a page you are drawing on would
+   * follow the pen and hide what you just wrote, so switching it on parks the tool at the
+   * pointer. Escape and the toolbar button turn it off.
    */
   const [magnifierOn, setMagnifierOn] = useState(false)
   /** Lens centre, in window coordinates. Null until the pointer has been over the slide. */
@@ -1297,9 +1299,9 @@ export default function PlaybackPage() {
           totalSteps={isNative ? totalSteps : 0}
           onToggleMagnifier={() => {
             setMagnifierOn((on) => !on)
-            // Switching the lens on turns off a selected tool: a lens over a page you are
-            // drawing on would follow the pen and never let you see what you wrote. The
-            // tool is remembered by the pointer state, so this is a pause, not a reset.
+            // The lens and a drawing tool cannot both be active: the lens follows the
+            // pointer, so over a page you are drawing on it would hide the stroke under
+            // your own hand. Turning it on parks the tool at the pointer.
             if (!magnifierOn && tool !== 'pointer') setTool('pointer')
             pokeChrome()
           }}

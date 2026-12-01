@@ -139,12 +139,15 @@ describe('the page number sits in the middle of the bar', () => {
 })
 
 describe('the magnifier', () => {
-  it('is a lens beside the tool, not a fourth tool', () => {
-    // A presenter reads a small formula while holding the pen, so switching the lens on
-    // must not put the pen away.
+  it('is its own state, not a fourth tool, and still excludes drawing', () => {
+    // Kept out of the pen/eraser group so it can be dismissed without disturbing which of
+    // those was selected; but it is exclusive with drawing, because a lens that follows
+    // the pointer over a page you are drawing on hides the stroke under your own hand.
     // Optional on purpose: the bar renders without a lens for a caller that has none,
     // which is what keeps the component usable before the magnifier is wired up.
     expect(toolbar).toMatch(/magnifierOn\?: boolean/)
+    expect(toolbar).toMatch(/export type PlayTool = 'pointer' \| 'pen' \| 'eraser'/)
+    expect(playback).toMatch(/if \(!magnifierOn && tool !== 'pointer'\) setTool\('pointer'\)/)
     expect(toolbar).toMatch(/data-testid="tool-magnifier"/)
   })
 
