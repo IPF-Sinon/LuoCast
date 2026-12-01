@@ -61,6 +61,7 @@
     "tests/unit/pptx-regressions.test.ts",
     "tests/unit/pptx-math-baseline.test.ts",
     "tests/unit/auto-hide.test.ts",
-    "tests/unit/pptx-master-vertical-geometry.test.ts"
+    "tests/unit/pptx-master-vertical-geometry.test.ts",
+    "tests/unit/ink-multipointer.test.ts"
   ]
 }
