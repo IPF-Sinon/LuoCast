@@ -56,6 +56,7 @@
     "tests/unit/palm.test.ts",
     "tests/unit/pptx-text-inheritance.test.ts",
     "tests/unit/pptx-render-fixes.test.ts",
+    "tests/unit/pptx-regressions.test.ts",
     "tests/unit/auto-hide.test.ts"
   ]
 }

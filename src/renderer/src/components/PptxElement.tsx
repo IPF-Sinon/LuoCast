@@ -1,5 +1,6 @@
 import type {
   AnimationEffect,
+  ArrowDirection,
   Border,
   Paint,
   PictureElement,
@@ -206,6 +207,53 @@ function Paragraph({
   )
 }
 
+/**
+ * The outline of a block arrow, as a percentage polygon.
+ *
+ * A double-headed arrow is its own outline: the shaft runs the full width with a head
+ * at each end. Drawing it with the single-headed path and relying on flipH gave one
+ * head and a shaft that stopped short, which is why the yellow arrows on pages 21 and
+ * 22 looked wrong.
+ *
+ * The vertical forms are the horizontal outline with the axes exchanged.
+ */
+function arrowClip(direction: ArrowDirection): string {
+  // Head depth and shaft half-width, as a fraction of the long / short axis.
+  const head = 0.4
+  const shaft = 0.25
+  const lo = 50 - shaft * 100
+  const hi = 50 + shaft * 100
+  const near = (1 - head) * 100
+  const far = head * 100
+
+  const right = `0% ${lo}%, ${near}% ${lo}%, ${near}% 0%, 100% 50%, ${near}% 100%, ${near}% ${hi}%, 0% ${hi}%`
+  const left = `100% ${lo}%, ${far}% ${lo}%, ${far}% 0%, 0% 50%, ${far}% 100%, ${far}% ${hi}%, 100% ${hi}%`
+  const leftRight = `0% 50%, ${far}% 0%, ${far}% ${lo}%, ${near}% ${lo}%, ${near}% 0%, 100% 50%, ${near}% 100%, ${near}% ${hi}%, ${far}% ${hi}%, ${far}% 100%`
+  const down = `${lo}% 0%, ${lo}% ${near}%, 0% ${near}%, 50% 100%, 100% ${near}%, ${hi}% ${near}%, ${hi}% 0%`
+  const up = `${lo}% 100%, ${lo}% ${far}%, 0% ${far}%, 50% 0%, 100% ${far}%, ${hi}% ${far}%, ${hi}% 100%`
+  const upDown = `50% 0%, 100% ${far}%, ${hi}% ${far}%, ${hi}% ${near}%, 100% ${near}%, 50% 100%, 0% ${near}%, ${lo}% ${near}%, ${lo}% ${far}%, 0% ${far}%`
+
+  switch (direction) {
+    case 'left':
+      return `polygon(${left})`
+    case 'up':
+      return `polygon(${up})`
+    case 'down':
+      return `polygon(${down})`
+    case 'leftRight':
+      return `polygon(${leftRight})`
+    case 'upDown':
+      return `polygon(${upDown})`
+    // The multi-headed forms keep the horizontal shaft: a full four-way outline is not
+    // worth the extra points for how rarely it appears in a teaching deck.
+    case 'quad':
+    case 'leftRightUp':
+      return `polygon(${leftRight})`
+    default:
+      return `polygon(${right})`
+  }
+}
+
 function shapeClip(shape: ShapeElement): React.CSSProperties {
   switch (shape.geometry.kind) {
     case 'ellipse':
@@ -219,7 +267,7 @@ function shapeClip(shape: ShapeElement): React.CSSProperties {
     case 'chevron':
       return { clipPath: 'polygon(0% 0%, 75% 0%, 100% 50%, 75% 100%, 0% 100%, 25% 50%)' }
     case 'arrow':
-      return { clipPath: 'polygon(0% 25%, 60% 25%, 60% 0%, 100% 50%, 60% 100%, 60% 75%, 0% 75%)' }
+      return { clipPath: arrowClip(shape.geometry.direction) }
     case 'star':
       return {
         clipPath:

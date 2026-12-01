@@ -97,13 +97,28 @@ export interface TextBody {
   rotation?: number
 }
 
+/** Which way a block arrow points, and how many heads it has. */
+export type ArrowDirection =
+  | 'right'
+  | 'left'
+  | 'up'
+  | 'down'
+  | 'leftRight'
+  | 'upDown'
+  | 'quad'
+  | 'leftRightUp'
+
 export type ShapeGeometry =
   | { kind: 'rect'; radius?: number }
   | { kind: 'ellipse' }
   | { kind: 'triangle' }
   | { kind: 'diamond' }
   | { kind: 'line'; from: Point; to: Point }
-  | { kind: 'arrow' }
+  /**
+   * A block arrow. The direction decides the outline: a single-headed arrow and a
+   * double-headed one are different shapes, not one shape rotated.
+   */
+  | { kind: 'arrow'; direction: ArrowDirection }
   | { kind: 'roundRect'; radius: number }
   | { kind: 'chevron' }
   | { kind: 'star' }

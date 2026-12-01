@@ -211,7 +211,12 @@ pub fn run() {
                     //
                     // The guard is what stops a loop: exit_app closes the window again, and
                     // without it that second close would ask the same question forever.
-                    if CLOSE_CONFIRMED.swap(true, Ordering::SeqCst) {
+                    //
+                    // Read it, never set it. Setting it here meant the flag stayed true after
+                    // the reader answered "cancel", so the next close skipped the prompt and
+                    // quit — losing annotations that had only ever existed in memory. Only
+                    // exit_app sets it, and only once the exit is actually agreed.
+                    if CLOSE_CONFIRMED.load(Ordering::SeqCst) {
                         return;
                     }
                     api.prevent_close();

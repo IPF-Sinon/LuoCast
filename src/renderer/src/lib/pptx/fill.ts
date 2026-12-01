@@ -6,7 +6,7 @@
  * turning preset geometry names into something the renderer can draw.
  */
 
-import type { ArrowHead, Border, Paint, ShapeGeometry } from './types'
+import type { ArrowDirection, ArrowHead, Border, Paint, ShapeGeometry } from './types'
 import { applyLum, applyTint, type Theme } from './theme'
 import { attr, attrBool, attrNum, child, children, descendants, first, localName } from './xml'
 
@@ -293,6 +293,33 @@ export function resolveTransform(
 }
 
 /**
+ * The block-arrow presets this renderer knows, and which way each one points.
+ *
+ * The curved, bent and circular families are not modelled precisely; they are listed
+ * so they at least point the right way instead of all aiming right.
+ */
+const ARROW_PRESETS: Record<string, ArrowDirection> = {
+  rightarrow: 'right',
+  leftarrow: 'left',
+  uparrow: 'up',
+  downarrow: 'down',
+  leftrightarrow: 'leftRight',
+  updownarrow: 'upDown',
+  quadarrow: 'quad',
+  leftrightuparrow: 'leftRightUp',
+  leftuparrow: 'leftRightUp',
+  stripedrightarrow: 'right',
+  notchedrightarrow: 'right',
+  curvedrightarrow: 'right',
+  curvedleftarrow: 'left',
+  curveduparrow: 'up',
+  curveddownarrow: 'down',
+  bentarrow: 'right',
+  bentuparrow: 'up',
+  uturnarrow: 'up'
+}
+
+/**
  * Map a preset geometry name to something drawable.
  *
  * Only the shapes that actually appear in teaching decks are modelled precisely;
@@ -313,7 +340,14 @@ export function resolveGeometry(preset: string | null, rect: { width: number; he
   }
   if (name === 'chevron' || name === 'homePlate') return { kind: 'chevron' }
   if (name === 'star5' || name === 'star4' || name === 'star6') return { kind: 'star' }
-  if (name.includes('arrow')) return { kind: 'arrow' }
+
+  // Every arrow preset used to fall through to one right-pointing outline, so a
+  // leftRightArrow — the yellow double-headed arrows on pages 21 and 22 — rendered
+  // with a single head. Exact names are matched before the catch-all, because
+  // 'leftRightArrow' also contains 'arrow'.
+  const arrow = ARROW_PRESETS[name]
+  if (arrow) return { kind: 'arrow', direction: arrow }
+  if (name.includes('arrow')) return { kind: 'arrow', direction: 'right' }
   if (name === 'rect' || name === 'rectangle' || name === 'textbox') return { kind: 'rect' }
   if (name === 'parallelogram' || name === 'trapezoid' || name === 'hexagon' || name === 'pentagon') {
     return { kind: 'polygon', points: polygonFor(name, rect) }

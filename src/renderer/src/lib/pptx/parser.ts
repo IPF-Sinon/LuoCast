@@ -314,13 +314,18 @@ async function parseGroup(
   }
 }
 
-/** Move an element and everything under it into a parent group's local space. */
+/**
+ * Move one element into its parent group's local space.
+ *
+ * Only this element's own rect is moved. A nested group's children are already
+ * relative to that group's box — parseGroup scaled them into it — so subtracting the
+ * parent's chOff from them as well shifts them a second time. With a non-zero chOff
+ * and a large scale that second shift is multiplied too: on page 22 the diagram moved
+ * by chOff * 635 and left the canvas entirely, and on page 21 the right-hand figure
+ * and the two blue lines of "跨越法" collapsed onto (0, 0).
+ */
 function translateElement(el: SlideElement, dx: number, dy: number): SlideElement {
-  const moved: SlideElement = { ...el, rect: { ...el.rect, x: el.rect.x - dx, y: el.rect.y - dy } }
-  if (moved.type === 'group') {
-    moved.children = moved.children.map((child) => translateElement(child, dx, dy))
-  }
-  return moved
+  return { ...el, rect: { ...el.rect, x: el.rect.x - dx, y: el.rect.y - dy } }
 }
 
 /**
