@@ -8,6 +8,19 @@ export function samePath(a: string, b: string): boolean {
   return a.replace(/\\/g, '/').toLowerCase() === b.replace(/\\/g, '/').toLowerCase()
 }
 
+/**
+ * Where the paging buttons live when the user has never chosen.
+ *
+ * Side, not bottom: the bar already carries the pointer, pen, eraser, undo, clear and the
+ * whiteboard, and two more buttons in it push the rest off centre for a control the
+ * presenter only ever reaches for at the edge of the screen. A deck projected full screen
+ * has two free margins and one busy bottom edge.
+ *
+ * This is the fallback for a settings file that predates the field or lost it. A user who
+ * has explicitly picked "底栏" keeps it: only a missing value falls back here.
+ */
+export const DEFAULT_NAV_POSITION: 'bottom' | 'side' = 'side'
+
 interface AppState {
   engine: EngineStatus | null
   tabs: TabItem[]

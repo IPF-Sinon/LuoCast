@@ -1,5 +1,6 @@
+import { useEffect, useRef, useState } from 'react'
 import type { ReactNode } from 'react'
-import { Board, ChevronLeft, ChevronRight, EndShow, Eraser, Pen, Pointer, Trash, Undo } from './icons'
+import { Board, ChevronLeft, ChevronRight, EndShow, Eraser, Magnifier, Pen, Pointer, Trash, Undo } from './icons'
 import { EraserPopover, PenPopover } from './InkPopover'
 
 export type PlayTool = 'pointer' | 'pen' | 'eraser'
@@ -18,17 +19,132 @@ interface PlayToolbarProps {
   popover: PopoverKind
   /** Hide the paging buttons when side navigation is in use. */
   hidePaging?: boolean
+  /**
+   * True while the magnifier is on. Independent of the tool: it is a lens, not a pen.
+   *
+   * Optional, along with the handlers below, so that a caller which has no lens yet still
+   * renders a working bar instead of failing to compile. The button only appears when
+   * there is something to switch on.
+   */
+  magnifierOn?: boolean
+  /** Which page is showing, zero based. Omitted means no page capsule. */
+  pageIndex?: number
+  pageCount?: number
+  /** Animation steps on the current page, and how many have run. */
+  step?: number
+  totalSteps?: number
+  /** Hide the page capsule when the column view shows the page number itself. */
+  hidePageCapsule?: boolean
   onTool: (tool: PlayTool) => void
   onPopover: (kind: PopoverKind) => void
   onPrev: () => void
   onNext: () => void
   onToggleBoard: () => void
+  onToggleMagnifier?: () => void
   onColor: (color: string) => void
   onWidth: (width: number) => void
   onEraserSize: (size: number) => void
   onUndo: () => void
   onClear: () => void
   onEnd: () => void
+  /** Jump straight to a page, one based as the user typed it. */
+  onJumpToPage?: (page: number) => void
+}
+
+/**
+ * The page number in the middle of the bar.
+ *
+ * Clicking it turns it into a number field in place. It replaces itself rather than
+ * opening a panel because a jump is a one-number errand: a popover would cover the slide
+ * and then need dismissing, which is more work than typing the number.
+ */
+function PageCapsule(props: {
+  pageIndex: number
+  pageCount: number
+  step: number
+  totalSteps: number
+  onJumpToPage: (page: number) => void
+}) {
+  const [editing, setEditing] = useState(false)
+  const [draft, setDraft] = useState('')
+  const inputRef = useRef<HTMLInputElement | null>(null)
+
+  useEffect(() => {
+    if (!editing) return
+    const input = inputRef.current
+    if (!input) return
+    input.focus()
+    input.select()
+  }, [editing])
+
+  const commit = (): void => {
+    const parsed = Number.parseInt(draft, 10)
+    setEditing(false)
+    setDraft('')
+    if (!Number.isFinite(parsed)) return
+    // The user types a page number, not an index; the page is clamped by the store.
+    props.onJumpToPage(parsed)
+  }
+
+  if (editing) {
+    return (
+      <input
+        ref={inputRef}
+        className="page-jump"
+        data-testid="page-jump-input"
+        type="text"
+        inputMode="numeric"
+        value={draft}
+        aria-label="跳到指定页"
+        onChange={(event) => setDraft(event.target.value.replace(/[^0-9]/g, ''))}
+        onKeyDown={(event) => {
+          if (event.key === 'Enter') {
+            event.preventDefault()
+            commit()
+            return
+          }
+          if (event.key === 'Escape') {
+            // Only the field closes. Escape is also "leave the show", so it has to be
+            // stopped here or cancelling a jump would end the presentation.
+            event.preventDefault()
+            event.stopPropagation()
+            setEditing(false)
+            setDraft('')
+          }
+        }}
+        onBlur={commit}
+      />
+    )
+  }
+
+  const total = Math.max(1, props.pageCount)
+  const ratio = Math.min(1, Math.max(0, (props.pageIndex + 1) / total))
+
+  return (
+    <button
+      type="button"
+      className="page-capsule"
+      data-testid="page-capsule"
+      title="点击跳转到指定页"
+      aria-label={'第 ' + (props.pageIndex + 1) + ' 页，共 ' + props.pageCount + ' 页，点击跳转'}
+      onClick={() => {
+        setDraft(String(props.pageIndex + 1))
+        setEditing(true)
+      }}
+    >
+      <span data-testid="page-capsule-label">
+        {props.pageIndex + 1} / {props.pageCount}
+      </span>
+      {props.totalSteps > 0 ? (
+        <span className="page-capsule-step" data-testid="page-capsule-step">
+          · {props.step}/{props.totalSteps}
+        </span>
+      ) : null}
+      <span className="page-capsule-track" aria-hidden="true">
+        <span className="page-capsule-fill" style={{ width: Math.round(ratio * 100) + '%' }} />
+      </span>
+    </button>
+  )
 }
 
 /**
@@ -42,9 +158,9 @@ export function PlayToolbar(props: PlayToolbarProps) {
   const { tool, boardOpen, canUndo, penColor, penWidth, eraserSize, visible, popover } = props
 
   const items: Array<{ id: PlayTool; label: string; icon: ReactNode; testId: string }> = [
-    { id: 'pointer', label: '指针', icon: <Pointer size={19} />, testId: 'tool-pointer' },
-    { id: 'pen', label: '画笔', icon: <Pen size={19} />, testId: 'tool-pen' },
-    { id: 'eraser', label: '橡皮', icon: <Eraser size={19} />, testId: 'tool-eraser' }
+    { id: 'pointer', label: '指针', icon: <Pointer size={16} />, testId: 'tool-pointer' },
+    { id: 'pen', label: '画笔', icon: <Pen size={16} />, testId: 'tool-pen' },
+    { id: 'eraser', label: '橡皮', icon: <Eraser size={16} />, testId: 'tool-eraser' }
   ]
 
   /**
@@ -81,7 +197,7 @@ export function PlayToolbar(props: PlayToolbarProps) {
               data-testid="tool-prev"
               onClick={props.onPrev}
             >
-              <ChevronLeft size={19} />
+              <ChevronLeft size={16} />
             </button>
             <button
               type="button"
@@ -91,7 +207,7 @@ export function PlayToolbar(props: PlayToolbarProps) {
               data-testid="tool-next"
               onClick={props.onNext}
             >
-              <ChevronRight size={19} />
+              <ChevronRight size={16} />
             </button>
             <span className="tool-sep" aria-hidden="true" />
           </>
@@ -113,6 +229,21 @@ export function PlayToolbar(props: PlayToolbarProps) {
           </button>
         ))}
 
+        {props.onToggleMagnifier ? (
+          <button
+            type="button"
+            className="tool-btn"
+            data-active={props.magnifierOn === true}
+            title="放大镜（L）"
+            aria-label="放大镜"
+            aria-pressed={props.magnifierOn === true}
+            data-testid="tool-magnifier"
+            onClick={props.onToggleMagnifier}
+          >
+            <Magnifier size={16} />
+          </button>
+        ) : null}
+
         <span className="tool-sep" aria-hidden="true" />
 
         <button
@@ -124,7 +255,7 @@ export function PlayToolbar(props: PlayToolbarProps) {
           disabled={!canUndo}
           onClick={props.onUndo}
         >
-          <Undo size={19} />
+          <Undo size={16} />
         </button>
         <button
           type="button"
@@ -134,7 +265,7 @@ export function PlayToolbar(props: PlayToolbarProps) {
           data-testid="tool-clear"
           onClick={props.onClear}
         >
-          <Trash size={19} />
+          <Trash size={16} />
         </button>
 
         <span className="tool-sep" aria-hidden="true" />
@@ -149,8 +280,21 @@ export function PlayToolbar(props: PlayToolbarProps) {
           data-testid="tool-board"
           onClick={props.onToggleBoard}
         >
-          <Board size={19} />
+          <Board size={16} />
         </button>
+
+        {props.hidePageCapsule || props.pageCount === undefined ? null : (
+          <>
+            <span className="tool-sep" aria-hidden="true" />
+            <PageCapsule
+              pageIndex={props.pageIndex ?? 0}
+              pageCount={props.pageCount}
+              step={props.step ?? 0}
+              totalSteps={props.totalSteps ?? 0}
+              onJumpToPage={(page) => props.onJumpToPage?.(page)}
+            />
+          </>
+        )}
 
         <PenPopover
           open={popover === 'pen'}
@@ -176,7 +320,7 @@ export function PlayToolbar(props: PlayToolbarProps) {
         data-testid="tool-end"
         onClick={props.onEnd}
       >
-        <EndShow size={19} />
+        <EndShow size={16} />
       </button>
     </div>
   )
