@@ -29,12 +29,17 @@
   inset: 0;
   display: flex;
   flex-direction: column;
-  overflow: hidden;
+  /* Never clip. 54 of the 62 pages in a real teaching deck carry <a:spAutoFit/>, and
+     PowerPoint grows the box rather than cutting the text. Hiding the overflow dropped
+     the last character of a heading and the final line of an answer. */
+  overflow: visible;
 }
 
 .pptx-para {
   margin: 0;
-  white-space: pre-wrap;
+  /* No white-space here: it is set per text body from a:bodyPr@wrap, because 35 pages
+     of that deck use wrap="none" and a hardcoded pre-wrap silently overrode it. */
+  white-space: inherit;
   word-break: break-word;
 }
 

@@ -1,5 +1,6 @@
 import type {
   AnimationEffect,
+  Border,
   Paint,
   PictureElement,
   ShapeElement,
@@ -193,8 +194,9 @@ function Paragraph({
             color: run.color,
             verticalAlign: run.baseline ? 'super' : undefined,
             letterSpacing: run.letterSpacing,
-            background: run.highlight,
-            whiteSpace: 'pre-wrap'
+            background: run.highlight
+            // white-space is inherited from the paragraph, which sets it from
+            // a:bodyPr@wrap. Setting pre-wrap here overrode wrap="none" for every run.
           }}
         >
           {run.text}
@@ -235,24 +237,89 @@ function shapeClip(shape: ShapeElement): React.CSSProperties {
   }
 }
 
+/**
+ * One arrowhead definition.
+ *
+ * The marker uses markerUnits="strokeWidth" so the head scales with the line the way
+ * PowerPoint draws it, and markerWidth/Height are in that same unit.
+ */
+function ArrowMarker({
+  id,
+  type,
+  color
+}: {
+  id: string
+  type: NonNullable<Border['tail']>
+  color: string
+}): React.JSX.Element {
+  const shape =
+    type === 'oval' ? (
+      <circle cx={5} cy={5} r={4} fill={color} />
+    ) : type === 'diamond' ? (
+      <path d="M5 0 L10 5 L5 10 L0 5 Z" fill={color} />
+    ) : type === 'stealth' ? (
+      <path d="M0 0 L10 5 L0 10 L3 5 Z" fill={color} />
+    ) : type === 'arrow' ? (
+      <path d="M0 0 L10 5 L0 10 L2.5 5 Z" fill={color} />
+    ) : (
+      <path d="M0 0 L10 5 L0 10 Z" fill={color} />
+    )
+  return (
+    <marker
+      id={id}
+      viewBox="0 0 10 10"
+      refX={type === 'oval' ? 9 : 10}
+      refY={5}
+      markerWidth={3}
+      markerHeight={3}
+      markerUnits="strokeWidth"
+      orient="auto-start-reverse"
+    >
+      {shape}
+    </marker>
+  )
+}
+
 function renderShape(shape: ShapeElement, hiddenParagraphs?: Array<{ start: number; end: number }>): React.JSX.Element {
   const fill = paintToCss(shape.fill)
   const border = shape.border
   const isLine = shape.geometry.kind === 'line'
 
   if (isLine) {
+    const stroke = border ? paintToCss(border.paint) : '#000'
+    const width = border?.width ?? 1
+    // A straight connector can be authored with zero width or height, which makes a
+    // percentage-based viewBox collapse and the line disappear. Give the SVG a real
+    // box of at least one pixel and let the overflow show the arrowheads.
+    const markerId = 'pptx-arrow-' + (shape.id || 'line')
     return (
-      <svg width="100%" height="100%" style={{ overflow: 'visible' }}>
+      <svg
+        width="100%"
+        height="100%"
+        viewBox="0 0 100 100"
+        preserveAspectRatio="none"
+        style={{ overflow: 'visible', minWidth: 1, minHeight: 1 }}
+      >
+        <defs>
+          {border?.tail ? <ArrowMarker id={markerId + '-tail'} type={border.tail} color={stroke} /> : null}
+          {border?.head ? <ArrowMarker id={markerId + '-head'} type={border.head} color={stroke} /> : null}
+        </defs>
         <line
+          // Always drawn corner to corner. flipH/flipV are applied once, as a CSS
+          // scale on the element box in baseStyle; swapping the endpoints here as
+          // well would flip the line twice and leave it pointing the original way.
           x1={0}
           y1={0}
-          x2="100%"
-          y2="100%"
-          stroke={border ? paintToCss(border.paint) : '#000'}
-          strokeWidth={border?.width ?? 1}
+          x2={100}
+          y2={100}
+          stroke={stroke}
+          strokeWidth={width}
+          vectorEffect="non-scaling-stroke"
           strokeDasharray={
             border?.dash === 'dash' ? '6 4' : border?.dash === 'dot' ? '2 3' : border?.dash === 'dashDot' ? '6 3 2 3' : undefined
           }
+          markerStart={border?.head ? `url(#${markerId}-head)` : undefined}
+          markerEnd={border?.tail ? `url(#${markerId}-tail)` : undefined}
         />
       </svg>
     )
@@ -277,21 +344,48 @@ function renderShape(shape: ShapeElement, hiddenParagraphs?: Array<{ start: numb
 
 function renderPicture(pic: PictureElement): React.JSX.Element {
   const crop = pic.crop
-  const style: React.CSSProperties = {
-    width: '100%',
-    height: '100%',
-    objectFit: 'cover',
-    display: 'block'
+  const hasCrop = !!crop && (crop.left !== 0 || crop.top !== 0 || crop.right !== 0 || crop.bottom !== 0)
+
+  if (!hasCrop) {
+    // No a:srcRect means the picture is stretched to fill its box, which is what
+    // <a:stretch><a:fillRect/></a:stretch> asks for. 'cover' instead cropped the
+    // image to preserve its aspect ratio, cutting the top and bottom off a diagram
+    // that the author had already sized to fit.
+    return (
+      <img
+        src={pic.src}
+        alt=""
+        style={{ width: '100%', height: '100%', objectFit: 'fill', display: 'block' }}
+        draggable={false}
+      />
+    )
   }
-  if (crop && (crop.left || crop.top || crop.right || crop.bottom)) {
-    // Clip the image by its source rect, the way a:srcRect does.
-    style.clipPath = `inset(${crop.top * 100}% ${crop.right * 100}% ${crop.bottom * 100}% ${crop.left * 100}%)`
-    const scaleX = 1 / Math.max(0.01, 1 - crop.left - crop.right)
-    const scaleY = 1 / Math.max(0.01, 1 - crop.top - crop.bottom)
-    style.transform = `scale(${scaleX}, ${scaleY})`
-    style.transformOrigin = 'center'
-  }
-  return <img src={pic.src} alt="" style={style} draggable={false} />
+
+  // With a crop, scale the image up by the reciprocal of the kept fraction and pull
+  // it back by the trimmed edge. clipPath with transformOrigin:center was symmetric,
+  // so a crop that trimmed only the left edge also moved the picture down and right.
+  const keepX = Math.max(0.01, 1 - crop.left - crop.right)
+  const keepY = Math.max(0.01, 1 - crop.top - crop.bottom)
+  const wScale = 1 / keepX
+  const hScale = 1 / keepY
+
+  return (
+    <div style={{ position: 'relative', width: '100%', height: '100%', overflow: 'hidden' }}>
+      <img
+        src={pic.src}
+        alt=""
+        style={{
+          display: 'block',
+          objectFit: 'fill',
+          width: wScale * 100 + '%',
+          height: hScale * 100 + '%',
+          marginLeft: -crop.left * wScale * 100 + '%',
+          marginTop: -crop.top * hScale * 100 + '%'
+        }}
+        draggable={false}
+      />
+    </div>
+  )
 }
 
 function renderTable(table: TableElement): React.JSX.Element {

@@ -25,12 +25,29 @@ import { attrNum, child, localName } from './xml'
 /** Points to CSS pixels at 96 DPI. OOXML sizes are in points. */
 const PT_TO_PX = 96 / 72
 
+/**
+ * A length as a CSS string with its unit.
+ *
+ * Line heights must carry a unit. A bare number is a multiple of the font size, so
+ * an absolute 30px handed to React as 30 renders at 3000% — the bug that pushed
+ * text out of its box and left the answer marks floating away from it.
+ */
+export function pxString(value: number): string {
+  return value.toFixed(2) + 'px'
+}
+
 /** The formatting one outline level contributes. */
 export interface LevelStyle {
   /** Font size in px, converted from a:defRPr@sz, which is 1/100 pt. */
   size?: number
-  /** Line height in px, from a:lnSpc. */
-  lineHeight?: number
+  /**
+   * Line height from a:lnSpc, as CSS accepts it.
+   *
+   * spcPct is a multiple of single spacing, so it stays a bare number; spcPts is
+   * an absolute length, so it carries 'px'. A bare number from spcPts would be read
+   * by the browser as a multiple of the font size, turning 30px into 3000%.
+   */
+  lineHeight?: number | string
   /** Space before the paragraph in px, from a:spcBef. */
   spaceBefore?: number
   /** Space after the paragraph in px, from a:spcAft. */
@@ -60,13 +77,13 @@ export function sizeOfRPr(rPr: Element | null): number | undefined {
 }
 
 /** Line spacing of one outline level, from a:lnSpc. */
-function readLineHeight(lvl: Element): number | undefined {
+function readLineHeight(lvl: Element): number | string | undefined {
   const lnSpc = child(lvl, 'lnSpc')
   if (!lnSpc) return undefined
   const percent = attrNum(child(lnSpc, 'spcPct'), 'val', NaN)
   if (Number.isFinite(percent) && percent > 0) return (percent / 100000) * 1.2
   const points = attrNum(child(lnSpc, 'spcPts'), 'val', NaN)
-  if (Number.isFinite(points) && points > 0) return (points / 100) * PT_TO_PX
+  if (Number.isFinite(points) && points > 0) return pxString((points / 100) * PT_TO_PX)
   return undefined
 }
 

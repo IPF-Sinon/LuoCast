@@ -6,7 +6,7 @@
  * turning preset geometry names into something the renderer can draw.
  */
 
-import type { Border, Paint, ShapeGeometry } from './types'
+import type { ArrowHead, Border, Paint, ShapeGeometry } from './types'
 import { applyLum, applyTint, type Theme } from './theme'
 import { attr, attrBool, attrNum, child, children, descendants, first, localName } from './xml'
 
@@ -122,6 +122,34 @@ function alphaIn(container: Element | null): number | undefined {
 }
 
 /**
+ * Read the colours a shape's <p:style> names.
+ *
+ * A shape's appearance is often stated entirely by reference: <a:lnRef idx="1">
+ * <a:schemeClr val="accent1"/> says "the accent1 theme colour". The reference carries
+ * the actual colour element as its child, so the colour is recoverable without any
+ * theme-index table. idx="0" means "no fill / no line" and is skipped.
+ */
+export function resolveStyleColors(
+  style: Element | null,
+  theme: Theme
+): { stroke?: string; fill?: string } {
+  if (!style) return {}
+  const out: { stroke?: string; fill?: string } = {}
+
+  const lnRef = child(style, 'lnRef')
+  if (lnRef && (attr(lnRef, 'idx') ?? '0') !== '0') {
+    out.stroke = colorIn(lnRef, theme) ?? undefined
+  }
+
+  const fillRef = child(style, 'fillRef')
+  if (fillRef && (attr(fillRef, 'idx') ?? '0') !== '0') {
+    out.fill = colorIn(fillRef, theme) ?? undefined
+  }
+
+  return out
+}
+
+/**
  * Resolve a fill container (spPr, bgPr, tcPr) into a Paint.
  * Returns undefined when the element declares no fill at all, which means inherit.
  */
@@ -129,9 +157,16 @@ export function resolveFill(
   container: Element | null,
   theme: Theme,
   placeholder?: string,
-  imageResolver?: (relId: string) => string | null
+  imageResolver?: (relId: string) => string | null,
+  /**
+   * Colour from <p:style><a:fillRef>, used when the container declares no fill.
+   *
+   * A plain text box must not take it: fillRef on a txBox would paint a rectangle
+   * behind text that PowerPoint draws with no background at all.
+   */
+  styleFill?: string
 ): Paint | undefined {
-  if (!container) return undefined
+  if (!container) return styleFill ? { kind: 'solid', color: styleFill } : undefined
 
   const noFill = child(container, 'noFill')
   if (noFill) return { kind: 'none' }
@@ -175,24 +210,53 @@ export function resolveFill(
   const grpFill = child(container, 'grpFill')
   if (grpFill) return undefined
 
-  return undefined
+  // Nothing declared here: the shape's style reference is the answer, when there is one.
+  return styleFill ? { kind: 'solid', color: styleFill } : undefined
 }
 
-/** Resolve a border (ln) element. */
+/** Read an arrowhead end element (a:headEnd / a:tailEnd). */
+function arrowOf(ln: Element, name: 'headEnd' | 'tailEnd'): ArrowHead | undefined {
+  const end = child(ln, name)
+  if (!end) return undefined
+  const type = attr(end, 'type') ?? 'none'
+  if (type === 'none') return undefined
+  return type as ArrowHead
+}
+
+/**
+ * Resolve a border (ln) element.
+ *
+ * `styleStroke` is the colour from <p:style><a:lnRef>. A connector or an autoshape
+ * usually carries no a:ln of its own — the colour lives only in the style reference —
+ * so without this every themed line on the slide vanished. The explicit a:ln still
+ * wins when it states a colour, and an explicit a:noFill still means no line.
+ */
 export function resolveBorder(
   container: Element | null,
   theme: Theme,
-  placeholder?: string
+  placeholder?: string,
+  styleStroke?: string
 ): Border | undefined {
-  if (!container) return undefined
-  const ln = child(container, 'ln')
-  if (!ln) return undefined
+  const ln = container ? child(container, 'ln') : null
+
+  // No a:ln at all, but the shape's style names a line colour: that is a hairline
+  // connector, which is exactly how a:lnRef idx="1" is meant to read.
+  if (!ln) {
+    if (!styleStroke) return undefined
+    return { width: 1, paint: { kind: 'solid', color: styleStroke }, dash: 'solid' }
+  }
+
   if (child(ln, 'noFill')) return undefined
 
   const widthEmu = attrNum(ln, 'w', 0)
   const width = widthEmu > 0 ? Math.max(0.5, emu(widthEmu)) : 1
-  const fill = resolveFill(ln, theme, placeholder)
-  if (!fill || fill.kind === 'none') return undefined
+
+  // a:ln is present but states no colour of its own: fall back to the style reference.
+  let fill = resolveFill(ln, theme, placeholder)
+  if (!fill || fill.kind === 'none') {
+    fill = styleStroke ? { kind: 'solid', color: styleStroke } : undefined
+  }
+  if (!fill) return undefined
 
   const dashEl = child(ln, 'prstDash')
   const dashVal = attr(dashEl, 'val') ?? 'solid'
@@ -205,7 +269,7 @@ export function resolveBorder(
           ? 'dashDot'
           : 'solid'
 
-  return { width, paint: fill, dash }
+  return { width, paint: fill, dash, head: arrowOf(ln, 'headEnd'), tail: arrowOf(ln, 'tailEnd') }
 }
 
 /** Resolve a rect from an xfrm element, in px. */

@@ -17,7 +17,7 @@ import type { TextBody, TextParagraph, TextRun } from './types'
 import { emu, resolveColor } from './fill'
 import type { Theme } from './theme'
 import { attr, attrBool, attrNum, child, children, first, localName } from './xml'
-import { levelStyleAt, parseLevelStyles, sizeOfRPr, type LevelStyles } from './text-style'
+import { levelStyleAt, parseLevelStyles, pxString, sizeOfRPr, type LevelStyles } from './text-style'
 
 /**
  * Line height used when neither the paragraph nor any inherited level declares one.
@@ -29,17 +29,52 @@ const DEFAULT_LINE_HEIGHT = 1.18
 /** Default size when neither the run, the paragraph nor any list style says. */
 const DEFAULT_SIZE_PX = 18
 
-function resolveFont(rPr: Element | null, theme: Theme, isHeading: boolean): string | undefined {
-  if (!rPr) return undefined
-  const latin = child(rPr, 'latin')
-  const ea = child(rPr, 'ea')
-  const direct = attr(latin, 'typeface') ?? attr(ea, 'typeface')
-  if (direct && !direct.startsWith('+')) return direct
+/**
+ * The last resort in every font stack.
+ *
+ * A run that names only a Latin face still has to render Chinese somewhere, and a
+ * bare generic family renders it in whatever the platform picks. Naming a CJK face
+ * first keeps the advance widths close to what PowerPoint used.
+ */
+const CJK_FALLBACK = '"Microsoft YaHei", "PingFang SC", sans-serif'
+
+/** Resolve one typeface attribute, following a +mn-lt / +mj-ea theme reference. */
+function typefaceOf(el: Element | null, theme: Theme, isHeading: boolean): string | undefined {
+  const direct = attr(el, 'typeface')
+  if (!direct) return undefined
+  if (!direct.startsWith('+')) return direct
   if (direct === '+mj-lt') return theme.fonts.majorLatin
   if (direct === '+mn-lt') return theme.fonts.minorLatin
   if (direct === '+mj-ea') return theme.fonts.majorEastAsian
   if (direct === '+mn-ea') return theme.fonts.minorEastAsian
   return isHeading ? theme.fonts.majorLatin : theme.fonts.minorLatin
+}
+
+/**
+ * The CSS font-family for a run.
+ *
+ * Latin and East Asian typefaces are separate attributes and both may be set: a deck
+ * that writes latin="Times New Roman" ea="楷体" wants Times for the Latin letters and
+ * 楷体 for the Chinese ones, in the same paragraph. Returning only one of them gave
+ * every character the same face, and because the two have different advance widths
+ * the line broke at the wrong place — the text then ran past the box and the fixed
+ * answer marks no longer sat over the brackets they belong to.
+ *
+ * The order is what makes CSS do the right thing per character: the browser walks the
+ * list for each character in turn, so Latin resolves from the first entry and CJK
+ * falls through to the second.
+ */
+function resolveFont(rPr: Element | null, theme: Theme, isHeading: boolean): string | undefined {
+  const latin = typefaceOf(child(rPr, 'latin'), theme, isHeading)
+  const ea = typefaceOf(child(rPr, 'ea'), theme, isHeading)
+
+  if (latin && ea) return `"${latin}", "${ea}", ${CJK_FALLBACK}`
+  if (ea) return `"${ea}", ${CJK_FALLBACK}`
+  if (latin) return `"${latin}", ${CJK_FALLBACK}`
+  // Nothing stated: the theme's own pair, which is what PowerPoint would use.
+  const themeLatin = isHeading ? theme.fonts.majorLatin : theme.fonts.minorLatin
+  const themeEa = isHeading ? theme.fonts.majorEastAsian : theme.fonts.minorEastAsian
+  return `"${themeLatin}", "${themeEa}", ${CJK_FALLBACK}`
 }
 
 /** Bullet glyph for a paragraph, from the explicit buChar or the auto numbering. */
@@ -192,7 +227,10 @@ function parseParagraph(
         // spacing is 1.2x the font size. This 1.2 is a conversion factor, not a default.
         (lnSpcPct / 100000) * 1.2
       : lnSpcPts > 0
-        ? (lnSpcPts / 100) * (96 / 72)
+        ? // An absolute height, so it must carry its unit. Returning the bare number made
+          // React read 30 as "thirty times the font size" and lay the paragraph out at
+          // 3000%, which is what pushed the last line out of the box.
+          pxString((lnSpcPts / 100) * (96 / 72))
         : // Nothing declared anywhere in the chain. Stated explicitly rather than left to the
           // browser's 'normal', which varies with the font's own metrics: PowerPoint lays a
           // bare paragraph out at about 1.18x the font size, and leaving it to the font made

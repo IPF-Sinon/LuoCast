@@ -33,10 +33,17 @@ export interface Paint {
   imageMode?: 'stretch' | 'tile'
 }
 
+/** Arrowhead presets OOXML allows on a line end. */
+export type ArrowHead = 'triangle' | 'arrow' | 'stealth' | 'diamond' | 'oval'
+
 export interface Border {
   width: number
   paint: Paint
   dash?: 'solid' | 'dash' | 'dot' | 'dashDot'
+  /** a:headEnd, drawn at the start of a connector. */
+  head?: ArrowHead
+  /** a:tailEnd, drawn at the end of a connector. */
+  tail?: ArrowHead
 }
 
 export interface TextRun {
@@ -59,8 +66,14 @@ export interface TextRun {
 export interface TextParagraph {
   runs: TextRun[]
   align: 'left' | 'center' | 'right' | 'justify'
-  /** Line height in px. */
-  lineHeight?: number
+  /**
+   * Line height as CSS accepts it.
+   *
+   * A number is a multiple of the font size, a string carries its unit. The
+   * distinction matters: <a:spcPts val="3000"/> is an absolute 30px, and handing
+   * React the bare number 30 means thirty times the font size, not thirty pixels.
+   */
+  lineHeight?: number | string
   /** Space before and after the paragraph, in px. */
   spaceBefore?: number
   spaceAfter?: number

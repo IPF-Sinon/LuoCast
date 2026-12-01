@@ -35,6 +35,7 @@ import {
   resolveBorder,
   resolveFill,
   resolveGeometry,
+  resolveStyleColors,
   resolveTransform,
   shapeChildren
 } from './fill'
@@ -157,8 +158,16 @@ function parseShape(sp: Element, ctx: SlideLoadContext, textOptions: TextBodyOpt
     ? resolveGeometry('rect', transform)
     : resolveGeometry(preset, transform)
 
-  const fill = resolveFill(spPr, ctx.theme) ?? { kind: 'none' }
-  const border = resolveBorder(spPr, ctx.theme)
+  // The shape's style reference names theme colours that spPr may not repeat. A
+  // connector usually states nothing but its geometry, so without this every themed
+  // line on the slide came out invisible.
+  const styleColors = resolveStyleColors(child(sp, 'style'), ctx.theme)
+  const isTextBox = attr(first(sp, 'nvSpPr') ? first(first(sp, 'nvSpPr'), 'cNvSpPr') : null, 'txBox') === '1'
+
+  const fill =
+    resolveFill(spPr, ctx.theme, undefined, undefined, isTextBox ? undefined : styleColors.fill) ??
+    { kind: 'none' }
+  const border = resolveBorder(spPr, ctx.theme, undefined, styleColors.stroke)
   const txBody = first(sp, 'txBody')
   const text = parseTextBody(txBody, ctx.theme, textOptions)
 
@@ -238,6 +247,18 @@ function parseTable(
   }
 }
 
+/**
+ * Whether an element, or anything inside it, has a box worth drawing.
+ *
+ * A group reports its own rect, but its children are what is seen; a group whose
+ * children all collapsed to zero is not visible even though the group itself is.
+ */
+function hasDrawableContent(el: SlideElement): boolean {
+  if (el.rect.width > 0 && el.rect.height > 0) return true
+  if (el.type === 'group') return el.children.some(hasDrawableContent)
+  return false
+}
+
 /** Detect content the native renderer cannot draw faithfully. */
 function hasComplexContent(el: Element): boolean {
   const name = localName(el)
@@ -275,16 +296,13 @@ async function parseGroup(
   // A group's children keep the options their group was given: a text box inside a
   // group inherits from the same placeholder the group belongs to.
   const kids = await parseElementList(grp, ctx, partPath, rels, () => textOptions)
-  const childrenOut: SlideElement[] = kids.map((el) => {
-    const copy = { ...el }
-    copy.rect = {
-      x: (el.rect.x - childX) * scaleX,
-      y: (el.rect.y - childY) * scaleY,
-      width: el.rect.width * scaleX,
-      height: el.rect.height * scaleY
-    }
-    return copy
-  })
+
+  // Offset and scale in one step, then recurse. A nested group's children are
+  // already expressed in that group's local space, so they need the scale applied
+  // again but not the parent's chOff subtraction.
+  const childrenOut = kids.map((el) =>
+    scaleElementTree(translateElement(el, childX, childY), scaleX, scaleY)
+  )
 
   return {
     type: 'group',
@@ -294,6 +312,40 @@ async function parseGroup(
     rotation: transform.rotation,
     children: childrenOut
   }
+}
+
+/** Move an element and everything under it into a parent group's local space. */
+function translateElement(el: SlideElement, dx: number, dy: number): SlideElement {
+  const moved: SlideElement = { ...el, rect: { ...el.rect, x: el.rect.x - dx, y: el.rect.y - dy } }
+  if (moved.type === 'group') {
+    moved.children = moved.children.map((child) => translateElement(child, dx, dy))
+  }
+  return moved
+}
+
+/**
+ * Scale an element tree by (sx, sy), descending into nested groups.
+ *
+ * Scaling only the top-level children left every descendant of a nested group at its
+ * authored size. On page 22 of a real deck a group of fifteen levels scaled by 635x,
+ * and the shapes inside it stayed at 0.002px — present in the model, invisible on the
+ * screen. Because a nested group's own rect is already in its parent's space, the same
+ * factor applies all the way down and no offset is subtracted again here.
+ */
+export function scaleElementTree(el: SlideElement, sx: number, sy: number): SlideElement {
+  const scaled: SlideElement = {
+    ...el,
+    rect: {
+      x: el.rect.x * sx,
+      y: el.rect.y * sy,
+      width: el.rect.width * sx,
+      height: el.rect.height * sy
+    }
+  }
+  if (scaled.type === 'group') {
+    scaled.children = scaled.children.map((child) => scaleElementTree(child, sx, sy))
+  }
+  return scaled
 }
 
 async function parseElement(
@@ -473,7 +525,10 @@ export async function parseSlide(
   // A slide whose XML has shapes but which renders nothing means the content is
   // something the native engine cannot draw (SmartArt, OLE, EMF). Flag it so the UI
   // can offer compatible mode instead of silently showing a blank page.
-  const visibleElements = elements.filter((el) => el.rect.width > 0 && el.rect.height > 0)
+  // Count what is actually drawable at any depth. A slide whose content is a group has
+  // one top-level element; judging by top-level rects alone called such a slide blank
+  // and offered compatible mode over perfectly renderable content.
+  const visibleElements = elements.filter(hasDrawableContent)
   const rawShapeCount = spTree ? descendants(spTree, 'sp').length : 0
   if (!complex && rawShapeCount > 0 && visibleElements.length === 0) {
     complex = true
