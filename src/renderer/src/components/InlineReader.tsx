@@ -178,6 +178,9 @@ export function InlineReader({
           eraserSize={eraserSize}
           palmThreshold={PALM_DEFAULT}
           onCommit={(stroke) => setBoardStrokes((prev) => [...prev, stroke])}
+          // The ^ on the roll bar asks the board to go away. Without this the button was
+          // there and inert, which reads as a broken control rather than a missing one.
+          onCollapse={() => setBoardOpen(false)}
         />
       )}
 
@@ -195,8 +198,11 @@ export function InlineReader({
         onPosition={setFabPosition}
         onToggle={() => setExpanded((open) => !open)}
         onTool={(next) => {
+          // Choosing a tool does not put the fan away. A presenter picks up the pen and
+          // then adjusts the colour, the width or the eraser size — closing the menu on the
+          // first choice made every one of those a second trip through the ball. The fan
+          // closes when a stroke starts, or when the ball itself is tapped.
           setTool(next)
-          setExpanded(false)
         }}
         onPopover={setPopover}
         onColor={setPenColor}

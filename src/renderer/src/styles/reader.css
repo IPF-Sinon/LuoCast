@@ -896,8 +896,11 @@
   display: grid;
   place-items: center;
   border-radius: 50%;
-  background: rgba(18, 22, 30, 0.42);
-  border: 1px solid rgba(255, 255, 255, 0.2);
+  /* Tinted from the accent rather than a fixed near-black, the same recipe as the bottom
+     bar. A grey ball under a themed application reads as a leftover from another program. */
+  background: color-mix(in srgb, var(--toolbar-accent, var(--accent)) 24%, rgba(18, 22, 30, 0.34));
+  border: 1px solid
+    color-mix(in srgb, var(--toolbar-accent, var(--accent)) 42%, rgba(255, 255, 255, 0.24));
   backdrop-filter: blur(18px) saturate(1.5);
   box-shadow: 0 8px 28px rgba(0, 0, 0, 0.32);
   color: rgba(255, 255, 255, 0.92);
@@ -922,7 +925,10 @@
 .fab-root[data-expanded='true'] .fab-ball {
   transform: scale(1);
   opacity: 1;
-  background: rgba(18, 22, 30, 0.66);
+  /* Hover, focus and the expanded state all read as "this is live", so they share one
+     stronger tint. Keeping the base rule themed but leaving this one grey was the trap:
+     the ball only ever showed its grey version while the pointer was near it. */
+  background: color-mix(in srgb, var(--toolbar-accent, var(--accent)) 34%, rgba(18, 22, 30, 0.44));
 }
 
 .fab-root[data-dragging='true'] .fab-ball {
@@ -1074,8 +1080,9 @@
   width: 38px;
   height: 38px;
   border-radius: 50%;
-  background: rgba(18, 22, 30, 0.72);
-  border: 1px solid rgba(255, 255, 255, 0.2);
+  background: color-mix(in srgb, var(--toolbar-accent, var(--accent)) 24%, rgba(18, 22, 30, 0.42));
+  border: 1px solid
+    color-mix(in srgb, var(--toolbar-accent, var(--accent)) 40%, rgba(255, 255, 255, 0.22));
   backdrop-filter: blur(14px) saturate(1.4);
   box-shadow: 0 6px 18px rgba(0, 0, 0, 0.32);
   pointer-events: auto;
@@ -1083,7 +1090,7 @@
 }
 
 .fab-item-arc:hover:not(:disabled) {
-  background: rgba(28, 34, 46, 0.88);
+  background: color-mix(in srgb, var(--toolbar-accent, var(--accent)) 40%, rgba(18, 22, 30, 0.52));
   border-color: var(--toolbar-accent-border);
   color: #fff;
 }
