@@ -1,13 +1,20 @@
 import { useEffect, useState } from 'react'
 import type {
   AppSettings,
+  AutoHideConfig,
+  AutoHideMode,
   CategoryBinding,
   DocumentCategory,
-  ReaderBackground
+  EngineStatus,
+  ReaderBackground,
+  UiFontSize
 } from '@shared/types'
+import { DEFAULT_SIDE_NAV_AUTO_HIDE, DEFAULT_TOOLBAR_AUTO_HIDE } from '@shared/types'
 import { zh } from '@shared/strings.zh'
 import { Close } from './icons'
+import { filterAutoHideInput, parseAutoHideDraft } from '../lib/auto-hide'
 import { platform } from '../platform/api'
+import { DEFAULT_NAV_POSITION } from '../store'
 
 /** The settings sections, in the order the sheet shows them. */
 const SECTIONS: Array<{ id: string; label: string }> = [
@@ -35,6 +42,122 @@ const CATEGORY_LABELS: Array<{ key: DocumentCategory; label: string }> = [
   { key: 'xls', label: 'Excel 表格' }
 ]
 
+/** The auto-hide choices offered for one piece of chrome, in the order shown. */
+const AUTO_HIDE_CHOICES: Array<{ value: AutoHideMode; label: string }> = [
+  { value: 'never', label: '永不隐藏' },
+  { value: 'delay', label: '定时隐藏' },
+  { value: 'always', label: '始终隐藏' }
+]
+
+/**
+ * One auto-hide row: a three-way choice, plus the delay when the choice needs one.
+ *
+ * The seconds field only exists while "定时隐藏" is selected. Rendering it always and
+ * disabling it would leave a dead control on screen for two of the three modes, and the
+ * number it holds means nothing in those modes anyway.
+ */
+function AutoHideRow(props: {
+  id: string
+  label: string
+  hint: string
+  value: AutoHideConfig
+  disabled: boolean
+  onChange: (next: AutoHideConfig) => void
+}): React.ReactElement {
+  const { id, label, hint, value, disabled, onChange } = props
+  /**
+   * The delay as it is being typed, before it is committed.
+   *
+   * A controlled input bound straight to the saved value cannot be edited: clearing the
+   * field would read as 0, clamp to the minimum, and write that back before the user got
+   * as far as the second digit. Keeping a draft and committing on blur or Enter is how
+   * the page-jump field in the toolbar already works, and it has the further advantage
+   * that a burst of typing costs one save rather than one per keystroke.
+   */
+  const [draft, setDraft] = useState(String(value.seconds))
+  const [editing, setEditing] = useState(false)
+  // Follow the saved value when it changes from outside, but never while the field is
+  // focused: that is what would overwrite a half-typed number.
+  useEffect(() => {
+    if (!editing) setDraft(String(value.seconds))
+  }, [value.seconds, editing])
+
+  const commit = (): void => {
+    setEditing(false)
+    // Rust clamps too; this one exists so the field never shows a number it refused, and so
+    // an empty field leaves the saved delay alone instead of silently becoming the minimum.
+    const seconds = parseAutoHideDraft(draft, value.seconds)
+    setDraft(String(seconds))
+    if (seconds !== value.seconds) onChange({ ...value, seconds })
+  }
+
+  return (
+    <div className="sheet-row" data-section="reading">
+      <div>
+        <label htmlFor={id}>{label}</label>
+        <p className="sheet-hint">{hint}</p>
+      </div>
+      <div className="sheet-actions">
+        <select
+          id={id}
+          className="sheet-select"
+          data-testid={id}
+          value={value.mode}
+          disabled={disabled}
+          onChange={(e) => {
+            const mode = e.target.value
+            onChange({
+              ...value,
+              mode: mode === 'always' ? 'always' : mode === 'delay' ? 'delay' : 'never'
+            })
+          }}
+        >
+          {AUTO_HIDE_CHOICES.map((choice) => (
+            <option key={choice.value} value={choice.value}>
+              {choice.label}
+            </option>
+          ))}
+        </select>
+        {value.mode === 'delay' ? (
+          // Inline styles rather than a new class: the stylesheet is shared with two other
+          // in-flight tasks, and this is a two-property layout, not a design decision.
+          <span style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}>
+            <input
+              type="text"
+              inputMode="numeric"
+              className="sheet-select"
+              data-testid={id + "-seconds"}
+              style={{ width: '4.5em' }}
+              value={draft}
+              disabled={disabled}
+              aria-label={label + "的秒数"}
+              onChange={(e) => {
+                setEditing(true)
+                setDraft(filterAutoHideInput(e.target.value))
+              }}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter') {
+                  e.preventDefault()
+                  commit()
+                } else if (e.key === 'Escape') {
+                  // Reverts the field only. Escape also means "leave the show", so it
+                  // must not travel past the settings sheet.
+                  e.preventDefault()
+                  e.stopPropagation()
+                  setDraft(String(value.seconds))
+                  setEditing(false)
+                }
+              }}
+              onBlur={commit}
+            />
+            秒
+          </span>
+        ) : null}
+      </div>
+    </div>
+  )
+}
+
 interface SettingsSheetProps {
   open: boolean
   onClose: () => void
@@ -46,6 +169,8 @@ export function SettingsSheet({ open, onClose, onSaved }: SettingsSheetProps) {
   const [settings, setSettings] = useState<AppSettings | null>(null)
   const [busy, setBusy] = useState(false)
   const [section, setSection] = useState('general')
+  /** Which engine is actually in use, so the uninstall button only offers what is ours. */
+  const [engine, setEngine] = useState<EngineStatus | null>(null)
 
   useEffect(() => {
     if (!open) return
@@ -53,6 +178,16 @@ export function SettingsSheet({ open, onClose, onSaved }: SettingsSheetProps) {
     void platform().getSettings().then((value) => {
       if (!cancelled) setSettings(value)
     })
+    // Asked for only when the sheet opens, and a failure is not an error: the engine
+    // status is an optional extra here, and the rest of the sheet works without it.
+    void platform()
+      .engineStatus()
+      .then((value) => {
+        if (!cancelled) setEngine(value)
+      })
+      .catch(() => {
+        // Leave it unknown; the uninstall row simply does not appear.
+      })
     return () => {
       cancelled = true
     }
@@ -136,6 +271,44 @@ export function SettingsSheet({ open, onClose, onSaved }: SettingsSheetProps) {
             </div>
           </div>
 
+          {/* Only offered when the engine in use is the one this app downloaded. A
+              bundled engine, a user-chosen path and a system install are not ours to
+              delete, so the button would either do nothing or break the app. */}
+          {engine?.origin === 'installed' && (
+            <div className="sheet-row" data-section="engine">
+              <div>
+                <label>兼容引擎</label>
+                <p className="sheet-hint">
+                  已下载到本地，删除后需重新下载才能打开旧格式
+                </p>
+              </div>
+              <div className="sheet-actions">
+                <button
+                  type="button"
+                  className="btn btn-ghost"
+                  data-testid="uninstall-engine"
+                  disabled={busy}
+                  onClick={() =>
+                    void (async () => {
+                      setBusy(true)
+                      try {
+                        const next = await platform().uninstallEngine()
+                        setEngine(next)
+                      } catch {
+                        // The shell refused; the status shown is still the truth.
+                        setEngine(await platform().engineStatus())
+                      } finally {
+                        setBusy(false)
+                      }
+                    })()
+                  }
+                >
+                  卸载兼容引擎
+                </button>
+              </div>
+            </div>
+          )}
+
           <div className="sheet-row" data-section="general">
             <div>
               <label htmlFor="cache-budget">缓存上限</label>
@@ -162,16 +335,39 @@ export function SettingsSheet({ open, onClose, onSaved }: SettingsSheetProps) {
               id="nav-position"
               className="sheet-select"
               data-testid="nav-position"
-              value={settings?.navButtonPosition ?? 'bottom'}
+              value={settings?.navButtonPosition ?? DEFAULT_NAV_POSITION}
               disabled={busy || !settings}
               onChange={(e) =>
                 void patch({ navButtonPosition: e.target.value === 'side' ? 'side' : 'bottom' })
               }
             >
-              <option value="bottom">底栏</option>
               <option value="side">屏幕两侧</option>
+              <option value="bottom">底栏</option>
             </select>
           </div>
+
+          {/* The side paging buttons only exist when they are on the sides, so a
+              setting about hiding them would be a control that does nothing in the
+              bottom layout. Shown only where it applies. */}
+          {settings?.navButtonPosition === 'side' ? (
+            <AutoHideRow
+              id="side-nav-auto-hide"
+              label="侧边翻页按钮自动隐藏"
+              hint="放映时屏幕两侧的上一页/下一页何时收起"
+              value={settings.sideNavAutoHide ?? DEFAULT_SIDE_NAV_AUTO_HIDE}
+              disabled={busy || !settings}
+              onChange={(next) => void patch({ sideNavAutoHide: next })}
+            />
+          ) : null}
+
+          <AutoHideRow
+            id="toolbar-auto-hide"
+            label="底栏自动隐藏"
+            hint="放映时底部工具栏何时收起"
+            value={settings?.toolbarAutoHide ?? DEFAULT_TOOLBAR_AUTO_HIDE}
+            disabled={busy || !settings}
+            onChange={(next) => void patch({ toolbarAutoHide: next })}
+          />
 
           <div className="sheet-row" data-section="reading">
             <div>
@@ -314,6 +510,27 @@ export function SettingsSheet({ open, onClose, onSaved }: SettingsSheetProps) {
               disabled={busy || !settings}
               onChange={(e) => void patch({ autostart: e.target.checked })}
             />
+          </div>
+
+          <div className="sheet-row" data-section="appearance">
+            <div>
+              <label htmlFor="ui-font-size">界面字体大小</label>
+              <p className="sheet-hint">影响按钮、标签等界面文字，不影响文档与幻灯片</p>
+            </div>
+            <div className="sheet-actions">
+              <select
+                id="ui-font-size"
+                className="sheet-select"
+                data-testid="ui-font-size"
+                value={settings?.uiFontSize ?? 'normal'}
+                disabled={busy || !settings}
+                onChange={(e) => void patch({ uiFontSize: e.target.value as UiFontSize })}
+              >
+                <option value="small">小（13px）</option>
+                <option value="normal">标准（14px）</option>
+                <option value="large">大（16px）</option>
+              </select>
+            </div>
           </div>
 
           <div className="sheet-row" data-section="appearance">
