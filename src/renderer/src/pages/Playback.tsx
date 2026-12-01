@@ -155,6 +155,19 @@ export default function PlaybackPage() {
   const queue = useMemo(() => new RenderQueue(), [])
   /** Undo stacks per slide, kept outside render so they survive repaints. */
   const historyRef = useRef<Record<number, HistoryEntry>>({})
+  /**
+   * Undo stacks for the whiteboard, one per sheet.
+   *
+   * Separate from historyRef because a board sheet and a slide are different surfaces: the
+   * board has its own pages, and undo on one must never reach the other. Keyed by sheet
+   * index for the same reason the slide stacks are keyed by page — a clear on sheet 1
+   * leaving sheet 2 alone is the whole point.
+   *
+   * Without a stack of its own the board's undo was `strokes.length > 0`, which is not a
+   * history: clearing set the length to zero, the button greyed out, and the strokes were
+   * gone for good.
+   */
+  const boardHistoryRef = useRef<Record<number, HistoryEntry>>({})
   /** Ink as it was when the show started, so "discard" can roll back. */
   const inkAtEntry = useRef<InkPage[]>([])
   /** The column view's imperative handle, used to follow the current page. */
@@ -417,6 +430,12 @@ export default function PlaybackPage() {
   // One stable key listener reading the latest handlers through a ref.
   useEffect(() => {
     const onKey = (event: KeyboardEvent): void => {
+      // A focused text field owns the keyboard. Without this, typing a page number into the
+      // side bar's jump field paged through the deck on every arrow key and left the show on
+      // Escape, which made the field impossible to use.
+      const target = event.target
+      if (target instanceof HTMLInputElement || target instanceof HTMLTextAreaElement) return
+      if (target instanceof HTMLElement && target.isContentEditable) return
       const state = stateRef.current
       const key = event.key
       switch (key) {
@@ -478,13 +497,19 @@ export default function PlaybackPage() {
           return
         case 'u':
         case 'U':
-          undoStroke()
+          // Same rule as Ctrl+Z: undo applies to the surface on screen.
+          if (state.boardOpen) state.undoBoard()
+          else undoStroke()
           return
         case 'z':
         case 'Z':
           if (event.ctrlKey) {
             event.preventDefault()
-            undoStroke()
+            // The board is what the presenter is looking at, so it is what undo steps
+            // back. Reaching through it to the slide underneath would restore a stroke
+            // nobody can see while the sheet on screen stayed as it was.
+            if (state.boardOpen) state.undoBoard()
+            else undoStroke()
           }
           return
         default:
@@ -733,6 +758,15 @@ export default function PlaybackPage() {
     // Read once per show; the category cannot change without a new tab.
   }, [tab?.filePath])
 
+  /**
+   * The board's undo, reached through a ref.
+   *
+   * The key handler reads a stateRef built here, but the board's handlers are defined
+   * further down — they depend on state declared below this point. A ref keeps the key
+   * handler from closing over a stale callback without moving a hundred lines of code
+   * above their own dependencies.
+   */
+  const undoBoardRef = useRef<() => void>(() => {})
   const stateRef = useRef({
     next,
     prev,
@@ -740,11 +774,23 @@ export default function PlaybackPage() {
     ballOpen,
     magnifierOn,
     setMagnifierOn,
+    undoBoard: () => {},
     exitShow,
     exitNow,
     tab
   })
-  stateRef.current = { next, prev, boardOpen, ballOpen, magnifierOn, setMagnifierOn, exitShow, exitNow, tab }
+  stateRef.current = {
+    next,
+    prev,
+    boardOpen,
+    ballOpen,
+    magnifierOn,
+    setMagnifierOn,
+    undoBoard: () => undoBoardRef.current(),
+    exitShow,
+    exitNow,
+    tab
+  }
 
   useEffect(() => {
     return platform().onPlayState((state) => {
@@ -867,6 +913,51 @@ export default function PlaybackPage() {
     setBoardPages((pages) => pages.map((page, i) => (i === boardPageIndex ? next : page)))
   }, [boardPageIndex])
 
+  /**
+   * The board's undo stack for the sheet on screen.
+   *
+   * Every board edit goes through here — a stroke, a clear, an undo — so all three act on
+   * one sheet and no other. The stack is seeded from the sheet's current strokes the first
+   * time it is touched, which is what lets a clear be undone back to what was there before
+   * the show even started.
+   */
+  const boardEntry = useCallback((): HistoryEntry => {
+    return boardHistoryRef.current[boardPageIndex] ?? initHistory<InkStroke>(boardStrokes)
+  }, [boardPageIndex, boardStrokes])
+
+  /** Add a stroke to the current sheet, recording it so it can be undone. */
+  const commitBoardStroke = useCallback(
+    (stroke: InkStroke): void => {
+      const next = [...boardStrokes, stroke]
+      boardHistoryRef.current[boardPageIndex] = commitHistory(boardEntry(), next)
+      setBoardStrokes(next)
+    },
+    [boardEntry, boardPageIndex, boardStrokes, setBoardStrokes]
+  )
+
+  /**
+   * Step the board back one entry.
+   *
+   * This is what makes a clear reversible: clearing commits an empty stroke list, so the
+   * previous state is one entry back and this restores it.
+   */
+  const undoBoardStroke = useCallback((): void => {
+    const entry = boardEntry()
+    if (!canUndo(entry)) return
+    const stepped = undoHistory(entry)
+    boardHistoryRef.current[boardPageIndex] = stepped
+    setBoardStrokes(fromSnapshot<InkStroke>(stepped.present))
+  }, [boardEntry, boardPageIndex, setBoardStrokes])
+
+  /** Empty the current sheet as a history entry, so one undo brings it back. */
+  const clearBoard = useCallback((): void => {
+    boardHistoryRef.current[boardPageIndex] = commitHistory(boardEntry(), [])
+    setBoardStrokes([])
+  }, [boardEntry, boardPageIndex, setBoardStrokes])
+
+  // Hand the keyboard the board's undo once it exists.
+  undoBoardRef.current = undoBoardStroke
+
   const singleColumn = viewMode === 'single-column'
 
   return (
@@ -976,7 +1067,7 @@ export default function PlaybackPage() {
           widthPx={penWidth}
           eraserSize={eraserSize}
           palmThreshold={palmThreshold}
-          onCommit={(stroke) => setBoardStrokes([...boardStrokes, stroke])}
+          onCommit={commitBoardStroke}
           // The ^ on the roll bar asks the board to go away. Without a handler the button
           // was there and did nothing, which reads as a broken control rather than as a
           // missing feature.
@@ -1052,7 +1143,7 @@ export default function PlaybackPage() {
         <FloatingBallToolbar
           tool={tool}
           boardOpen={boardOpen}
-          canUndo={boardOpen ? boardStrokes.length > 0 : canUndo(historyRef.current[pageIndex] ?? initHistory())}
+          canUndo={boardOpen ? canUndo(boardEntry()) : canUndo(historyRef.current[pageIndex] ?? initHistory())}
           penColor={penColor}
           penWidth={penWidth}
           eraserSize={eraserSize}
@@ -1083,8 +1174,8 @@ export default function PlaybackPage() {
             setTool('pen')
           }}
           onEraserSize={setEraserSize}
-          onUndo={boardOpen ? () => setBoardStrokes(boardStrokes.slice(0, -1)) : undoStroke}
-          onClear={boardOpen ? () => setBoardStrokes([]) : clearInk}
+          onUndo={boardOpen ? undoBoardStroke : undoStroke}
+          onClear={boardOpen ? clearBoard : clearInk}
           onToggleBoard={() => {
             setBoardOpen((v) => !v)
             setPopover(null)
@@ -1097,7 +1188,7 @@ export default function PlaybackPage() {
         <PlayToolbar
           tool={tool}
           boardOpen={boardOpen}
-          canUndo={boardOpen ? boardStrokes.length > 0 : canUndo(historyRef.current[pageIndex] ?? initHistory())}
+          canUndo={boardOpen ? canUndo(boardEntry()) : canUndo(historyRef.current[pageIndex] ?? initHistory())}
           penColor={penColor}
           penWidth={penWidth}
           eraserSize={eraserSize}
@@ -1147,12 +1238,8 @@ export default function PlaybackPage() {
             setTool('pen')
           }}
           onEraserSize={setEraserSize}
-          onUndo={
-            boardOpen
-              ? () => setBoardStrokes(boardStrokes.slice(0, -1))
-              : undoStroke
-          }
-          onClear={boardOpen ? () => setBoardStrokes([]) : clearInk}
+          onUndo={boardOpen ? undoBoardStroke : undoStroke}
+          onClear={boardOpen ? clearBoard : clearInk}
           onEnd={exitShow}
         />
       )}

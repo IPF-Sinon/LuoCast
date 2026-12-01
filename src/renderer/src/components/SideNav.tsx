@@ -80,16 +80,28 @@ export function SideNav({
   pageCount,
   onJump
 }: SideNavProps) {
-  const [jumping, setJumping] = useState(false)
+  /**
+   * Which side has its jump field open, if either.
+   *
+   * A single boolean was enough to open a field but not to say which one: both edges share
+   * the same state, so clicking the left page tile put a field on the left *and* on the
+   * right, both bound to one inputRef. Focus went to whichever mounted last, and touching
+   * the other side's field blurred it — which commits — so the field closed before it could
+   * be typed into. The side is now part of the state, and each edge keeps its own ref.
+   */
+  const [jumpingSide, setJumpingSide] = useState<'left' | 'right' | null>(null)
   const [draft, setDraft] = useState('')
-  const inputRef = useRef<HTMLInputElement | null>(null)
+  const leftInputRef = useRef<HTMLInputElement | null>(null)
+  const rightInputRef = useRef<HTMLInputElement | null>(null)
   // Read once, at the top, so the hook order is fixed. The side bar is only rendered while
   // a deck is open, so a tab id is what makes the tile a real control.
   const hasTab = useAppStore((s) => s.activeTabId !== null)
 
   useEffect(() => {
-    if (jumping) inputRef.current?.select()
-  }, [jumping])
+    if (!jumpingSide) return
+    const ref = jumpingSide === 'left' ? leftInputRef : rightInputRef
+    ref.current?.select()
+  }, [jumpingSide])
 
   /**
    * Where a jump goes.
@@ -116,7 +128,7 @@ export function SideNav({
   const commitJump = useCallback((): void => {
     const target = parsePageJump(draft, pageCount)
     if (target !== null) jumpTo(target)
-    setJumping(false)
+    setJumpingSide(null)
     setDraft('')
   }, [draft, pageCount, jumpTo])
 
@@ -158,7 +170,7 @@ export function SideNav({
         onClick={() => {
           if (!canJump) return
           setDraft(String(pageIndex + 1))
-          setJumping(true)
+          setJumpingSide(side)
         }}
       >
         <span className="side-nav-count" data-testid={'side-count-' + side}>
@@ -185,10 +197,10 @@ export function SideNav({
         <Arrow up={false} />
       </button>
 
-      {jumping ? (
+      {jumpingSide === side ? (
         <div className="side-nav-jump" data-testid={'side-jump-' + side}>
           <input
-            ref={inputRef}
+            ref={side === 'left' ? leftInputRef : rightInputRef}
             type="text"
             inputMode="numeric"
             className="side-nav-jump-input"
@@ -197,9 +209,12 @@ export function SideNav({
             value={draft}
             onChange={(event) => setDraft(event.target.value)}
             onKeyDown={(event) => {
+              // The page keys are bound globally, so typing "12" into this field would
+              // otherwise turn the page twice on the way to the digit.
+              event.stopPropagation()
               if (event.key === 'Enter') commitJump()
               if (event.key === 'Escape') {
-                setJumping(false)
+                setJumpingSide(null)
                 setDraft('')
               }
             }}
