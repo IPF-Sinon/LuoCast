@@ -23,7 +23,25 @@
 import { attrNum, child, localName } from './xml'
 
 /** Points to CSS pixels at 96 DPI. OOXML sizes are in points. */
+/** Points to CSS pixels at 96 DPI. OOXML sizes are in points. */
 const PT_TO_PX = 96 / 72
+
+/**
+ * Converts an OOXML line-spacing percentage into a CSS line-height multiple.
+ *
+ * OOXML's 100% means "single spacing" as PowerPoint lays it out, which already includes
+ * the font's own ascent and descent. CSS line-height:1 does not add that leading, so a
+ * straight 1:1 mapping renders visibly tighter than PowerPoint.
+ *
+ * 1.04 is the factor that puts a typical Chinese face in the same place: at 1.2 an
+ * authored 120% rendered at 1.44x, roughly two extra lines over an eight-line block, and
+ * the last line fell out of the frame. At 1.04 the same 120% lands at about 1.25, which
+ * matches what PowerPoint and WPS show for the same paragraph.
+ *
+ * It is an empirical calibration against rendered output, not a value from the spec: the
+ * spec does not define the glyph leading a font contributes, so no closed form exists.
+ */
+export const SPC_PCT_TO_LINE_HEIGHT = 1.04
 
 /**
  * A length as a CSS string with its unit.
@@ -81,7 +99,9 @@ function readLineHeight(lvl: Element): number | string | undefined {
   const lnSpc = child(lvl, 'lnSpc')
   if (!lnSpc) return undefined
   const percent = attrNum(child(lnSpc, 'spcPct'), 'val', NaN)
-  if (Number.isFinite(percent) && percent > 0) return (percent / 100000) * 1.2
+  if (Number.isFinite(percent) && percent > 0) {
+    return (percent / 100000) * SPC_PCT_TO_LINE_HEIGHT
+  }
   const points = attrNum(child(lnSpc, 'spcPts'), 'val', NaN)
   if (Number.isFinite(points) && points > 0) return pxString((points / 100) * PT_TO_PX)
   return undefined

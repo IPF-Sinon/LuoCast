@@ -6,6 +6,7 @@ import type {
   PictureElement,
   ShapeElement,
   SlideElement,
+  TableCell,
   TableElement,
   TextBody,
   TextParagraph,
@@ -616,6 +617,37 @@ function renderPicture(pic: PictureElement): React.JSX.Element {
   )
 }
 
+/**
+ * The CSS borders for one table cell.
+ *
+ * A cell states its four edges separately (a:lnL, a:lnR, a:lnT, a:lnB), and each may
+ * differ — a header row often has a rule beneath it and nothing else. A single border
+ * shorthand cannot express that, which is why the whole grid disappeared once the parser
+ * stopped looking for an a:ln that a cell never has.
+ *
+ * An edge the cell does not state falls back to a hairline, so a table whose borders the
+ * deck leaves to the table style still reads as a grid rather than as floating text.
+ */
+function cellBorderStyle(cell: TableCell): React.CSSProperties {
+  const fallback = '1px solid rgba(0,0,0,0.15)'
+  const edges = cell.borders
+  if (!edges) {
+    // Nothing stated at all: keep the whole grid visible with the neutral hairline.
+    return { border: fallback }
+  }
+  const css = (border: Border | undefined): string => {
+    if (!border) return fallback
+    const style = border.dash === 'dash' ? 'dashed' : border.dash === 'dot' ? 'dotted' : 'solid'
+    return border.width + 'px ' + style + ' ' + paintToCss(border.paint)
+  }
+  return {
+    borderLeft: css(edges.left),
+    borderRight: css(edges.right),
+    borderTop: css(edges.top),
+    borderBottom: css(edges.bottom)
+  }
+}
+
 function renderTable(table: TableElement): React.JSX.Element {
   const totalWidth = table.columnWidths.reduce((a, b) => a + b, 0) || table.rect.width
   const totalHeight = table.rowHeights.reduce((a, b) => a + b, 0) || table.rect.height
@@ -640,7 +672,6 @@ function renderTable(table: TableElement): React.JSX.Element {
           <tr key={rowIndex} style={{ height: `${(table.rowHeights[rowIndex] / totalHeight) * 100}%` }}>
             {row.map((cell, cellIndex) => {
               if (cell.merged) return null
-              const border = cell.border
               return (
                 <td
                   key={cellIndex}
@@ -648,10 +679,10 @@ function renderTable(table: TableElement): React.JSX.Element {
                   rowSpan={cell.rowSpan > 1 ? cell.rowSpan : undefined}
                   style={{
                     background: paintToCss(cell.fill),
-                    border: border
-                      ? `${border.width}px solid ${paintToCss(border.paint)}`
-                      : '1px solid rgba(0,0,0,0.15)',
+                    ...cellBorderStyle(cell),
                     verticalAlign: 'middle',
+                    // The cell's padding lives on its text body, from a:tcPr's marL/marR/
+                    // marT/marB. Padding here as well would double it.
                     padding: 0
                   }}
                 >

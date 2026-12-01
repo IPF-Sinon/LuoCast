@@ -33,6 +33,7 @@ import {
   elementName,
   emu,
   resolveBorder,
+  resolveCellBorders,
   resolveFill,
   resolveGeometry,
   resolveStyleColors,
@@ -211,6 +212,25 @@ function parseShape(sp: Element, ctx: SlideLoadContext, textOptions: TextBodyOpt
   }
 }
 
+/**
+ * A table cell's padding, from a:tcPr.
+ *
+ * The defaults are half a text box's: PowerPoint pads a cell by 0.05in left and right and
+ * 0.025in top and bottom, where a shape uses 0.1in and 0.05in. Using the text-box default
+ * for a cell is what squeezed a two-character header into three lines and pushed the table
+ * out of its frame.
+ */
+function cellInset(tcPr: Element | null): { left: number; right: number; top: number; bottom: number } {
+  const DEFAULT_SIDE = 45720
+  const DEFAULT_END = 22860
+  return {
+    left: emu(attrNum(tcPr, 'marL', DEFAULT_SIDE)),
+    right: emu(attrNum(tcPr, 'marR', DEFAULT_SIDE)),
+    top: emu(attrNum(tcPr, 'marT', DEFAULT_END)),
+    bottom: emu(attrNum(tcPr, 'marB', DEFAULT_END))
+  }
+}
+
 function parseTable(
   frame: Element,
   ctx: SlideLoadContext,
@@ -243,12 +263,17 @@ function parseTable(
 
       let text: TextBody | null = null
       const txBody = child(tc, 'txBody')
-      if (txBody) text = parseTextBody(txBody, ctx.theme, textOptions)
+      if (txBody) {
+        text = parseTextBody(txBody, ctx.theme, {
+          ...textOptions,
+          inset: cellInset(tcPr)
+        })
+      }
 
       row.push({
         text: text ?? undefined,
         fill: blipFill(tcPr, ctx, partPath, rels),
-        border: resolveBorder(tcPr, ctx.theme),
+        borders: resolveCellBorders(tcPr, ctx.theme),
         gridSpan,
         rowSpan,
         merged: hMerge || vMerge

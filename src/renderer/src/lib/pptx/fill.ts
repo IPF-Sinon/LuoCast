@@ -46,15 +46,41 @@ const PRESET_COLORS: Record<string, string> = {
 }
 
 /**
- * Resolve a colour element (srgbClr, schemeClr, prstClr, sysClr) to a hex string.
- * `placeholder` is the colour a phClr reference resolves to.
+ * Apply the colour transforms OOXML allows on any colour element.
+ *
+ * These are child elements of the colour, not of a particular kind of colour:
+ * <a:sysClr lastClr="FFFFFF"><a:lumMod val="75000"/></a:sysClr> means "white, darkened
+ * to 75%". Running them only for schemeClr left every other kind at its literal value,
+ * so that example rendered as pure white on a white button and the button vanished.
+ *
+ * Order matters and follows the format: luminance first, then tint or shade.
  */
-export function resolveColor(
-  node: Element | null,
-  theme: Theme,
-  placeholder?: string
-): string | null {
-  if (!node) return null
+function applyColorTransforms(node: Element, base: string): string {
+  const lumMod = attrNum(first(node, 'lumMod'), 'val', NaN)
+  const lumOff = attrNum(first(node, 'lumOff'), 'val', NaN)
+  const tint = attrNum(first(node, 'tint'), 'val', NaN)
+  const shade = attrNum(first(node, 'shade'), 'val', NaN)
+
+  let out = base
+  if (!Number.isNaN(lumMod) || !Number.isNaN(lumOff)) {
+    out = applyLum(
+      out,
+      Number.isNaN(lumMod) ? undefined : lumMod / 100000,
+      Number.isNaN(lumOff) ? undefined : lumOff / 100000
+    )
+  }
+  if (!Number.isNaN(tint)) out = applyTint(out, tint / 100000)
+  if (!Number.isNaN(shade)) out = applyTint(out, undefined, shade / 100000)
+  return out
+}
+
+/**
+ * The literal colour of a colour element, before any transform.
+ *
+ * Returns null when the element names a colour that cannot be resolved, which is the
+ * signal to stop rather than to fall through to a transform on nothing.
+ */
+function baseColorOf(node: Element, theme: Theme, placeholder?: string): string | null {
   const name = localName(node)
 
   if (name === 'srgbClr') return '#' + (attr(node, 'val') ?? '000000').toLowerCase()
@@ -62,25 +88,10 @@ export function resolveColor(
   if (name === 'schemeClr') {
     const slot = attr(node, 'val') ?? ''
     if (slot === 'phClr') return placeholder ?? null
-    const base =
+    return (
       (theme.colors as unknown as Record<string, string>)[slot] ??
       (THEME_SLOTS.has(slot) ? theme.colors.accent1 : null)
-    if (!base) return null
-    const lumMod = attrNum(first(node, 'lumMod'), 'val', NaN)
-    const lumOff = attrNum(first(node, 'lumOff'), 'val', NaN)
-    const tint = attrNum(first(node, 'tint'), 'val', NaN)
-    const shade = attrNum(first(node, 'shade'), 'val', NaN)
-    let out = base
-    if (!Number.isNaN(lumMod) || !Number.isNaN(lumOff)) {
-      out = applyLum(
-        out,
-        Number.isNaN(lumMod) ? undefined : lumMod / 100000,
-        Number.isNaN(lumOff) ? undefined : lumOff / 100000
-      )
-    }
-    if (!Number.isNaN(tint)) out = applyTint(out, tint / 100000)
-    if (!Number.isNaN(shade)) out = applyTint(out, undefined, shade / 100000)
-    return out
+    )
   }
 
   if (name === 'prstClr') {
@@ -95,6 +106,25 @@ export function resolveColor(
   }
 
   return null
+}
+
+/**
+ * Resolve a colour element (srgbClr, schemeClr, prstClr, sysClr) to a hex string.
+ * `placeholder` is the colour a phClr reference resolves to.
+ *
+ * Every kind of colour goes through the same transform step. A colour element carries
+ * its own lumMod / lumOff / tint / shade children whatever its type, and a renderer that
+ * honoured them for one type only would draw the others at the wrong shade.
+ */
+export function resolveColor(
+  node: Element | null,
+  theme: Theme,
+  placeholder?: string
+): string | null {
+  if (!node) return null
+  const base = baseColorOf(node, theme, placeholder)
+  if (base === null) return null
+  return applyColorTransforms(node, base)
 }
 
 /** Find the colour child of a container and resolve it. */
@@ -223,6 +253,46 @@ function arrowOf(ln: Element, name: 'headEnd' | 'tailEnd'): ArrowHead | undefine
   return type as ArrowHead
 }
 
+/** The four edge elements a table cell states its borders with. */
+export interface CellBorderEdges {
+  left?: Border
+  right?: Border
+  top?: Border
+  bottom?: Border
+}
+
+/**
+ * Read a table cell's four borders.
+ *
+ * A cell states them as separate elements — a:lnL, a:lnR, a:lnT, a:lnB — not as the single
+ * a:ln a shape uses. Reading only a:ln therefore found no borders at all and every table
+ * came out with none, which is why the page 35 table lost its grid.
+ *
+ * A side that is absent, or that states a:noFill, simply has no border; that is different
+ * from a cell with no tcPr at all, which the caller handles.
+ */
+export function resolveCellBorders(tcPr: Element | null, theme: Theme): CellBorderEdges | undefined {
+  if (!tcPr) return undefined
+  const edges: CellBorderEdges = {}
+  const sides: Array<[keyof CellBorderEdges, string]> = [
+    ['left', 'lnL'],
+    ['right', 'lnR'],
+    ['top', 'lnT'],
+    ['bottom', 'lnB']
+  ]
+  let found = false
+  for (const [side, tag] of sides) {
+    const ln = child(tcPr, tag)
+    if (!ln) continue
+    const border = borderFromLine(ln, theme)
+    if (border) {
+      edges[side] = border
+      found = true
+    }
+  }
+  return found ? edges : undefined
+}
+
 /**
  * Resolve a border (ln) element.
  *
@@ -246,17 +316,39 @@ export function resolveBorder(
     return { width: 1, paint: { kind: 'solid', color: styleStroke }, dash: 'solid' }
   }
 
+  // An explicit noFill means no line, and the style reference must not override it.
+  // Checking it here rather than inside borderFromLine is what keeps that distinction:
+  // borderFromLine returning undefined is ambiguous between "noFill" and "states no
+  // colour", and only the first should suppress the style fallback.
+  if (child(ln, 'noFill')) return undefined
+
+  const border = borderFromLine(ln, theme, placeholder)
+  if (border) return border
+
+  // a:ln is present but states no colour of its own: fall back to the style reference.
+  if (!styleStroke) return undefined
+  const widthEmu = attrNum(ln, 'w', 0)
+  return {
+    width: widthEmu > 0 ? Math.max(0.5, emu(widthEmu)) : 1,
+    paint: { kind: 'solid', color: styleStroke },
+    dash: 'solid'
+  }
+}
+
+/**
+ * One line element (a:ln or a table cell's a:lnL/a:lnR/a:lnT/a:lnB) as a Border.
+ *
+ * Returns undefined when the line states noFill, which means "no border on this edge"
+ * rather than "use a default".
+ */
+function borderFromLine(ln: Element, theme: Theme, placeholder?: string): Border | undefined {
   if (child(ln, 'noFill')) return undefined
 
   const widthEmu = attrNum(ln, 'w', 0)
   const width = widthEmu > 0 ? Math.max(0.5, emu(widthEmu)) : 1
 
-  // a:ln is present but states no colour of its own: fall back to the style reference.
-  let fill = resolveFill(ln, theme, placeholder)
-  if (!fill || fill.kind === 'none') {
-    fill = styleStroke ? { kind: 'solid', color: styleStroke } : undefined
-  }
-  if (!fill) return undefined
+  const fill = resolveFill(ln, theme, placeholder)
+  if (!fill || fill.kind === 'none') return undefined
 
   const dashEl = child(ln, 'prstDash')
   const dashVal = attr(dashEl, 'val') ?? 'solid'

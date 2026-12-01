@@ -17,7 +17,14 @@ import type { TextBody, TextParagraph, TextRun } from './types'
 import { emu, resolveColor } from './fill'
 import type { Theme } from './theme'
 import { attr, attrBool, attrNum, child, children, first, localName } from './xml'
-import { levelStyleAt, parseLevelStyles, pxString, sizeOfRPr, type LevelStyles } from './text-style'
+import {
+  SPC_PCT_TO_LINE_HEIGHT,
+  levelStyleAt,
+  parseLevelStyles,
+  pxString,
+  sizeOfRPr,
+  type LevelStyles
+} from './text-style'
 import { alternateContentBranch } from './fill'
 
 /**
@@ -127,6 +134,14 @@ export interface TextBodyOptions {
    * master's style set. The paragraph's a:defRPr is read directly and always wins.
    */
   inheritedStyles?: LevelStyles[]
+  /**
+   * Cell padding to use instead of the a:bodyPr insets.
+   *
+   * A table cell's padding is stated on a:tcPr as marL/marR/marT/marB, not on the text
+   * body, and its defaults are half a text box's. Falling back to the text-box defaults
+   * squeezed a header into three lines and broke the table's height.
+   */
+  inset?: { left: number; right: number; top: number; bottom: number }
 }
 
 /**
@@ -402,9 +417,10 @@ function parseParagraph(
   // normal case in a teaching deck.
   const lineHeight =
     lnSpcPct > 0
-      ? // An explicit percentage is a multiple of single spacing, and PowerPoint's single
-        // spacing is 1.2x the font size. This 1.2 is a conversion factor, not a default.
-        (lnSpcPct / 100000) * 1.2
+      ? // An explicit percentage is a multiple of PowerPoint's single spacing, which
+        // already includes the font's own leading. SPC_PCT_TO_LINE_HEIGHT converts it to
+        // a CSS multiple; the comment there explains why it is 1.04 and not 1.2.
+        (lnSpcPct / 100000) * SPC_PCT_TO_LINE_HEIGHT
       : lnSpcPts > 0
         ? // An absolute height, so it must carry its unit. Returning the bare number made
           // React read 30 as "thirty times the font size" and lay the paragraph out at
@@ -467,7 +483,8 @@ export function parseTextBody(
 
   return {
     paragraphs,
-    inset: {
+    // A table cell supplies its own padding; a shape falls back to the a:bodyPr insets.
+    inset: options.inset ?? {
       left: emu(attrNum(bodyPr, 'lIns', 91440)),
       right: emu(attrNum(bodyPr, 'rIns', 91440)),
       top: emu(attrNum(bodyPr, 'tIns', 45720)),

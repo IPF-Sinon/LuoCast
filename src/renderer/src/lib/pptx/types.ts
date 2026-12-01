@@ -184,10 +184,26 @@ export interface PictureElement extends ShapeBase {
   border?: Border
 }
 
+/** The four edges of a table cell, each stated separately in OOXML. */
+export interface CellBorders {
+  left?: Border
+  right?: Border
+  top?: Border
+  bottom?: Border
+}
+
 export interface TableCell {
   text?: TextBody
   fill?: Paint
   border?: Border
+  /**
+   * The cell's own edges, from a:lnL / a:lnR / a:lnT / a:lnB.
+   *
+   * A cell states its borders as four separate elements, not as the single a:ln a shape
+   * uses. Reading only a:ln found none of them, which is why the page 35 table lost its
+   * grid entirely.
+   */
+  borders?: CellBorders
   gridSpan: number
   rowSpan: number
   /** True when this cell is covered by a merge from an earlier cell. */

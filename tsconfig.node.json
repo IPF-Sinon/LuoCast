@@ -63,6 +63,8 @@
     "tests/unit/auto-hide.test.ts",
     "tests/unit/pptx-master-vertical-geometry.test.ts",
     "tests/unit/ink-multipointer.test.ts",
-    "tests/unit/pptx-crop-flip.test.ts"
+    "tests/unit/pptx-crop-flip.test.ts",
+    "tests/unit/pptx-table-spacing-colour.test.ts",
+    "tests/unit/board-history-sidenav.test.ts"
   ]
 }

@@ -2,6 +2,7 @@
 import { describe, expect, it } from 'vitest'
 import { parseTextBody } from '../../src/renderer/src/lib/pptx/text'
 import {
+  SPC_PCT_TO_LINE_HEIGHT,
   levelStyleAt,
   masterStyleFor,
   parseLevelStyles,
@@ -71,8 +72,9 @@ describe('parsing the master text styles', () => {
 
   it('reads line spacing and space before from the same level', () => {
     const styles = parseTxStyles(root(masterXml))!
-    // spcPct 120000 is 1.2 lines.
-    expect(styles.body![0]!.lineHeight).toBeCloseTo(1.2 * 1.2, 4)
+    // spcPct 120000 is 120% of PowerPoint's single spacing, mapped through
+    // SPC_PCT_TO_LINE_HEIGHT (1.04) rather than a bare 1:1.
+    expect(styles.body![0]!.lineHeight).toBeCloseTo(1.2 * SPC_PCT_TO_LINE_HEIGHT, 4)
     // spcPts 1200 is 12pt.
     expect(styles.body![0]!.spaceBefore).toBeCloseTo((1200 / 100) * (96 / 72), 4)
   })
