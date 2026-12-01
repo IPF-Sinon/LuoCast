@@ -16,7 +16,11 @@ import { resolve } from 'node:path'
  * tsconfig.node.json's exclude list; a text check needs none of that.
  */
 const root = resolve(__dirname, '../..')
-const read = (p: string): string => readFileSync(resolve(root, p), 'utf8')
+// Normalised to LF before anything looks at it. The CI runner checks out on Windows with
+// CRLF, so a selector written across two lines as 'a,\nb' is 'a,\r\nb' there and
+// indexOf never finds it — the test passed locally on LF and failed only on CI, which is
+// the worst way for a test to be wrong.
+const read = (p: string): string => readFileSync(resolve(root, p), 'utf8').replace(/\r\n/g, '\n')
 const strip = (css: string): string => css.replace(/\/\*[\s\S]*?\*\//g, '')
 
 const readerCss = strip(read('src/renderer/src/styles/reader.css'))
