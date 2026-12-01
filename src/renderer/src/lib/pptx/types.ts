@@ -56,7 +56,12 @@ export interface TextRun {
   size: number
   fontFamily?: string
   color?: string
-  /** Baseline shift in px, positive raises the run. */
+  /**
+   * Baseline shift in px, positive raises the run and negative lowers it.
+   *
+   * The sign carries the meaning: a superscript is positive, a subscript negative.
+   * Treating any non-zero value as a superscript turned the 4 in NH₄Cl into NH⁴Cl.
+   */
   baseline?: number
   /** Character spacing in px. */
   letterSpacing?: number

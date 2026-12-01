@@ -18,6 +18,7 @@ import { emu, resolveColor } from './fill'
 import type { Theme } from './theme'
 import { attr, attrBool, attrNum, child, children, first, localName } from './xml'
 import { levelStyleAt, parseLevelStyles, pxString, sizeOfRPr, type LevelStyles } from './text-style'
+import { alternateContentBranch } from './fill'
 
 /**
  * Line height used when neither the paragraph nor any inherited level declares one.
@@ -118,6 +119,146 @@ export interface TextBodyOptions {
   inheritedStyles?: LevelStyles[]
 }
 
+/**
+ * Office Math (OMML) inside a paragraph.
+ *
+ * PowerPoint writes a formula as <a14:m><m:oMath>...; the shapes that carry one are
+ * also wrapped in mc:AlternateContent, which is why a question containing a formula
+ * used to disappear completely rather than render as blank space.
+ *
+ * Only the constructs that appear in teaching material are modelled. Anything else
+ * falls through to its m:t text, so a formula never renders as nothing — an
+ * approximated formula is far better than a missing question.
+ */
+
+/** Scale applied to a sub- or superscript, matching PowerPoint's own sizing. */
+const SCRIPT_SCALE = 0.72
+
+/**
+ * Baseline shifts for sub- and superscript, as a fraction of the font size.
+ *
+ * The value is a real baseline in px because the renderer needs the sign to choose
+ * between vertical-align super and sub; the magnitude only has to be plausible.
+ */
+const SUPERSCRIPT_SHIFT = 0.35
+const SUBSCRIPT_SHIFT = -0.2
+
+/** The first direct child with the given local name, or null. */
+function mathChild(el: Element, name: string): Element | null {
+  const list = el.childNodes
+  for (let i = 0; i < list.length; i++) {
+    const next = list[i] as Element
+    if (next.nodeType === 1 && localName(next) === name) return next
+  }
+  return null
+}
+
+/** A run carrying the text of a math fragment, optionally as a script. */
+function mathRun(
+  text: string,
+  size: number,
+  script: 'none' | 'super' | 'sub'
+): TextRun {
+  if (text === '') return { text: '', size }
+  if (script === 'none') return { text, size }
+  const scale = script === 'super' ? SUPERSCRIPT_SHIFT : SUBSCRIPT_SHIFT
+  return { text, size: size * SCRIPT_SCALE, baseline: size * scale }
+}
+
+/**
+ * Flatten one OMML construct into runs.
+ *
+ * Implemented: m:r/m:t (plain), m:sSup, m:sSub, m:sSubSup, m:sPre, m:f, and the
+ * grouping wrappers m:oMath, m:oMathPara, m:e, m:num, m:den, m:box, m:bar.
+ * Everything else contributes its m:t text so nothing is lost.
+ */
+function mathRuns(el: Element, size: number, script: 'none' | 'super' | 'sub' = 'none'): TextRun[] {
+  const name = localName(el)
+
+  if (name === 't') return [mathRun(el.textContent ?? '', size, script)]
+
+  if (name === 'sSup') {
+    // Base raised: x^2.
+    const base = mathChild(el, 'e')
+    const sup = mathChild(el, 'sup')
+    return [
+      ...(base ? mathRuns(base, size, script) : []),
+      ...(sup ? mathRuns(sup, size, 'super') : [])
+    ]
+  }
+
+  if (name === 'sSub') {
+    // Base lowered: the 4 in NH4Cl.
+    const base = mathChild(el, 'e')
+    const sub = mathChild(el, 'sub')
+    return [
+      ...(base ? mathRuns(base, size, script) : []),
+      ...(sub ? mathRuns(sub, size, 'sub') : [])
+    ]
+  }
+
+  if (name === 'sSubSup') {
+    const base = mathChild(el, 'e')
+    const sub = mathChild(el, 'sub')
+    const sup = mathChild(el, 'sup')
+    return [
+      ...(base ? mathRuns(base, size, script) : []),
+      ...(sub ? mathRuns(sub, size, 'sub') : []),
+      ...(sup ? mathRuns(sup, size, 'super') : [])
+    ]
+  }
+
+  if (name === 'sPre') {
+    // A left-hand script, as in isotope notation: the 14 in 14C.
+    const base = mathChild(el, 'e')
+    const sub = mathChild(el, 'sub')
+    const sup = mathChild(el, 'sup')
+    return [
+      ...(sub ? mathRuns(sub, size, 'sub') : []),
+      ...(sup ? mathRuns(sup, size, 'super') : []),
+      ...(base ? mathRuns(base, size, script) : [])
+    ]
+  }
+
+  if (name === 'f') {
+    // A fraction, written inline as num/den. PowerPoint stacks it; a single line is
+    // what the surrounding paragraph can hold without changing its line height, and
+    // it keeps the formula readable rather than dropping it.
+    const num = mathChild(el, 'num')
+    const den = mathChild(el, 'den')
+    const numRuns = num ? mathRuns(num, size, script) : []
+    const denRuns = den ? mathRuns(den, size, script) : []
+    const slash: TextRun = { text: '/', size }
+    // Parenthesise a compound numerator or denominator so 1+n/2 is not misread.
+    const wrap = (runs: TextRun[]): TextRun[] =>
+      runs.length > 1 ? [{ text: '(', size }, ...runs, { text: ')', size }] : runs
+    return [...wrap(numRuns), slash, ...wrap(denRuns)]
+  }
+
+  // Every other element contributes its children in document order: m:oMath,
+  // m:oMathPara, m:e, m:num, m:den, m:box, m:bar, m:d and anything unmodelled.
+  const out: TextRun[] = []
+  const list = el.childNodes
+  for (let i = 0; i < list.length; i++) {
+    const next = list[i] as Element
+    if (next.nodeType !== 1) continue
+    out.push(...mathRuns(next, size, script))
+  }
+  return out
+}
+
+/**
+ * Runs for a container that may hold math among ordinary runs.
+ *
+ * a14:m and m:oMath are not a:r, so the ordinary run loop never saw them and a
+ * formula contributed nothing at all.
+ */
+function mathOrRunRuns(el: Element, size: number): TextRun[] {
+  const name = localName(el)
+  if (name === 'm' || name === 'oMath' || name === 'oMathPara') return mathRuns(el, size)
+  return []
+}
+
 function parseRun(r: Element, theme: Theme, defaultSize: number): TextRun | null {
   const t = child(r, 't')
   if (!t) return null
@@ -160,6 +301,47 @@ function parseRun(r: Element, theme: Theme, defaultSize: number): TextRun | null
 }
 
 /**
+ * Gather the runs of a paragraph in document order.
+ *
+ * Beyond ordinary a:r this has to see two things that are not runs at all: an Office
+ * formula (a14:m / m:oMath) and an mc:AlternateContent wrapper, which PowerPoint uses
+ * around a shape carrying one. Both used to be skipped, so a question containing a
+ * formula lost its text and the formula itself.
+ */
+function collectParagraphRuns(
+  p: Element,
+  theme: Theme,
+  size: number,
+  out: TextRun[]
+): void {
+  const list = p.childNodes
+  for (let i = 0; i < list.length; i++) {
+    const el = list[i] as Element
+    if (el.nodeType !== 1) continue
+    const name = localName(el)
+
+    if (name === 'r') {
+      const run = parseRun(el, theme, size)
+      if (run) out.push(run)
+    } else if (name === 'br') {
+      out.push({ text: '\n', size })
+    } else if (name === 'fld') {
+      const t = child(el, 't')
+      if (t) out.push({ text: t.textContent ?? '', size })
+    } else if (name === 'AlternateContent') {
+      // Read the richer branch; the formula lives in mc:Choice, the degraded text in
+      // mc:Fallback. Recurse because the branch may wrap further AlternateContent.
+      for (const branch of alternateContentBranch(el)) {
+        collectParagraphRuns(branch, theme, size, out)
+      }
+    } else {
+      const math = mathOrRunRuns(el, size)
+      if (math.length > 0) out.push(...math)
+    }
+  }
+}
+
+/**
  * The paragraph's own default run properties.
  *
  * a:pPr/a:defRPr is what the author set for the whole paragraph, so it outranks
@@ -194,20 +376,7 @@ function parseParagraph(
   const defaultSize = style?.size ?? fallbackSize
 
   const runs: TextRun[] = []
-  for (const node of Array.from(p.childNodes)) {
-    const el = node as Element
-    if (el.nodeType !== 1) continue
-    const name = localName(el)
-    if (name === 'r') {
-      const run = parseRun(el, theme, defaultSize)
-      if (run) runs.push(run)
-    } else if (name === 'br') {
-      runs.push({ text: '\n', size: defaultSize })
-    } else if (name === 'fld') {
-      const t = child(el, 't')
-      if (t) runs.push({ text: t.textContent ?? '', size: defaultSize })
-    }
-  }
+  collectParagraphRuns(p, theme, defaultSize, runs)
 
   const lnSpc = first(pPr, 'lnSpc')
   const lnSpcPct = lnSpc ? attrNum(first(lnSpc, 'spcPct'), 'val', 0) : 0

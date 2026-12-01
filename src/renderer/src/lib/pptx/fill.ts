@@ -409,7 +409,20 @@ export function elementName(sp: Element): string | undefined {
   return name ?? undefined
 }
 
-/** Collect child elements of a container in document order. */
+/** The elements shapeChildren accepts as drawable shapes. */
+const SHAPE_TAGS = new Set(['sp', 'pic', 'graphicFrame', 'grpSp', 'cxnSp'])
+
+/**
+ * Collect child elements of a container in document order.
+ *
+ * mc:AlternateContent is unwrapped rather than skipped. PowerPoint wraps a shape that
+ * carries an Office formula (<a14:m><m:oMath>) in AlternateContent: the real shape
+ * goes in mc:Choice and a degraded copy in mc:Fallback. Ignoring the wrapper dropped
+ * the shape entirely, which is why whole questions vanished from pages 30, 45 and 46.
+ *
+ * Choice is preferred because it holds the richer version, and Fallback is used only
+ * when no Choice exists. Both may nest further AlternateContent, so this recurses.
+ */
 export function shapeChildren(spTree: Element | null): Element[] {
   if (!spTree) return []
   const out: Element[] = []
@@ -418,11 +431,36 @@ export function shapeChildren(spTree: Element | null): Element[] {
     const el = list[i] as Element
     if (el.nodeType !== 1) continue
     const name = localName(el)
-    if (name === 'sp' || name === 'pic' || name === 'graphicFrame' || name === 'grpSp' || name === 'cxnSp') {
+    if (SHAPE_TAGS.has(name)) {
       out.push(el)
+    } else if (name === 'AlternateContent') {
+      for (const branch of alternateContentBranch(el)) out.push(...shapeChildren(branch))
     }
   }
   return out
+}
+
+/**
+ * The branch of an mc:AlternateContent to read.
+ *
+ * Returns the first mc:Choice, or mc:Fallback when there is no Choice. The returned
+ * elements are the branch containers, so the caller reads their children rather than
+ * the branch element itself.
+ */
+export function alternateContentBranch(alt: Element): Element[] {
+  const choices: Element[] = []
+  const fallbacks: Element[] = []
+  const list = alt.childNodes
+  for (let i = 0; i < list.length; i++) {
+    const el = list[i] as Element
+    if (el.nodeType !== 1) continue
+    const name = localName(el)
+    if (name === 'Choice') choices.push(el)
+    else if (name === 'Fallback') fallbacks.push(el)
+  }
+  if (choices.length > 0) return [choices[0]]
+  if (fallbacks.length > 0) return [fallbacks[0]]
+  return []
 }
 
 export { children, child, attr, attrNum, attrBool, first, descendants, localName }

@@ -58,6 +58,7 @@
     "tests/unit/pptx-render-fixes.test.ts",
     "tests/unit/board-side-nav.test.ts",
     "tests/unit/pptx-regressions.test.ts",
+    "tests/unit/pptx-math-baseline.test.ts",
     "tests/unit/auto-hide.test.ts"
   ]
 }

@@ -8,7 +8,8 @@ import type {
   SlideElement,
   TableElement,
   TextBody,
-  TextParagraph
+  TextParagraph,
+  TextRun
 } from '../lib/pptx/types'
 
 interface PptxElementProps {
@@ -146,6 +147,36 @@ function TextBlock({
   )
 }
 
+/**
+ * Font size and vertical alignment for a run, honouring the sign of its baseline.
+ *
+ * The sign is the whole point. `run.baseline ? 'super' : undefined` treated every
+ * non-zero value as a superscript, so the 4 in NH₄Cl came out as NH⁴Cl. A positive
+ * baseline raises the run, a negative one lowers it, and zero or absent means
+ * ordinary text.
+ *
+ * A script is also drawn smaller — PowerPoint uses about 72% — and the shift is a
+ * fraction of the parent size, so a run with no explicit size inherits one rather
+ * than producing NaN.
+ */
+function scriptStyle(run: TextRun): React.CSSProperties {
+  const baseline = run.baseline
+  if (!baseline || baseline === 0) return { fontSize: run.size }
+
+  const isSuper = baseline > 0
+  const size = Number.isFinite(run.size) && run.size > 0 ? run.size : undefined
+  return {
+    // Fall back to the inherited size rather than multiplying undefined, and round:
+    // 20 * 0.72 is 14.399999999999999 in binary floating point, which is noise in a
+    // style attribute rather than a size anyone can see.
+    fontSize: size === undefined ? undefined : Math.round(size * SCRIPT_SCALE * 100) / 100,
+    verticalAlign: isSuper ? 'super' : 'sub'
+  }
+}
+
+/** How much smaller a sub- or superscript is drawn than the text around it. */
+const SCRIPT_SCALE = 0.72
+
 function Paragraph({
   paragraph,
   hidden,
@@ -190,10 +221,9 @@ function Paragraph({
               [run.underline ? 'underline' : '', run.strike ? 'line-through' : '']
                 .filter(Boolean)
                 .join(' ') || undefined,
-            fontSize: run.size,
+            ...scriptStyle(run),
             fontFamily: run.fontFamily,
             color: run.color,
-            verticalAlign: run.baseline ? 'super' : undefined,
             letterSpacing: run.letterSpacing,
             background: run.highlight
             // white-space is inherited from the paragraph, which sets it from
