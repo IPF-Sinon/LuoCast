@@ -145,10 +145,10 @@ describe('the page number sits in the middle of the bar', () => {
 describe('the magnifier', () => {
   it('is its own state, not a fourth tool, and still excludes drawing', () => {
     // Kept out of the pen/eraser group so it can be dismissed without disturbing which of
-    // those was selected; but it is exclusive with drawing, because a lens that follows
-    // the pointer over a page you are drawing on hides the stroke under your own hand.
-    // Optional on purpose: the bar renders without a lens for a caller that has none,
-    // which is what keeps the component usable before the magnifier is wired up.
+    // those was selected; but it is exclusive with drawing, because a box sitting over the
+    // page while you hold a pen is in the way of your own stroke.
+    // Optional on purpose: the bar renders without a magnifier for a caller that has none,
+    // which is what keeps the component usable before the overlay is wired up.
     expect(toolbar).toMatch(/magnifierOn\?: boolean/)
     expect(toolbar).toMatch(/export type PlayTool = 'pointer' \| 'pen' \| 'eraser'/)
     expect(playback).toMatch(/if \(!magnifierOn && tool !== 'pointer'\) setTool\('pointer'\)/)
@@ -156,32 +156,28 @@ describe('the magnifier', () => {
   })
 
   it('is dismissed by Escape before the show is', () => {
-    // The order in the Escape branch is the behaviour: lens, then board, then leave.
+    // The order in the Escape branch is the behaviour: magnifier, then board, then leave.
     const esc = playback.slice(playback.indexOf("case 'Escape':"))
-    const lensAt = esc.indexOf('state.magnifierOn')
+    const magnifierAt = esc.indexOf('state.magnifierOn')
     const boardAt = esc.indexOf('state.boardOpen')
     const exitAt = esc.indexOf('state.exitNow()')
-    expect(lensAt).toBeGreaterThan(-1)
-    expect(lensAt).toBeLessThan(boardAt)
+    expect(magnifierAt).toBeGreaterThan(-1)
+    expect(magnifierAt).toBeLessThan(boardAt)
     expect(boardAt).toBeLessThan(exitAt)
   })
 
-  it('magnifies DOM pages with a transform and canvas pages by sampling', () => {
-    // Vector text has to stay vector, so a natively drawn page is re-drawn and scaled;
-    // a PDF page is already a bitmap and is sampled from its canvas.
-    expect(playback).toMatch(/magnifier-dom-scale/)
-    expect(playback).toMatch(/paintMagnifierLens/)
-    expect(playback).toMatch(/data-testid="magnifier-badge"/)
+  it('hands the page to the overlay and lets it own its own geometry', () => {
+    // Where the box sits, how big it is and how far it zooms are the overlay's business;
+    // Playback only needs to know whether it is on screen and what page to show.
+    expect(playback).toMatch(/<MagnifierOverlay/)
+    expect(playback).toMatch(/onClose=\{\(\) => setMagnifierOn\(false\)\}/)
+    expect(playback).not.toMatch(/magnifierAt/)
+    expect(playback).not.toMatch(/paintMagnifierLens/)
   })
 
-  it('offers a power range of 1.5x to 4x', () => {
-    expect(playback).toMatch(/MAGNIFIER_MIN_ZOOM = 1\.5/)
-    expect(playback).toMatch(/MAGNIFIER_MAX_ZOOM = 4/)
-  })
-
-  it('draws a themed ring around the lens', () => {
-    const body = ruleBody(readerCss, '.magnifier')
-    expect(body).toMatch(/border-radius:\s*50%\s*;/)
-    expect(body).toMatch(/var\(--toolbar-accent, var\(--accent\)\)/)
+  it('no longer carries the round lens styles in the shared stylesheet', () => {
+    // The box is geometry computed from its own rect, so its styles live beside that
+    // arithmetic rather than in a stylesheet shared with the reader and the whiteboard.
+    expect(readerCss).not.toMatch(/\.magnifier\s*\{[^}]*border-radius:\s*50%/)
   })
 })

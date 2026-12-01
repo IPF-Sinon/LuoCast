@@ -29,6 +29,7 @@ import { InkLayer } from '../components/InkLayer'
 import { Whiteboard } from '../components/Whiteboard'
 import { PptxTransition } from '../components/PptxTransition'
 import { PptxSlideView } from '../components/PptxSlideView'
+import { MagnifierOverlay } from '../components/MagnifierOverlay'
 import { DocxView, DocxColumnPage } from '../components/DocxView'
 import { SheetView } from '../components/SheetView'
 import {
@@ -48,58 +49,6 @@ import { platform } from '../platform/api'
 
 /** The ball position, kept locally because the settings record has no field for it. */
 const FAB_POSITION_KEY = 'ppt-player.fab-position'
-
-/** The magnifier's diameter, in CSS pixels. Big enough to hold a line of body text. */
-export const MAGNIFIER_SIZE = 240
-/** Lens power at the moment it is switched on. */
-export const MAGNIFIER_DEFAULT_ZOOM = 2
-/** What the wheel and the pinch gesture can push the lens to. */
-export const MAGNIFIER_MIN_ZOOM = 1.5
-export const MAGNIFIER_MAX_ZOOM = 4
-
-function clampMagnifierZoom(value: number): number {
-  return Math.min(MAGNIFIER_MAX_ZOOM, Math.max(MAGNIFIER_MIN_ZOOM, value))
-}
-
-/**
- * Paint the canvas lens.
- *
- * A PDF page is already a canvas, so the lens is a second canvas that samples the first
- * one. Sampling is exact, costs one blit per pointer move, and works whatever the page
- * contains — no re-parsing, no re-rendering, nothing to flicker.
- *
- * `point` is in the source canvas's own CSS pixels, and the lens is measured in device
- * pixels, so the transform carries both the lens power and the device ratio.
- */
-function paintMagnifierLens(
-  lens: HTMLCanvasElement,
-  source: HTMLCanvasElement,
-  point: { x: number; y: number },
-  zoom: number,
-  size: number
-): void {
-  const dpr = Math.min(2, window.devicePixelRatio || 1)
-  const pixels = Math.max(1, Math.floor(size * dpr))
-  if (lens.width !== pixels) lens.width = pixels
-  if (lens.height !== pixels) lens.height = pixels
-
-  const ctx = lens.getContext('2d')
-  if (!ctx) return
-  ctx.setTransform(1, 0, 0, 1, 0, 0)
-  ctx.clearRect(0, 0, lens.width, lens.height)
-
-  // The backing store is bigger than the CSS box whenever the device ratio is above 1,
-  // so the source has to be drawn at its CSS size for the two to line up.
-  const cssWidth = Math.max(1, source.clientWidth)
-  const cssHeight = Math.max(1, source.clientHeight)
-
-  ctx.save()
-  ctx.translate(lens.width / 2, lens.height / 2)
-  ctx.scale(zoom * dpr, zoom * dpr)
-  ctx.translate(-point.x, -point.y)
-  ctx.drawImage(source, 0, 0, source.width, source.height, 0, 0, cssWidth, cssHeight)
-  ctx.restore()
-}
 
 /** Reading a show opens with, before the saved binding is known. */
 const FALLBACK_BINDING: CategoryBinding = { viewMode: 'slide', toolbarStyle: 'bar' }
@@ -161,20 +110,19 @@ export default function PlaybackPage() {
   const [popover, setPopover] = useState<PopoverKind>(null)
   const [navPosition, setNavPosition] = useState<'bottom' | 'side'>(DEFAULT_NAV_POSITION)
   /**
-   * The magnifier, which is a lens rather than a fourth tool.
+   * Whether the magnifier box is open.
    *
-   * It is kept as its own state rather than a `PlayTool` value, so it does not sit in the
+   * Kept as its own state rather than a `PlayTool` value, so it does not sit in the
    * pen/eraser group and can be dismissed without disturbing which of those was selected.
-   * It is exclusive with drawing all the same: a lens over a page you are drawing on would
-   * follow the pen and hide what you just wrote, so switching it on parks the tool at the
-   * pointer. Escape and the toolbar button turn it off.
+   * It is exclusive with drawing all the same: a box you drag over the page while holding
+   * a pen would be in the way of your own stroke, so switching it on parks the tool at the
+   * pointer. Escape and the close button turn it off.
+   *
+   * Where the box sits, how big it is and how far it zooms all live inside
+   * MagnifierOverlay: they are the overlay's own business, and Playback only needs to know
+   * whether it is on screen.
    */
   const [magnifierOn, setMagnifierOn] = useState(false)
-  /** Lens centre, in window coordinates. Null until the pointer has been over the slide. */
-  const [magnifierAt, setMagnifierAt] = useState<{ x: number; y: number } | null>(null)
-  /** Lens power. 2x is the default: enough to read a footnote, not so much that the
-   *  reader loses the line they were on. */
-  const [magnifierZoom, setMagnifierZoom] = useState(MAGNIFIER_DEFAULT_ZOOM)
   const [keepToolbar, setKeepToolbar] = useState(true)
   const [inkOnExit, setInkOnExit] = useState<'ask' | 'keep' | 'discard'>('ask')
   const [exitPrompt, setExitPrompt] = useState(false)
@@ -215,18 +163,6 @@ export default function PlaybackPage() {
   const inkAtEntry = useRef<InkPage[]>([])
   /** The column view's imperative handle, used to follow the current page. */
   const columnRef = useRef<SingleColumnController | null>(null)
-  /** The lens's own canvas, for the bitmap strategy. */
-  const magnifierCanvasRef = useRef<HTMLCanvasElement | null>(null)
-  /**
-   * Where the page box sits in the window, captured when the lens is switched on.
-   *
-   * The DOM strategy translates a copy of the page, and a copy laid out inside the lens is
-   * positioned relative to the lens, not to the page. Measuring the origin once per lens
-   * session rather than per pointer move keeps the lens from doing a layout read on every
-   * mousemove, which is the difference between a smooth lens and a stuttering one.
-   */
-  const lensOriginRef = useRef({ x: 0, y: 0 })
-  const lensOrigin = lensOriginRef.current
 
   const isNative = tab?.engineMode === 'native-pptx'
   /**
@@ -499,70 +435,6 @@ export default function PlaybackPage() {
     return () => window.removeEventListener('mousemove', onMove)
   }, [viewMode, tool])
 
-  /**
-   * Track the pointer for the lens.
-   *
-   * Bound to the window rather than to the stage because the lens has to follow the
-   * pointer over the column view and the board as well, and because a lens that stopped
-   * updating at the edge of the slide box would look frozen.
-   */
-  useEffect(() => {
-    if (!magnifierOn) {
-      setMagnifierAt(null)
-      return
-    }
-    const onMove = (event: MouseEvent): void => setMagnifierAt({ x: event.clientX, y: event.clientY })
-    window.addEventListener('mousemove', onMove)
-    return () => window.removeEventListener('mousemove', onMove)
-  }, [magnifierOn])
-
-  // Capture the page box's origin for the lens. Re-measured when the page, the view or the
-  // box changes, because a page turn or a window resize moves it.
-  useEffect(() => {
-    if (!magnifierOn) return
-    const frame = frameRef.current
-    if (!frame) return
-    const rect = frame.getBoundingClientRect()
-    lensOriginRef.current = { x: rect.left, y: rect.top }
-  }, [magnifierOn, pageIndex, viewMode, box.width, box.height])
-
-  /**
-   * The lens power.
-   *
-   * The wheel is taken only while the lens is on, and only with the usual zoom modifier:
-   * a plain wheel over a document still scrolls it, which is what a reader expects when
-   * the lens happens to be open. Two fingers do the same thing on a touch screen.
-   */
-  useEffect(() => {
-    if (!magnifierOn) return
-    const onWheel = (event: WheelEvent): void => {
-      if (!event.ctrlKey && !event.metaKey) return
-      event.preventDefault()
-      setMagnifierZoom((z) => clampMagnifierZoom(z * (event.deltaY < 0 ? 1.12 : 1 / 1.12)))
-    }
-    window.addEventListener('wheel', onWheel, { passive: false })
-    return () => window.removeEventListener('wheel', onWheel)
-  }, [magnifierOn])
-
-  // Repaint the bitmap lens whenever anything it shows could have changed: the pointer,
-  // the power, or the page itself. Without the page in the deps a page turn would leave
-  // the lens showing the previous page.
-  useEffect(() => {
-    if (!magnifierOn || !magnifierAt) return
-    const lens = magnifierCanvasRef.current
-    const source = canvasRef.current
-    if (!lens || !source) return
-    const rect = source.getBoundingClientRect()
-    if (rect.width < 1 || rect.height < 1) return
-    paintMagnifierLens(
-      lens,
-      source,
-      { x: magnifierAt.x - rect.left, y: magnifierAt.y - rect.top },
-      magnifierZoom,
-      MAGNIFIER_SIZE
-    )
-  })
-
   // One stable key listener reading the latest handlers through a ref.
   useEffect(() => {
     const onKey = (event: KeyboardEvent): void => {
@@ -591,9 +463,10 @@ export default function PlaybackPage() {
             setBallOpen(false)
             return
           }
-          // The lens goes before anything else, and before the show: a presenter who
-          // reached for the magnifier to read one line expects Escape to put the lens
-          // away, not to end the presentation they are in the middle of.
+          // The magnifier goes before the show: a presenter who opened it to read a
+          // formula expects Escape to put it away, not to end the presentation they are in
+          // the middle of. It stays first among the things it could close, because it is
+          // the most recently opened and the most transient.
           if (state.magnifierOn) {
             state.setMagnifierOn(false)
             return
@@ -1160,71 +1033,35 @@ export default function PlaybackPage() {
         </div>
       )}
 
-      {magnifierOn && magnifierAt ? (
-        <div
-          className="magnifier"
-          data-testid="magnifier"
-          style={{
-            left: magnifierAt.x - MAGNIFIER_SIZE / 2,
-            top: magnifierAt.y - MAGNIFIER_SIZE / 2,
-            width: MAGNIFIER_SIZE,
-            height: MAGNIFIER_SIZE
-          }}
-          aria-hidden="true"
+      {magnifierOn ? (
+        <MagnifierOverlay
+          canvasRef={canvasRef}
+          frameRef={frameRef}
+          isNative={isNative}
+          repaintKey={pageIndex + ':' + step + ':' + viewMode + ':' + box.width}
+          onClose={() => setMagnifierOn(false)}
         >
-          {isNative ? (
-            /* A natively drawn page — a slide or a Word page — is live DOM, so the lens
-               draws a second copy of it at the same authored size and scales that. Vector
-               text stays vector: there is no re-rasterisation to flicker, and the glyph
-               edges stay sharp at 4x, which is the whole reason to magnify a page of text.
-
-               The copy is anchored to the page box, not to the window, so the transform
-               has to put the point under the pointer in the middle of the circle in page
-               coordinates. */
-            <div className="magnifier-dom">
-              <div
-                className="magnifier-dom-scale"
-                style={{
-                  width: box.width > 0 ? box.width : undefined,
-                  height: box.height > 0 ? box.height : undefined,
-                  transform:
-                    'translate(' +
-                    (MAGNIFIER_SIZE / 2 - (magnifierAt.x - lensOrigin.x)) +
-                    'px, ' +
-                    (MAGNIFIER_SIZE / 2 - (magnifierAt.y - lensOrigin.y)) +
-                    'px) scale(' +
-                    magnifierZoom +
-                    ')'
-                }}
-              >
-                {isDocx ? (
-                  tab?.deckId ? (
-                    <DocxView deckId={tab.deckId} pageIndex={pageIndex} fit />
-                  ) : null
-                ) : slide ? (
-                  <PptxSlideView slide={slide} step={step} showAll fit />
-                ) : null}
-              </div>
-            </div>
-          ) : (
-            /* A PDF page, or a document drawn into a canvas, is already a bitmap: sampling
-               it is exact and costs one blit per pointer move. */
-            <canvas
-              ref={magnifierCanvasRef}
-              className="magnifier-canvas"
-              data-testid="magnifier-canvas"
-              style={{ width: MAGNIFIER_SIZE, height: MAGNIFIER_SIZE }}
-            />
-          )}
-
-          <span className="magnifier-badge" data-testid="magnifier-badge">
-            {magnifierZoom.toFixed(1)}×
-          </span>
-        </div>
+          {isDocx ? (
+            tab?.deckId ? (
+              <DocxView deckId={tab.deckId} pageIndex={pageIndex} fit />
+            ) : null
+          ) : slide ? (
+            <PptxSlideView slide={slide} step={step} showAll fit />
+          ) : null}
+        </MagnifierOverlay>
       ) : null}
 
       {navPosition === 'side' && !boardOpen ? (
-        <SideNav visible={sideNavVisible} onPrev={prev} onNext={next} />
+        /* The page number and jump came with the side bar's own progress display, so these
+           are required props now. They belong to that change, not to this one; passing them
+           is all this file has to do about it. */
+        <SideNav
+          visible={sideNavVisible}
+          onPrev={prev}
+          onNext={next}
+          pageIndex={pageIndex}
+          pageCount={pageCount}
+        />
       ) : null}
 
       {(tool === 'eraser' || palmActive) && eraserAt ? (
