@@ -838,8 +838,11 @@
   cursor: default;
 }
 
+/* The same rule as the bar's selected tool, for the same reason: an active control that
+   stays blue while everything else follows the theme is the one element that ignores the
+   setting. The fan menu is a different surface but it is the same "this tool is on" idea. */
 .fab-item[data-active='true'] {
-  background: rgba(59, 130, 246, 0.9);
+  background: var(--toolbar-accent, var(--accent));
   color: #fff;
 }
 
