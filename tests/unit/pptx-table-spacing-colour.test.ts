@@ -162,28 +162,45 @@ describe('2. line spacing percentage is not doubled', () => {
     return levels[0]!.lineHeight
   }
 
-  it('puts 120% at about 1.25, not 1.44', () => {
-    expect(lineHeightOf('120000')).toBeCloseTo(1.248, 3)
-    expect(lineHeightOf('120000')).toBeLessThan(1.3)
+  it('puts 120% at about 1.34, not 1.44', () => {
+    // Was 1.248 at the 1.04 factor. That kept a dense page inside its box but left page 59
+    // half a line short of PowerPoint, so the factor moved to 1.12 — see the constant for
+    // the trade-off. The bound below 1.44 is what still matters: 1.2 was two extra lines
+    // over an eight-line block.
+    expect(lineHeightOf('120000')).toBeCloseTo(1.344, 3)
+    expect(lineHeightOf('120000')).toBeLessThan(1.44)
   })
 
-  it('keeps 100% at single spacing rather than inflating it', () => {
-    expect(lineHeightOf('100000')).toBeCloseTo(1.04, 3)
+  it('puts 100% above 1, which it did not at the tighter factor', () => {
+    // Was 1.04 — below the 1.18 used for a paragraph that states no spacing at all, so an
+    // explicit 100% came out tighter than silence. 1.12 narrows that inversion without
+    // closing it; closing it means changing DEFAULT_LINE_HEIGHT, which moves every
+    // paragraph in every deck and is a separate decision.
+    expect(lineHeightOf('100000')).toBeCloseTo(1.12, 3)
+    expect(lineHeightOf('100000')).toBeLessThan(1.18)
   })
 
-  it('keeps a tight percentage tight', () => {
-    // 90% stays below 1: the compaction the author asked for survives.
-    expect(lineHeightOf('90000')).toBeLessThan(1)
+  it('no longer pulls 90% below single spacing', () => {
+    // This assertion used to be toBeLessThan(1) — true at 1.04 (0.936), false at 1.12
+    // (1.008). The change is real and worth stating rather than deleting: at this factor a
+    // 90% paragraph is marginally looser than CSS line-height:1, which follows from the
+    // calibration rather than being a regression to hide. It is still tighter than 100%,
+    // so the author's intent survives even though the "below 1" phrasing no longer holds.
+    expect(lineHeightOf('90000')).toBeCloseTo(1.008, 3)
+    expect(lineHeightOf('90000')).toBeLessThan(lineHeightOf('100000'))
   })
 
   it('scales a loose percentage proportionally', () => {
-    expect(lineHeightOf('150000')).toBeCloseTo(1.56, 3)
+    // 150% at 1.12 is 1.68. The point of this assertion is the proportionality, not the
+    // absolute value: the percentages must stay in the same ratio to each other.
+    expect(lineHeightOf('150000')).toBeCloseTo(1.68, 3)
+    expect(lineHeightOf('150000') / lineHeightOf('100000')).toBeCloseTo(1.5, 3)
   })
 
   it('is the one factor, shared by both readers', () => {
     // The inherited level and the paragraph's own lnSpc must agree, or a paragraph
     // would change height depending on where the value was declared.
-    expect(SPC_PCT_TO_LINE_HEIGHT).toBeCloseTo(1.04, 5)
+    expect(SPC_PCT_TO_LINE_HEIGHT).toBeCloseTo(1.12, 5)
     const body = parseTextBody(
       root(
         '<p:txBody ' + P + ' ' + A + '><a:bodyPr/>' +

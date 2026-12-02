@@ -434,7 +434,7 @@ function parseParagraph(
     lnSpcPct > 0
       ? // An explicit percentage is a multiple of PowerPoint's single spacing, which
         // already includes the font's own leading. SPC_PCT_TO_LINE_HEIGHT converts it to
-        // a CSS multiple; the comment there explains why it is 1.04 and not 1.2.
+        // a CSS multiple; the comment there explains why it is 1.12 and not 1.2.
         (lnSpcPct / 100000) * SPC_PCT_TO_LINE_HEIGHT
       : lnSpcPts > 0
         ? // An absolute height, so it must carry its unit. Returning the bare number made

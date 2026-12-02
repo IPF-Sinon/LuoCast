@@ -76,9 +76,11 @@ describe('1.5a fixed line spacing carries its unit', () => {
     )
     const lineHeight = parseTextBody(pct, theme)!.paragraphs[0].lineHeight
     expect(typeof lineHeight).toBe('number')
-    // 150% of PowerPoint's single spacing. The conversion factor is 1.04, not 1.2 —
-    // see SPC_PCT_TO_LINE_HEIGHT for why: 1.2 made an authored 120% render at 1.44x.
-    expect(lineHeight).toBeCloseTo(1.56, 3)
+    // 150% of PowerPoint's single spacing. The factor is 1.12, so this is 1.68 — it was
+    // 1.56 at the previous 1.04, which fitted the dense pages but sat half a line short on
+    // page 59. See SPC_PCT_TO_LINE_HEIGHT for the trade-off; the point of this test is that
+    // the value is a bare multiple rather than a length, not the number itself.
+    expect(lineHeight).toBeCloseTo(1.68, 3)
   })
 })
 

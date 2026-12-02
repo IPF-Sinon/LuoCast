@@ -73,7 +73,9 @@ describe('parsing the master text styles', () => {
   it('reads line spacing and space before from the same level', () => {
     const styles = parseTxStyles(root(masterXml))!
     // spcPct 120000 is 120% of PowerPoint's single spacing, mapped through
-    // SPC_PCT_TO_LINE_HEIGHT (1.04) rather than a bare 1:1.
+    // SPC_PCT_TO_LINE_HEIGHT (1.12) rather than a bare 1:1. Expressed as a product rather
+    // than a literal so this keeps testing the wiring when the factor is recalibrated —
+    // which it has been twice now.
     expect(styles.body![0]!.lineHeight).toBeCloseTo(1.2 * SPC_PCT_TO_LINE_HEIGHT, 4)
     // spcPts 1200 is 12pt.
     expect(styles.body![0]!.spaceBefore).toBeCloseTo((1200 / 100) * (96 / 72), 4)

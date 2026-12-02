@@ -33,15 +33,27 @@ const PT_TO_PX = 96 / 72
  * the font's own ascent and descent. CSS line-height:1 does not add that leading, so a
  * straight 1:1 mapping renders visibly tighter than PowerPoint.
  *
- * 1.04 is the factor that puts a typical Chinese face in the same place: at 1.2 an
+ * 1.12 is the factor that puts a typical Chinese face in the same place. At 1.2 an
  * authored 120% rendered at 1.44x, roughly two extra lines over an eight-line block, and
- * the last line fell out of the frame. At 1.04 the same 120% lands at about 1.25, which
- * matches what PowerPoint and WPS show for the same paragraph.
+ * the last line fell out of the frame. Tightening it to 1.04 kept such a block inside its
+ * box, but left page 59 about half a line short of PowerPoint and dropped the red D below
+ * its bracket. 1.12 sits between the two: an authored 120% lands at about 1.34, a plain
+ * 100% at 1.12.
+ *
+ * This is a calibration with a trade-off in it, not a bug fix. The tight factor avoided
+ * overflow on the dense pages; the looser one matches PowerPoint on the sparse ones. If a
+ * page that used to fit starts overflowing again, that is this number being wrong for that
+ * page — not something to paper over by nudging something else.
+ *
+ * 100% still converts to less than DEFAULT_LINE_HEIGHT (1.18), so a paragraph that states
+ * 100% is still slightly tighter than one that states nothing. The inversion is smaller now
+ * (1.12 against 1.18, where it was 1.04) but it is not gone; removing it means changing the
+ * default, which moves every paragraph in every deck.
  *
  * It is an empirical calibration against rendered output, not a value from the spec: the
  * spec does not define the glyph leading a font contributes, so no closed form exists.
  */
-export const SPC_PCT_TO_LINE_HEIGHT = 1.04
+export const SPC_PCT_TO_LINE_HEIGHT = 1.12
 
 /**
  * A length as a CSS string with its unit.
