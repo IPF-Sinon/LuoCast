@@ -275,7 +275,9 @@ jobs:
           # The renderer reporting in is the only accepted proof: a window exists
           # before the renderer runs, so a build that panics during setup still has
           # one for a moment and would otherwise look like a pass.
-          & ./scripts/smoke-test.ps1 -Exe 'src-tauri/target/release/LuoCast.exe'
+          # -Label is mandatory in the script: it names the log file, and it used to be the
+          # lite/full variant. There is one build now, so the name is just the product.
+          & ./scripts/smoke-test.ps1 -Exe 'src-tauri/target/release/LuoCast.exe' -Label 'LuoCast'
 
       - name: Package artifacts
         shell: pwsh
