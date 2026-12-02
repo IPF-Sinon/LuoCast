@@ -6,11 +6,21 @@
  * and the rest are parsed on demand as the presenter reaches them.
  */
 
-import type { NativeDeck, SlideModel } from './types'
+import type {
+  AnimationStep,
+  NativeDeck,
+  Size,
+  SlideModel,
+  SlideTransition,
+  TriggerTrack
+} from './types'
+import type { ParsedPresentation } from '@extend-ai/react-pptx'
 import { loadTheme, parseSlide, type SlideLoadContext } from './parser'
 import { parseLevelStyles, parseTxStyles, type LevelStyles, type MasterTextStyles } from './text-style'
 import { first } from './xml'
 import { parseRelationships, resolvePartTarget } from './rels'
+import { parseAnimations, parseTriggers } from './animations'
+import { parseTransition } from './transition'
 import { parseXml } from './xml'
 
 interface DeckSource {
@@ -147,5 +157,153 @@ export async function loadNativeDeck(
     slides,
     theme,
     loadSlide
+  }
+}
+/**
+ * ------------------------------------------------------------------ react-pptx
+ *
+ * A second loading path, kept beside loadNativeDeck rather than replacing it.
+ *
+ * The native engine is the result of a dozen rounds of fixing specific pages; the
+ * library has known gaps of its own (no run highlight, mirrored text inside a flip, its
+ * own font fallbacks). Being able to put both on the same slide and compare is the whole
+ * reason this exists, so neither may be removed until a real deck has been checked page
+ * by page.
+ */
+
+/** Which renderer draws a deck. */
+export type PptxEngine = 'native' | 'react-pptx'
+
+/** EMU per CSS pixel: 914400 EMU per inch, 96 pixels per inch. */
+const EMU_PER_PX = 914400 / 96
+
+/**
+ * Where a react-pptx deck gets its bytes.
+ *
+ * parsePresentation wants a whole archive, and the host only serves individual parts:
+ * pptx:// is a per-part reader, there is no asset protocol, and no command returns the
+ * file. Rather than invent one, this takes the bytes from the caller — which in the app
+ * is the deck file the user opened, and in a test is a fixture. Returning null keeps the
+ * caller in control of that decision instead of failing somewhere inside the library.
+ */
+export type ReactPptxSource = () => Promise<Uint8Array | ArrayBuffer | Blob | null>
+
+/** One slide's animation metadata, recovered from the library's raw OOXML. */
+export interface ReactPptxSlideTiming {
+  steps: AnimationStep[]
+  triggers: Record<string, TriggerTrack>
+  transition?: SlideTransition
+}
+
+/** A deck loaded through react-pptx, with Luoying's animation metadata alongside. */
+export interface LoadedReactPptxDeck {
+  engine: 'react-pptx'
+  /** Pass straight to ReactPptxViewer as source. */
+  presentation: ParsedPresentation
+  slideCount: number
+  size: Size
+  /** Per-slide timing, parsed from the library's own sourceXml. */
+  timing: ReactPptxSlideTiming[]
+  /**
+   * The raw bytes, once read.
+   *
+   * Kept so a second render (a thumbnail, a comparison view) does not re-fetch, and so
+   * the caller can see whether the source produced anything at all.
+   */
+  bytes?: Uint8Array
+  warnings: string[]
+}
+
+/**
+ * Parse the animation metadata for one slide out of the library's raw OOXML.
+ *
+ * react-pptx hands back the original <p:transition> and <p:timing> as strings, which is
+ * the useful part: Luoying's engine already understands them, so nothing has to be
+ * rewritten and the two renderers cannot drift apart in what they think a step is.
+ *
+ * A slide with no timing sourceXml has no animations, which is a normal slide rather
+ * than an error.
+ */
+export function timingFromSourceXml(
+  transitionXml: string | undefined,
+  timingXml: string | undefined,
+  slideSize: Size
+): ReactPptxSlideTiming {
+  let transition: SlideTransition | undefined
+  if (transitionXml) {
+    // parseTransition expects a slide root and looks for <p:transition> inside it — the
+    // same shape parser.ts hands it. The library gives us the transition element alone,
+    // so it is wrapped to match rather than changing a function two callers share.
+    const doc = parseXml(
+      '<p:sld xmlns:p="http://schemas.openxmlformats.org/presentationml/2006/main" ' +
+        'xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main">' +
+        transitionXml +
+        '</p:sld>'
+    )
+    if (doc) transition = parseTransition(doc.documentElement)
+  }
+
+  let steps: AnimationStep[] = []
+  let triggers: Record<string, TriggerTrack> = {}
+  if (timingXml) {
+    // Wrapped for the same reason: parseAnimations and parseTriggers search a slide root
+    // for its <p:timing> descendants.
+    const doc = parseXml(
+      '<p:sld xmlns:p="http://schemas.openxmlformats.org/presentationml/2006/main" ' +
+        'xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main">' +
+        timingXml +
+        '</p:sld>'
+    )
+    if (doc) {
+      steps = parseAnimations(doc.documentElement, slideSize)
+      triggers = parseTriggers(doc.documentElement, slideSize)
+    }
+  }
+
+  return { steps, triggers, transition }
+}
+
+/**
+ * Load a deck through react-pptx.
+ *
+ * Separate from loadNativeDeck on purpose: this parses the archive once in the library's
+ * Rust/WASM parser, while the native path parses each part lazily in the renderer. They
+ * are not interchangeable, and keeping both is what makes a comparison possible.
+ */
+export async function loadWithReactPptx(
+  source: ReactPptxSource,
+  slideSize?: Size
+): Promise<LoadedReactPptxDeck | null> {
+  const raw = await source()
+  if (!raw) return null
+
+  // Imported lazily: the package carries a WASM parser and a large font bundle, and a
+  // session that never opens the react-pptx engine should not pay for either.
+  const { parsePresentation } = await import('@extend-ai/react-pptx')
+
+  const presentation = await parsePresentation(raw as Uint8Array)
+  const slides = presentation.document.slides
+  // The library reports the slide size in EMU; everything else in this app is in CSS
+  // pixels at 96 DPI, so it is converted here rather than at each use.
+  const size = slideSize ?? {
+    width: presentation.document.size.widthEmu / EMU_PER_PX,
+    height: presentation.document.size.heightEmu / EMU_PER_PX
+  }
+
+  const timing = slides.map((slide) =>
+    timingFromSourceXml(slide.transition?.sourceXml, slide.timing?.sourceXml, size)
+  )
+
+  const bytes =
+    raw instanceof Uint8Array ? raw : new Uint8Array(await new Blob([raw]).arrayBuffer())
+
+  return {
+    engine: 'react-pptx',
+    presentation,
+    slideCount: slides.length,
+    size,
+    timing,
+    bytes,
+    warnings: presentation.warnings.map((w) => (typeof w === 'string' ? w : w.message))
   }
 }

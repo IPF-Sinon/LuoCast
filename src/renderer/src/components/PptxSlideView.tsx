@@ -1,6 +1,7 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import type {
   AnimationEffect,
+  AnimationStep,
   HyperlinkAction,
   SlideElement,
   SlideModel,
@@ -8,6 +9,8 @@ import type {
   TriggerTrack
 } from '../lib/pptx/types'
 import { evaluateStep } from '../lib/pptx/animations'
+import { syncOverlay, unmirrorText } from '../lib/pptx/rpv-overlay'
+import { ReactPptxViewer, type ParsedPresentation } from '@extend-ai/react-pptx'
 import { createSampler, easeProgress, pointAt, releaseSampler } from '../lib/pptx/motion-path'
 import { PptxElement } from './PptxElement'
 
@@ -44,6 +47,27 @@ interface PptxSlideViewProps {
   /** Open an external address. */
   onOpenUrl?: (url: string) => void
   onDoubleClick?: () => void
+  /**
+   * Which renderer draws this slide.
+   *
+   * Defaults to the native engine. The react-pptx path exists so the two can be put
+   * side by side on the same page: the native engine carries a dozen fixes the library
+   * does not have, and the library handles some geometry the native one does not, so
+   * neither can be dropped until a real deck has been compared page by page.
+   */
+  engine?: 'native' | 'react-pptx'
+  /**
+   * The parsed presentation, required by the react-pptx engine.
+   *
+   * Passed in rather than loaded here because parsing is a per-deck cost: a thumbnail
+   * strip would otherwise re-parse the whole archive once per slide.
+   */
+  presentation?: ParsedPresentation
+  /** Per-slide animation metadata recovered from the library's raw OOXML. */
+  timing?: {
+    steps: AnimationStep[]
+    triggers: Record<string, TriggerTrack>
+  }
 }
 
 /**
@@ -66,7 +90,10 @@ export function PptxSlideView({
   onNavigateSlide,
   onNavigateAction,
   onOpenUrl,
-  onDoubleClick
+  onDoubleClick,
+  engine = 'native',
+  presentation,
+  timing
 }: PptxSlideViewProps) {
   const holderRef = useRef<HTMLDivElement | null>(null)
   const [scale, setScale] = useState(1)
@@ -223,6 +250,25 @@ export function PptxSlideView({
     onTrigger?.(id)
   }
 
+  // The react-pptx branch returns before any of the native tree is constructed, so the
+  // native path is untouched when the other engine is selected.
+  if (engine === 'react-pptx') {
+    return (
+      <ReactPptxSlide
+        slide={slide}
+        presentation={presentation}
+        timing={timing}
+        step={step}
+        showAll={showAll}
+        triggerProgress={triggerProgress}
+        onTrigger={onTrigger}
+        inkActive={inkActive}
+        onNavigateSlide={onNavigateSlide}
+        onDoubleClick={onDoubleClick}
+      />
+    )
+  }
+
   return (
     <div className="pptx-stage" ref={holderRef}>
       <div
@@ -264,6 +310,125 @@ export function PptxSlideView({
           ))}
         </div>
       </div>
+    </div>
+  )
+}
+
+/**
+ * The same slide, drawn by react-pptx, with Luoying's animation engine layered on top.
+ *
+ * The library renders geometry and text and knows nothing about click steps; the native
+ * engine computes the step state and knows nothing about drawing the library's way. This
+ * component is the seam: it feeds the library the presentation, then applies the state
+ * that evaluateStep produced to the nodes the library emitted.
+ *
+ * The join key is data-rpv-node-id, which carries the OOXML shape id — the same id the
+ * animation targets. The documented "data-rpv-source-id" and "data-rpv-text-body" are
+ * not written by the shipped build, so the overlay uses the names the bundle actually
+ * uses; a selector on a name that never appears finds nothing and fails silently.
+ */
+function ReactPptxSlide({
+  slide,
+  presentation,
+  timing,
+  step,
+  showAll,
+  triggerProgress,
+  onTrigger,
+  inkActive,
+  onNavigateSlide,
+  onDoubleClick
+}: {
+  slide: SlideModel
+  presentation?: ParsedPresentation
+  timing?: { steps: AnimationStep[]; triggers: Record<string, TriggerTrack> }
+  step: number
+  showAll: boolean
+  triggerProgress?: Record<string, number>
+  onTrigger?: (triggerId: string) => void
+  inkActive: boolean
+  onNavigateSlide?: (index: number) => void
+  onDoubleClick?: () => void
+}): React.JSX.Element {
+  const rootRef = useRef<HTMLDivElement | null>(null)
+  const [ready, setReady] = useState(false)
+
+  // The step state is computed by the native engine, so both renderers agree on what a
+  // step means. Falling back to the slide's own steps keeps this working even when the
+  // caller did not supply timing from the library's sourceXml.
+  const steps = timing?.steps ?? slide.steps
+  const triggers = timing?.triggers ?? slide.triggers
+  const triggerIds = useMemo(() => new Set(Object.keys(triggers)), [triggers])
+
+  const state: StepState = useMemo(() => {
+    if (showAll) {
+      return {
+        visible: new Set<string>(),
+        entering: new Map(),
+        leaving: new Map(),
+        moving: new Map(),
+        hiddenParagraphs: new Map()
+      }
+    }
+    return evaluateStep(steps, step, { triggers, triggerProgress })
+  }, [steps, step, triggers, triggerProgress, showAll])
+
+  // Apply the step whenever it changes, and whenever the library finishes rendering a
+  // slide: the two events are independent, and syncing on only one leaves a step applied
+  // to nodes that have since been replaced.
+  useLayoutEffect(() => {
+    const root = rootRef.current
+    if (!root) return
+    syncOverlay({
+      root,
+      state,
+      showAll,
+      triggerIds,
+      inkActive,
+      onTrigger
+    })
+    unmirrorText(root)
+  }, [state, showAll, triggerIds, inkActive, onTrigger, ready, step])
+
+  if (!presentation) {
+    // No parsed deck: nothing can be drawn. Saying so beats an empty white box that
+    // looks like a blank slide.
+    return (
+      <div className="pptx-stage" data-testid="pptx-slide-rpv-missing">
+        <div className="pptx-rpv-empty">未提供 react-pptx 演示文稿</div>
+      </div>
+    )
+  }
+
+  return (
+    <div
+      className="pptx-stage pptx-rpv-stage"
+      data-testid="pptx-slide-rpv"
+      onDoubleClick={onDoubleClick}
+      ref={rootRef}
+    >
+      <ReactPptxViewer
+        source={presentation}
+        mode="slide"
+        zoom="fit-page"
+        slideIndex={slide.index}
+        showThumbnails={false}
+        showToolbar={false}
+        showSlideLabels={false}
+        onSlideChange={(index: number) => onNavigateSlide?.(index)}
+        onViewportReady={() => setReady(true)}
+        fonts={{
+          fallbacks: {
+            宋体: ['SimSun', 'NSimSun'],
+            楷体: ['KaiTi', 'FangSong'],
+            黑体: ['SimHei', 'Microsoft YaHei'],
+            方正中等线简体: ['SimSun', 'Microsoft YaHei']
+          }
+        }}
+        // The ink layer owns the pointer while a tool is active, so the viewer must not
+        // treat a stroke as a click on a link underneath it.
+        style={inkActive ? { pointerEvents: 'none' } : undefined}
+      />
     </div>
   )
 }

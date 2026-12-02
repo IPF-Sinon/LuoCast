@@ -31,6 +31,23 @@
   color: #1f2937;
 }
 
+/* The react-pptx stage. The library draws its own slide surface, so this only has to
+   give it a box and keep text from being selected, exactly like the native path. */
+.pptx-rpv-stage {
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+.pptx-rpv-empty {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 100%;
+  height: 100%;
+  color: #94a3b8;
+  font-size: 14px;
+}
+
 .pptx-text {
   position: absolute;
   inset: 0;
