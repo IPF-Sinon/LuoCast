@@ -65,6 +65,7 @@
     "tests/unit/ink-multipointer.test.ts",
     "tests/unit/pptx-crop-flip.test.ts",
     "tests/unit/pptx-table-spacing-colour.test.ts",
-    "tests/unit/board-history-sidenav.test.ts"
+    "tests/unit/board-history-sidenav.test.ts",
+    "tests/unit/pptx-default-text-style.test.ts"
   ]
 }

@@ -23,6 +23,7 @@ import {
   parseLevelStyles,
   pxString,
   sizeOfRPr,
+  type LevelStyle,
   type LevelStyles
 } from './text-style'
 import { alternateContentBranch } from './fill'
@@ -82,14 +83,22 @@ function typefaceOf(el: Element | null, theme: Theme, isHeading: boolean): strin
  * list for each character in turn, so Latin resolves from the first entry and CJK
  * falls through to the second.
  */
-function resolveFont(rPr: Element | null, theme: Theme, isHeading: boolean): string | undefined {
-  const latin = typefaceOf(child(rPr, 'latin'), theme, isHeading)
-  const ea = typefaceOf(child(rPr, 'ea'), theme, isHeading)
+function resolveFont(
+  rPr: Element | null,
+  theme: Theme,
+  isHeading: boolean,
+  style?: LevelStyle
+): string | undefined {
+  // Most specific first: the run's own typeface, then the inherited style chain (which
+  // reaches the deck's defaultTextStyle), then the theme.
+  const latin =
+    typefaceOf(child(rPr, 'latin'), theme, isHeading) ?? style?.latinFont ?? undefined
+  const ea = typefaceOf(child(rPr, 'ea'), theme, isHeading) ?? style?.eaFont ?? undefined
 
   if (latin && ea) return `"${latin}", "${ea}", ${CJK_FALLBACK}`
   if (ea) return `"${ea}", ${CJK_FALLBACK}`
   if (latin) return `"${latin}", ${CJK_FALLBACK}`
-  // Nothing stated: the theme's own pair, which is what PowerPoint would use.
+  // Nothing stated anywhere: the theme's own pair, which is what PowerPoint would use.
   const themeLatin = isHeading ? theme.fonts.majorLatin : theme.fonts.minorLatin
   const themeEa = isHeading ? theme.fonts.majorEastAsian : theme.fonts.minorEastAsian
   return `"${themeLatin}", "${themeEa}", ${CJK_FALLBACK}`
@@ -284,7 +293,12 @@ function mathOrRunRuns(el: Element, size: number): TextRun[] {
   return []
 }
 
-function parseRun(r: Element, theme: Theme, defaultSize: number): TextRun | null {
+function parseRun(
+  r: Element,
+  theme: Theme,
+  defaultSize: number,
+  style?: LevelStyle
+): TextRun | null {
   const t = child(r, 't')
   if (!t) return null
   const content = t.textContent ?? ''
@@ -317,7 +331,7 @@ function parseRun(r: Element, theme: Theme, defaultSize: number): TextRun | null
     underline: attr(rPr, 'u') !== null && attr(rPr, 'u') !== 'none',
     strike: attr(rPr, 'strike') !== null && attr(rPr, 'strike') !== 'noStrike',
     size,
-    fontFamily: resolveFont(rPr, theme, size >= DEFAULT_SIZE_PX * 1.6),
+    fontFamily: resolveFont(rPr, theme, size >= DEFAULT_SIZE_PX * 1.6, style),
     color,
     baseline: baseline !== 0 ? (baseline / 100000) * size : undefined,
     letterSpacing: spc !== 0 ? (spc / 100) * (96 / 72) : undefined,
@@ -337,7 +351,8 @@ function collectParagraphRuns(
   p: Element,
   theme: Theme,
   size: number,
-  out: TextRun[]
+  out: TextRun[],
+  style?: LevelStyle
 ): void {
   const list = p.childNodes
   for (let i = 0; i < list.length; i++) {
@@ -346,7 +361,7 @@ function collectParagraphRuns(
     const name = localName(el)
 
     if (name === 'r') {
-      const run = parseRun(el, theme, size)
+      const run = parseRun(el, theme, size, style)
       if (run) out.push(run)
     } else if (name === 'br') {
       out.push({ text: '\n', size })
@@ -357,7 +372,7 @@ function collectParagraphRuns(
       // Read the richer branch; the formula lives in mc:Choice, the degraded text in
       // mc:Fallback. Recurse because the branch may wrap further AlternateContent.
       for (const branch of alternateContentBranch(el)) {
-        collectParagraphRuns(branch, theme, size, out)
+        collectParagraphRuns(branch, theme, size, out, style)
       }
     } else {
       const math = mathOrRunRuns(el, size)
@@ -401,7 +416,7 @@ function parseParagraph(
   const defaultSize = style?.size ?? fallbackSize
 
   const runs: TextRun[] = []
-  collectParagraphRuns(p, theme, defaultSize, runs)
+  collectParagraphRuns(p, theme, defaultSize, runs, style)
 
   const lnSpc = first(pPr, 'lnSpc')
   const lnSpcPct = lnSpc ? attrNum(first(lnSpc, 'spcPct'), 'val', 0) : 0

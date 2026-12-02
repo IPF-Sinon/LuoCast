@@ -8,7 +8,8 @@
 
 import type { NativeDeck, SlideModel } from './types'
 import { loadTheme, parseSlide, type SlideLoadContext } from './parser'
-import { parseTxStyles, type MasterTextStyles } from './text-style'
+import { parseLevelStyles, parseTxStyles, type LevelStyles, type MasterTextStyles } from './text-style'
+import { first } from './xml'
 import { parseRelationships, resolvePartTarget } from './rels'
 import { parseXml } from './xml'
 
@@ -50,6 +51,24 @@ async function loadMasterTextStyles(
     if (doc) return parseTxStyles(doc.documentElement)
   }
   return undefined
+}
+
+/**
+ * Read the deck's p:defaultTextStyle from presentation.xml.
+ *
+ * This is the deck-wide default: PowerPoint writes the body size and the Latin and East
+ * Asian typefaces here once, and every shape without a more specific source uses them.
+ * A deck that has no defaultTextStyle, or no presentation part, resolves to undefined and
+ * the built-in fallback applies as before.
+ */
+async function loadDefaultTextStyle(
+  readText: (part: string) => Promise<string | null>
+): Promise<LevelStyles | undefined> {
+  const xml = await readText('ppt/presentation.xml')
+  if (!xml) return undefined
+  const doc = parseXml(xml)
+  if (!doc) return undefined
+  return parseLevelStyles(first(doc.documentElement, 'defaultTextStyle'))
 }
 
 /** Theme parts live under ppt/theme; the index does not carry them for slides. */
@@ -102,7 +121,8 @@ export async function loadNativeDeck(
     // Resolved once for the deck rather than once per slide: every slide inherits
     // from the same master, and re-reading it for a 62 page deck is 62 fetches of
     // the same part for the same answer.
-    masterTextStyles: await loadMasterTextStyles(readText)
+    masterTextStyles: await loadMasterTextStyles(readText),
+    defaultTextStyle: await loadDefaultTextStyle(readText)
   }
 
   const loadSlide = async (index: number): Promise<SlideModel | null> => {

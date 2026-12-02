@@ -79,6 +79,16 @@ export interface SlideLoadContext {
    * once and every slide reuses it rather than re-reading the master part per page.
    */
   masterTextStyles?: MasterTextStyles
+  /**
+   * The deck's p:defaultTextStyle, from presentation.xml.
+   *
+   * The last rung before the built-in fallback: a shape that inherits nothing from a
+   * layout or master still takes its size and fonts from here. A deck that writes its
+   * body text as 28pt Times New Roman + 宋体 once, globally, is relying on this and
+   * nothing else — which is why free-floating shapes came out at the wrong size and in
+   * the wrong face.
+   */
+  defaultTextStyle?: LevelStyles
   /** Fetch an internal part as text. */
   readText(partPath: string): Promise<string | null>
   /**
@@ -629,6 +639,16 @@ export async function parseSlide(
     const inheritedStyles: LevelStyles[] = inheritPlaceholderStyles(key, placeholderChain)
     const master = masterStyleFor(masterTextStyles, key ? key.type : null)
     if (master) inheritedStyles.push(master)
+
+    // The deck default applies to free-floating shapes only.
+    //
+    // A placeholder is not free-floating: its formatting comes from its layout and the
+    // master's style set for its role, and inserting the deck default into that chain
+    // would give a title or a body placeholder a value the deck never intended it to
+    // have. A plain text box has no such chain, so the deck default is the next best
+    // answer before the built-in fallback.
+    if (!key && ctx.defaultTextStyle) inheritedStyles.push(ctx.defaultTextStyle)
+
     return { inheritedStyles }
   }
 

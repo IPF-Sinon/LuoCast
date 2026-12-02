@@ -20,7 +20,7 @@
  * undefined so the caller can fall through to its own default.
  */
 
-import { attrNum, child, localName } from './xml'
+import { attr, attrNum, child, localName } from './xml'
 
 /** Points to CSS pixels at 96 DPI. OOXML sizes are in points. */
 /** Points to CSS pixels at 96 DPI. OOXML sizes are in points. */
@@ -70,6 +70,10 @@ export interface LevelStyle {
   spaceBefore?: number
   /** Space after the paragraph in px, from a:spcAft. */
   spaceAfter?: number
+  /** Latin typeface from a:defRPr's <a:latin>, before any theme reference is resolved. */
+  latinFont?: string
+  /** East Asian typeface from a:defRPr's <a:ea>. */
+  eaFont?: string
 }
 
 /** Nine outline levels, level 0 first. A hole means that level states nothing. */
@@ -127,8 +131,20 @@ function readSpace(lvl: Element, name: 'spcBef' | 'spcAft'): number | undefined 
 /** One lvlNpPr element as a LevelStyle. */
 function readLevelStyle(lvl: Element): LevelStyle {
   const out: LevelStyle = {}
-  const size = sizeOfRPr(child(lvl, 'defRPr'))
+  const defRPr = child(lvl, 'defRPr')
+  const size = sizeOfRPr(defRPr)
   if (size !== undefined) out.size = size
+
+  // Fonts live on the same defRPr as the size. A deck's global default style names them
+  // once — Times New Roman for Latin, 宋体 for Chinese — and every run without its own
+  // typeface is meant to use them. Without this the renderer fell back to the theme's
+  // Microsoft YaHei, whose advance widths differ, so a line of text and a line of
+  // red "=" signs placed to line up with it no longer did.
+  const latin = attr(child(defRPr, 'latin'), 'typeface')
+  if (latin) out.latinFont = latin
+  const ea = attr(child(defRPr, 'ea'), 'typeface')
+  if (ea) out.eaFont = ea
+
   const lineHeight = readLineHeight(lvl)
   if (lineHeight !== undefined) out.lineHeight = lineHeight
   const before = readSpace(lvl, 'spcBef')
@@ -209,6 +225,8 @@ export function levelStyleAt(chain: LevelStyles[], level: number): LevelStyle | 
     if (out.lineHeight === undefined && entry.lineHeight !== undefined) out.lineHeight = entry.lineHeight
     if (out.spaceBefore === undefined && entry.spaceBefore !== undefined) out.spaceBefore = entry.spaceBefore
     if (out.spaceAfter === undefined && entry.spaceAfter !== undefined) out.spaceAfter = entry.spaceAfter
+    if (out.latinFont === undefined && entry.latinFont !== undefined) out.latinFont = entry.latinFont
+    if (out.eaFont === undefined && entry.eaFont !== undefined) out.eaFont = entry.eaFont
   }
   return out
 }
