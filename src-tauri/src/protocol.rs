@@ -601,6 +601,7 @@ mod tests {
 
     #[test]
     fn transcodes_a_tiff_to_png() {
+        let _serial = CACHE_TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
         let png = transcode_tiff_to_png("deck1", "ppt/media/image3.tiff", &sample_tiff())
             .expect("transcode succeeds");
         // The PNG magic number: this asserts the bytes really are PNG, not merely that
@@ -608,8 +609,17 @@ mod tests {
         assert_eq!(&png[..8], &[0x89, b'P', b'N', b'G', 0x0d, 0x0a, 0x1a, 0x0a]);
     }
 
+    /// Held by the cache tests so they cannot clear each other's deck entry.
+    ///
+    /// The cache is process-global and keyed by deck id, and switching deck drops every
+    /// entry. Cargo runs tests in parallel threads, so the other two tests here — which use
+    /// their own deck ids — were evicting this one between its two calls, and the Arc
+    /// identity check failed for a reason that had nothing to do with the cache being wrong.
+    static CACHE_TEST_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
     #[test]
     fn a_second_request_for_the_same_tiff_is_served_from_the_cache() {
+        let _serial = CACHE_TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
         let tiff = sample_tiff();
         let first = transcode_tiff_to_png("deck-cache", "ppt/media/a.tiff", &tiff)
             .expect("first transcode");
@@ -621,6 +631,7 @@ mod tests {
 
     #[test]
     fn undecodable_bytes_are_reported_as_such() {
+        let _serial = CACHE_TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
         // The caller falls back to serving the original, which the renderer hides.
         assert!(transcode_tiff_to_png("deck2", "ppt/media/bad.tiff", b"not a tiff").is_none());
     }

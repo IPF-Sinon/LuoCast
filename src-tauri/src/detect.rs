@@ -310,8 +310,11 @@ mod tests {
 
         // Legacy forms are CFB containers distinguished only by extension.
         let cfb = &[0xD0, 0xCF, 0x11, 0xE0, 0xA1, 0xB1, 0x1A, 0xE1, 0, 0];
+        // A binary .doc is a CFB, but v2.1 removed the conversion path that used to read
+        // it, so it is reported as unsupported: the app says "save as .docx" rather than
+        // shelling out to LibreOffice.
         let (_d3, doc) = write("a.doc", cfb);
-        assert_eq!(detect(&doc).kind, DeckKind::LegacyDoc);
+        assert_eq!(detect(&doc).kind, DeckKind::Unsupported);
         let (_d4, xls) = write("a.xls", cfb);
         assert_eq!(detect(&xls).kind, DeckKind::LegacySheet);
     }
