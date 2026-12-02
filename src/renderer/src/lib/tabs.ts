@@ -3,6 +3,7 @@
 import type { InkPage, InkStroke } from '@shared/types'
 import type { PdfDocumentProxyLike } from '../lib/pdf'
 import type { LoadedNativeDeck, ReactPptxSlideTiming } from './pptx/deck'
+import type { HighlightScanner } from './pptx/highlight-scan'
 import type { ParsedPresentation } from '@extend-ai/react-pptx'
 
 /**
@@ -64,6 +65,8 @@ export interface TabItem {
   pptxTiming?: ReactPptxSlideTiming[] | null
   /** Why the react-pptx engine was abandoned, so the UI can say so. */
   pptxFallbackReason?: string | null
+  /** Lazily reads run-level highlights, which the library does not parse. */
+  pptxHighlights?: HighlightScanner | null
   ink: InkPage[]
   /**
    * True when annotations have been drawn or cleared but not yet written to disk.

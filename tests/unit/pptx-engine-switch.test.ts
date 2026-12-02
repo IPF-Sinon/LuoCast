@@ -11,9 +11,12 @@ import { DEFAULT_PPTX_ENGINE, pptxEngineOf } from '../../src/shared/types'
  * the experiment — the deck still opens, drawn by the engine that always worked.
  */
 
-describe('1. the default is the built-in engine', () => {
-  it('defaults to native', () => {
-    expect(DEFAULT_PPTX_ENGINE).toBe('native')
+describe('1. the default is the react-pptx engine', () => {
+  // v2.1 made react-pptx the default. The native engine stays as a fallback and as the
+  // A/B comparison target, but it is no longer what an untouched install gets — so these
+  // assertions follow the product decision instead of guarding the old one.
+  it('defaults to react-pptx', () => {
+    expect(DEFAULT_PPTX_ENGINE).toBe('react-pptx')
   })
 
   it('reads a stored native value', () => {
@@ -24,10 +27,12 @@ describe('1. the default is the built-in engine', () => {
     expect(pptxEngineOf('react-pptx')).toBe('react-pptx')
   })
 
-  it('falls back to native for anything unrecognised', () => {
-    // A settings file from a newer build, a hand-edited value, a missing field.
+  it('falls back to the default for anything unrecognised', () => {
+    // A settings file from a newer build, a hand-edited value, a missing field. The
+    // fallback is DEFAULT_PPTX_ENGINE rather than a hard-coded 'native', so this keeps
+    // holding if the default moves again.
     for (const bad of [undefined, null, '', 'ReactPptx', 'reactpptx', 42, {}, []]) {
-      expect(pptxEngineOf(bad)).toBe('native')
+      expect(pptxEngineOf(bad)).toBe(DEFAULT_PPTX_ENGINE)
     }
   })
 })
@@ -40,18 +45,20 @@ describe('2. the Rust side agrees on the default', () => {
   const types = readCode('src-tauri/src/types.rs')
   const settings = readCode('src-tauri/src/settings.rs')
 
-  it('defaults PptxEngine to Native', () => {
+  it('defaults PptxEngine to ReactPptx', () => {
     const impl = /impl Default for PptxEngine \{([\s\S]*?)\n\}/.exec(types)
     expect(impl).not.toBeNull()
-    expect(impl![1]).toContain('Self::Native')
+    expect(impl![1]).toContain('Self::ReactPptx')
   })
 
-  it('only an explicit reactPptx selects the experimental engine', () => {
-    // Anything else — a missing field, an unknown string — keeps the built-in one.
+  it('only an explicit native value selects the built-in engine', () => {
+    // Anything else — a missing field, an unknown string — keeps the default engine.
+    // Written as the wildcard rather than an enumerated value so a future default change
+    // does not have to touch this branch.
     const block = /value\.get\("pptxEngine"\)[\s\S]*?\n {4}\}/.exec(settings)
     expect(block).not.toBeNull()
-    expect(block![0]).toContain('"reactPptx"')
-    expect(block![0]).toMatch(/_ => crate::types::PptxEngine::Native/)
+    expect(block![0]).toContain('"native"')
+    expect(block![0]).toMatch(/_ => crate::types::PptxEngine::ReactPptx/)
   })
 
   it('carries the field through the patch so the setting can be saved', () => {
@@ -173,13 +180,29 @@ describe('5. every call site passes the engine through', () => {
     })
   }
 
-  it('the settings sheet offers both engines and defaults to native', () => {
+  it('the settings sheet offers both engines, react-pptx first', () => {
     const code = readCode('src/renderer/src/components/Sheets.tsx')
     expect(code).toMatch(/data-testid="pptx-engine"/)
-    expect(code).toContain('内置引擎（默认）')
-    expect(code).toContain('react-pptx（实验）')
-    // The native option must come first: a select shows its first entry by default.
-    expect(code.indexOf('内置引擎（默认）')).toBeLessThan(code.indexOf('react-pptx（实验）'))
+    // Compare the <option> lines, not the first mention of each name: the hint paragraph
+    // above the select also names both engines, and a bare indexOf matches that first.
+    const options = code.split('\n').filter((line) => line.includes('<option value="'))
+    const order = options.map((line) => (/value="([^"]+)"/.exec(line) ?? [])[1])
+    expect(order.indexOf('react-pptx')).toBeGreaterThanOrEqual(0)
+    expect(order.indexOf('native')).toBeGreaterThanOrEqual(0)
+    // react-pptx comes first because it is now the default and a select shows its first
+    // entry when the stored value is absent.
+    expect(order.indexOf('react-pptx')).toBeLessThan(order.indexOf('native'))
+  })
+
+  it('the engine row is reachable from the engine section', () => {
+    // The row was invisible for a whole release: the sheet hides every row whose
+    // data-section does not match the active section, and this one carried no
+    // data-section at all, so it was hidden under all five.
+    const code = readCode('src/renderer/src/components/Sheets.tsx')
+    const row = /<div className="sheet-row" data-section="engine">\s*<div>\s*<label htmlFor="pptx-engine">/.exec(
+      code
+    )
+    expect(row).not.toBeNull()
   })
 
   it('the sheet tells the user a reopen is needed', () => {

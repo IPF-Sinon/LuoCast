@@ -5,6 +5,7 @@ import type { TabItem } from '../lib/tabs'
 import type { SlideModel } from '../lib/pptx/types'
 import { PptxSlideView } from './PptxSlideView'
 import type { ReactPptxSlideTiming } from '../lib/pptx/deck'
+import type { HighlightScanner } from '../lib/pptx/highlight-scan'
 import type { ParsedPresentation } from '@extend-ai/react-pptx'
 import { DocxView } from './DocxView'
 import { useDocx } from '../lib/docx/use-docx'
@@ -107,6 +108,7 @@ interface NativeThumbProps {
   engine?: 'native' | 'react-pptx'
   presentation?: ParsedPresentation
   timing?: ReactPptxSlideTiming[]
+  highlights?: HighlightScanner
 }
 
 /**
@@ -124,7 +126,8 @@ function NativeThumb({
   onSelect,
   engine,
   presentation,
-  timing
+  timing,
+  highlights
 }: NativeThumbProps) {
   return (
     <button
@@ -154,6 +157,7 @@ function NativeThumb({
             engine={engine}
             presentation={presentation}
             timing={timing}
+            highlights={highlights}
           />
         ) : null}
       </div>
@@ -255,6 +259,7 @@ export function ThumbRail({ tab, queue, onSelect }: ThumbRailProps) {
             engine={tab.pptxEngine ?? 'native'}
             presentation={tab.pptxParsed ?? undefined}
             timing={tab.pptxTiming ?? undefined}
+            highlights={tab.pptxHighlights ?? undefined}
           />
         ))}
       </aside>

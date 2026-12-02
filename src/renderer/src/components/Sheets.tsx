@@ -462,22 +462,23 @@ export function SettingsSheet({ open, onClose, onSaved }: SettingsSheetProps) {
             parsed by the time this sheet is reachable, so swapping engines would mean
             re-parsing and losing the current page.
           */}
-          <div className="sheet-row">
+          <div className="sheet-row" data-section="engine">
             <div>
               <label htmlFor="pptx-engine">PPTX 渲染引擎</label>
               <p className="sheet-hint">
-                内置引擎最稳定；react-pptx 为实验特性，文字高亮暂不支持。切换后需重新打开演示文稿生效。
+                react-pptx 为默认引擎；内置引擎为轻量旧版，可作备选。切换后需重新打开演示文稿生效。
               </p>
             </div>
             <select
               id="pptx-engine"
+              className="sheet-select"
               data-testid="pptx-engine"
               value={pptxEngineOf(settings?.pptxEngine)}
               disabled={busy || !settings}
               onChange={(e) => void patch({ pptxEngine: pptxEngineOf(e.target.value) })}
             >
-              <option value="native">内置引擎（默认）</option>
-              <option value="react-pptx">react-pptx（实验）</option>
+              <option value="react-pptx">react-pptx（默认）</option>
+              <option value="native">内置引擎（轻量旧版，备选）</option>
             </select>
           </div>
 

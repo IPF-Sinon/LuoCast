@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import type { HyperlinkAction, SlideModel, SlideTransition } from '../lib/pptx/types'
 import { PptxSlideView } from './PptxSlideView'
 import type { ReactPptxSlideTiming } from '../lib/pptx/deck'
+import type { HighlightScanner } from '../lib/pptx/highlight-scan'
 import type { ParsedPresentation } from '@extend-ai/react-pptx'
 
 interface PptxTransitionProps {
@@ -24,6 +25,8 @@ interface PptxTransitionProps {
   presentation?: ParsedPresentation
   /** Per-slide animation metadata from the library's raw OOXML. */
   timing?: ReactPptxSlideTiming[]
+  /** Reads run-level highlights, which the library does not parse. */
+  highlights?: HighlightScanner
   /** Navigate to a slide by index, for a shape carrying a hyperlink. */
   onNavigateSlide?: (index: number) => void
   /** Follow a hyperlink's built-in action: next, previous, first, last. */
@@ -73,6 +76,7 @@ export function PptxTransition({
   engine,
   presentation,
   timing,
+  highlights,
   onNavigateSlide,
   onNavigateAction,
   onOpenUrl
@@ -132,6 +136,7 @@ export function PptxTransition({
             engine={engine}
             presentation={presentation}
             timing={timing}
+            highlights={highlights}
             onNavigateSlide={onNavigateSlide}
           />
         </div>

@@ -140,14 +140,27 @@ export type PptxEngine = 'native' | 'react-pptx'
 /**
  * Where the engine setting falls back when the stored value is missing or unknown.
  *
- * A settings file written before this field existed has no value at all, and a value this
- * build does not recognise is equally untrustworthy. Both mean the built-in engine.
+ * react-pptx is the default from v2.1. The built-in engine stays selectable: it is the
+ * fallback when react-pptx cannot parse an archive, and the comparison engine when a
+ * page looks wrong.
+ *
+ * A settings file written before this field existed has no value, and a value this build
+ * does not recognise is equally untrustworthy. Both now mean react-pptx, which is a
+ * behaviour change from v2.0.1 — there the built-in engine was the default. The native
+ * engine is still one select away, and it is still what a failed react-pptx parse falls
+ * back to.
  */
-export const DEFAULT_PPTX_ENGINE: PptxEngine = 'native'
+export const DEFAULT_PPTX_ENGINE: PptxEngine = 'react-pptx'
 
-/** Read a stored engine value, refusing anything unrecognised. */
+/**
+ * Read a stored engine value.
+ *
+ * Only the two known engines are accepted. Anything else — a missing field, a value from
+ * a newer build, a hand-edited file — takes the default rather than being passed through
+ * to code that switches on it.
+ */
 export function pptxEngineOf(value: unknown): PptxEngine {
-  return value === 'react-pptx' ? 'react-pptx' : DEFAULT_PPTX_ENGINE
+  return value === 'native' || value === 'react-pptx' ? value : DEFAULT_PPTX_ENGINE
 }
 
 /**

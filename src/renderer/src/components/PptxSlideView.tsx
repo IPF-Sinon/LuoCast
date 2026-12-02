@@ -10,6 +10,7 @@ import type {
 } from '../lib/pptx/types'
 import { evaluateStep } from '../lib/pptx/animations'
 import { syncOverlay, unmirrorText } from '../lib/pptx/rpv-overlay'
+import type { HighlightScanner, HighlightRun } from '../lib/pptx/highlight-scan'
 import { ReactPptxViewer, type ParsedPresentation } from '@extend-ai/react-pptx'
 import { createSampler, easeProgress, pointAt, releaseSampler } from '../lib/pptx/motion-path'
 import { PptxElement } from './PptxElement'
@@ -64,6 +65,13 @@ interface PptxSlideViewProps {
    */
   presentation?: ParsedPresentation
   /**
+   * Reads run-level highlights for this slide, which the library does not parse.
+   *
+   * Passed as a scanner rather than as a list because the deck is scanned lazily: a
+   * 62-page deck should not pay for every slide part before the first paint.
+   */
+  highlights?: HighlightScanner
+  /**
    * Per-slide animation metadata recovered from the library's raw OOXML.
    *
    * Either one slide's entry or the whole deck's, because a caller holding the deck
@@ -103,7 +111,8 @@ export function PptxSlideView({
   onDoubleClick,
   engine = 'native',
   presentation,
-  timing
+  timing,
+  highlights
 }: PptxSlideViewProps) {
   const holderRef = useRef<HTMLDivElement | null>(null)
   const [scale, setScale] = useState(1)
@@ -268,6 +277,7 @@ export function PptxSlideView({
         slide={slide}
         presentation={presentation}
         timing={Array.isArray(timing) ? timing[slide.index] : timing}
+        highlights={highlights}
         step={step}
         showAll={showAll}
         triggerProgress={triggerProgress}
@@ -347,11 +357,13 @@ function ReactPptxSlide({
   onTrigger,
   inkActive,
   onNavigateSlide,
-  onDoubleClick
+  onDoubleClick,
+  highlights
 }: {
   slide: SlideModel
   presentation?: ParsedPresentation
   timing?: { steps: AnimationStep[]; triggers: Record<string, TriggerTrack> }
+  highlights?: HighlightScanner
   step: number
   showAll: boolean
   triggerProgress?: Record<string, number>
@@ -362,6 +374,20 @@ function ReactPptxSlide({
 }): React.JSX.Element {
   const rootRef = useRef<HTMLDivElement | null>(null)
   const [ready, setReady] = useState(false)
+  const [runHighlights, setRunHighlights] = useState<HighlightRun[]>([])
+
+  // The library does not parse a:highlight, so the slide part is scanned for it. This is
+  // what stops page 44's white-on-highlight answer from being white on white.
+  useEffect(() => {
+    if (!highlights) return
+    let cancelled = false
+    void highlights.highlightsFor(slide.index).then((found) => {
+      if (!cancelled) setRunHighlights(found)
+    })
+    return () => {
+      cancelled = true
+    }
+  }, [highlights, slide.index])
 
   // The step state is computed by the native engine, so both renderers agree on what a
   // step means. Falling back to the slide's own steps keeps this working even when the
@@ -395,10 +421,11 @@ function ReactPptxSlide({
       showAll,
       triggerIds,
       inkActive,
-      onTrigger
+      onTrigger,
+      highlights: runHighlights
     })
     unmirrorText(root)
-  }, [state, showAll, triggerIds, inkActive, onTrigger, ready, step])
+  }, [state, showAll, triggerIds, inkActive, onTrigger, ready, step, runHighlights])
 
   if (!presentation) {
     // No parsed deck: nothing can be drawn. Saying so beats an empty white box that

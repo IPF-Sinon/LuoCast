@@ -540,9 +540,10 @@ pub enum PptxEngine {
 
 impl Default for PptxEngine {
     fn default() -> Self {
-        // The built-in engine. Anything else would be an experiment the user did not ask
-        // for, on every deck they open.
-        Self::Native
+        // react-pptx from v2.1. The built-in engine remains selectable: it is both the
+        // fallback when react-pptx cannot parse an archive and the engine to compare
+        // against when a page looks wrong.
+        Self::ReactPptx
     }
 }
 

@@ -21,6 +21,7 @@
  */
 
 import type { AnimationEffect, StepState } from './types'
+import { applyHighlights, type HighlightRun } from './highlight-scan'
 
 /** The attribute react-pptx writes a node id into. */
 export const NODE_ID_ATTR = 'data-rpv-node-id'
@@ -186,6 +187,13 @@ export interface OverlayOptions {
   offsets?: Map<string, { x: number; y: number }>
   /** Shapes that should carry a pointer cursor because they are links or triggers. */
   linkedIds?: Set<string>
+  /**
+   * Run-level highlights for this slide.
+   *
+   * The library does not parse a:highlight, so white text on a highlight renders white on
+   * white. These are read from the slide part and painted onto the spans here.
+   */
+  highlights?: readonly HighlightRun[]
 }
 
 /**
@@ -282,6 +290,11 @@ export function syncOverlay(options: OverlayOptions): void {
     bindTrigger(node, id, options)
   }
 
+  // Run-level highlights belong to the text, not to any one node's step, so they are
+  // applied once per sync rather than inside the per-node loop. The library does not parse
+  // a:highlight at all, and a white run on a grey highlight renders as nothing — page 44's
+  // "考向 2" badge was invisible for exactly this reason.
+  if (options.highlights?.length) applyHighlights(rootNode, options.highlights)
 }
 
 /** Apply an effect's CSS animation without losing an existing transform. */

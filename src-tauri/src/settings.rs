@@ -142,13 +142,13 @@ pub fn parse_settings(value: &serde_json::Value) -> AppSettings {
             _ => crate::types::NavPosition::Side,
         };
     }
-    // Only an explicit "reactPptx" selects the experimental engine. A file written before
-    // this field existed, or one holding a value this build does not know, keeps the
-    // built-in engine — the safe direction to fail in.
+    // An explicit "native" selects the built-in engine; anything else — including a file
+    // written before this field existed — keeps the default, which is react-pptx. The
+    // two known values are mapped explicitly and an unknown one is not passed through.
     if let Some(v) = value.get("pptxEngine").and_then(|v| v.as_str()) {
         out.pptx_engine = match v {
-            "reactPptx" => crate::types::PptxEngine::ReactPptx,
-            _ => crate::types::PptxEngine::Native,
+            "native" => crate::types::PptxEngine::Native,
+            _ => crate::types::PptxEngine::ReactPptx,
         };
     }
     if let Some(v) = value.get("inkOnExit").and_then(|v| v.as_str()) {

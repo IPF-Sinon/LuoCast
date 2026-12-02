@@ -273,6 +273,7 @@ export default function PreviewPage() {
               pptxParsed: loaded.parsed ?? null,
               pptxTiming: loaded.timing ?? null,
               pptxFallbackReason: loaded.fallbackReason ?? null,
+              pptxHighlights: loaded.highlights ?? null,
               pageCount: native.slideCount,
               pageSizes: [{ width: native.slideSize.width, height: native.slideSize.height }],
               hasComplexObjects: deck.hasComplexObjects,
@@ -387,6 +388,7 @@ export default function PreviewPage() {
         pptxParsed: loaded.parsed ?? null,
         pptxTiming: loaded.timing ?? null,
         pptxFallbackReason: loaded.fallbackReason ?? null,
+        pptxHighlights: loaded.highlights ?? null,
         pageCount: native.slideCount,
         pageSizes: [{ width: native.slideSize.width, height: native.slideSize.height }],
         hasComplexObjects: deck.hasComplexObjects,
@@ -781,6 +783,7 @@ export default function PreviewPage() {
                 engine={tab.pptxEngine ?? 'native'}
                 presentation={tab.pptxParsed ?? undefined}
                 timing={tab.pptxTiming ?? undefined}
+                highlights={tab?.pptxHighlights ?? undefined}
                 onDoubleClick={() => void startShow()}
               />
             ) : tab.pdfDoc ? (

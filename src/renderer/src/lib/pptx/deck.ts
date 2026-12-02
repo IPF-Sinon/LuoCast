@@ -21,6 +21,7 @@ import { first } from './xml'
 import { parseRelationships, resolvePartTarget } from './rels'
 import { parseAnimations, parseTriggers } from './animations'
 import { parseTransition } from './transition'
+import { HighlightScanner } from './highlight-scan'
 import { parseXml } from './xml'
 
 interface DeckSource {
@@ -176,6 +177,14 @@ export interface DeckForSettings {
    * native one has no way to tell whether the setting worked.
    */
   fallbackReason?: string
+  /**
+   * Lazily reads run-level highlights for the react-pptx engine.
+   *
+   * Created here because this is the only place that holds the deck id, the theme and a
+   * way to read parts together. The library drops a:highlight, so without this a deck
+   * that sets white text on a highlight renders it invisible.
+   */
+  highlights?: HighlightScanner
 }
 
 /** The deck bytes for react-pptx, as served by the host. */
@@ -223,8 +232,22 @@ export async function loadDeckForSettings(
   source: ReactPptxSource = () => fetchRawDeck(deckId)
 ): Promise<DeckForSettings> {
   const native = await loadNativeDeck(deckId, slidePaths, slideSize, api)
+  const highlights = new HighlightScanner(
+    deckId,
+    native.theme,
+    async (url) => {
+      try {
+        const response = await fetch(url)
+        return response.ok ? await response.text() : null
+      } catch {
+        return null
+      }
+    },
+    (id, part) => api.pptxUrl(id, part)
+  )
+
   const wanted: PptxEngine = engine === 'react-pptx' ? 'react-pptx' : 'native'
-  if (wanted === 'native') return { engine: 'native', native }
+  if (wanted === 'native') return { engine: 'native', native, highlights }
 
   try {
     const loaded = await loadWithReactPptx(source, slideSize)
@@ -235,7 +258,8 @@ export async function loadDeckForSettings(
       engine: 'react-pptx',
       native,
       parsed: loaded.presentation,
-      timing: loaded.timing
+      timing: loaded.timing,
+      highlights
     }
   } catch (error) {
     // Any failure inside the library — a WASM init problem, a format it rejects, a
