@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
-import { readFileSync, existsSync } from 'node:fs'
+import { existsSync } from 'node:fs'
 import { resolve } from 'node:path'
+import { readCode, readSource, repoRoot } from '../helpers/source'
 
 /**
  * The reading workspace must bring its own styles.
@@ -16,12 +17,9 @@ import { resolve } from 'node:path'
  * statement of what it does cover is: the rules exist, they say overflow: auto, and the
  * module that renders the column imports them.
  */
-const root = resolve(__dirname, '../..')
-const read = (p: string): string => readFileSync(resolve(root, p), 'utf8')
-const strip = (css: string): string => css.replace(/\/\*[\s\S]*?\*\//g, '')
 
-const readerCss = strip(read('src/renderer/src/styles/reader.css'))
-const playbackCss = strip(read('src/renderer/src/styles/playback.css'))
+const readerCss = readCode('src/renderer/src/styles/reader.css')
+const playbackCss = readCode('src/renderer/src/styles/playback.css')
 
 /** The declaration block of the rule whose selector is exactly `selector`. */
 function ruleBody(css: string, selector: string): string {
@@ -49,7 +47,7 @@ function ruleBody(css: string, selector: string): string {
 
 describe('the reading workspace styles', () => {
   it('exists as its own stylesheet', () => {
-    expect(existsSync(resolve(root, 'src/renderer/src/styles/reader.css'))).toBe(true)
+    expect(existsSync(resolve(repoRoot, 'src/renderer/src/styles/reader.css'))).toBe(true)
   })
 
   it('gives the column a scroller that actually scrolls', () => {
@@ -78,12 +76,12 @@ describe('the reading workspace styles', () => {
   it('is imported by the module that renders the column', () => {
     // The rules existing is not enough: a stylesheet nothing imports is dead weight, which
     // is precisely how the bug survived review.
-    const inline = read('src/renderer/src/components/InlineReader.tsx')
+    const inline = readSource('src/renderer/src/components/InlineReader.tsx')
     expect(inline).toMatch(/import\s+'\.\.\/styles\/reader\.css'/)
   })
 
   it('is imported by playback too, which draws the same column', () => {
-    const playback = read('src/renderer/src/pages/Playback.tsx')
+    const playback = readSource('src/renderer/src/pages/Playback.tsx')
     expect(playback).toMatch(/import\s+'\.\.\/styles\/reader\.css'/)
   })
 })

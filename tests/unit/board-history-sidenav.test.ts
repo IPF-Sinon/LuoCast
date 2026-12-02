@@ -1,6 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { readFileSync } from 'node:fs'
-import { resolve } from 'node:path'
+import { readSource } from '../helpers/source'
 import {
   canUndo,
   commitHistory,
@@ -20,9 +19,8 @@ import { parsePageJump, pageProgress } from '../../src/renderer/src/components/S
  * gives up on a focused field — is checked by reading the source, because neither is
  * observable without a browser.
  */
-const root = resolve(__dirname, '../..')
-const playback = readFileSync(resolve(root, 'src/renderer/src/pages/Playback.tsx'), 'utf8')
-const sideNav = readFileSync(resolve(root, 'src/renderer/src/components/SideNav.tsx'), 'utf8')
+const playback = readSource('src/renderer/src/pages/Playback.tsx')
+const sideNav = readSource('src/renderer/src/components/SideNav.tsx')
 
 interface Stroke {
   page: number

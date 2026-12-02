@@ -1,7 +1,6 @@
 // @vitest-environment jsdom
 import { describe, expect, it } from 'vitest'
-import { readFileSync } from 'node:fs'
-import { resolve } from 'node:path'
+import { readSource } from '../helpers/source'
 import { parseTextBody } from '../../src/renderer/src/lib/pptx/text'
 import { scaleElementTree } from '../../src/renderer/src/lib/pptx/parser'
 import { resolveBorder, resolveStyleColors } from '../../src/renderer/src/lib/pptx/fill'
@@ -262,12 +261,9 @@ describe('1.4 and 1.1 are CSS and markup rules, asserted against the source', ()
    * element and an overflowing one both measure 0x0. They are asserted against the
    * source with comments stripped, so the test cannot pass on its own prose.
    */
-  const css = readFileSync(resolve(__dirname, '../../src/renderer/src/styles/pptx.css'), 'utf8')
+  const css = readSource('src/renderer/src/styles/pptx.css')
   const cssCode = css.replace(/\/\*[\s\S]*?\*\//g, '')
-  const component = readFileSync(
-    resolve(__dirname, '../../src/renderer/src/components/PptxElement.tsx'),
-    'utf8'
-  )
+  const component = readSource('src/renderer/src/components/PptxElement.tsx')
   const componentCode = component.replace(/\/\*[\s\S]*?\*\//g, '').replace(/\/\/.*$/gm, '')
 
   it('never clips a text box, because PowerPoint grows it instead', () => {

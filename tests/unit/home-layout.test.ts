@@ -1,6 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { readFileSync } from 'node:fs'
-import { resolve } from 'node:path'
+import { readSource } from '../helpers/source'
 
 /**
  * The home page has to fill its row and centre its column inside it.
@@ -17,10 +16,7 @@ import { resolve } from 'node:path'
  * do that, and the explanatory comment beside the fix contains the words "flex: 1", so the
  * test passed with the declaration deleted: it was reading its own prose.
  */
-const source = readFileSync(
-  resolve(__dirname, '../../src/renderer/src/styles/home.css'),
-  'utf8'
-)
+const source = readSource('src/renderer/src/styles/home.css')
 const css = source.replace(/\/\*[\s\S]*?\*\//g, '')
 
 /** The declaration block of the rule whose selector is exactly `selector`. */

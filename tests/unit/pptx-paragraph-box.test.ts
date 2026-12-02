@@ -1,6 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { readFileSync } from 'node:fs'
-import { resolve } from 'node:path'
+import { readSource } from '../helpers/source'
 
 /**
  * A text box is sized to its text, not to the text plus its outer margins.
@@ -15,10 +14,7 @@ import { resolve } from 'node:path'
  * the margins said. Comments are stripped first — the explanatory comment beside this fix
  * mentions marginTop, and a test that reads its own prose passes with the fix deleted.
  */
-const source = readFileSync(
-  resolve(__dirname, '../../src/renderer/src/components/PptxElement.tsx'),
-  'utf8'
-)
+const source = readSource('src/renderer/src/components/PptxElement.tsx')
 const code = source.replace(/\/\*[\s\S]*?\*\//g, '').replace(/\/\/.*$/gm, '')
 
 describe('paragraph box model', () => {
@@ -43,7 +39,7 @@ describe('paragraph box model', () => {
 })
 
 describe('default line height', () => {
-  const text = readFileSync(resolve(__dirname, '../../src/renderer/src/lib/pptx/text.ts'), 'utf8')
+  const text = readSource('src/renderer/src/lib/pptx/text.ts')
   const textCode = text.replace(/\/\*[\s\S]*?\*\//g, '').replace(/\/\/.*$/gm, '')
 
   it('states one rather than leaving it to the browser', () => {

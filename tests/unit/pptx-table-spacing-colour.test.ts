@@ -1,7 +1,6 @@
 // @vitest-environment jsdom
 import { describe, expect, it } from 'vitest'
-import { readFileSync } from 'node:fs'
-import { resolve } from 'node:path'
+import { readCode } from '../helpers/source'
 import { resolveCellBorders, resolveColor } from '../../src/renderer/src/lib/pptx/fill'
 import { SPC_PCT_TO_LINE_HEIGHT, parseLevelStyles } from '../../src/renderer/src/lib/pptx/text-style'
 import { parseTextBody } from '../../src/renderer/src/lib/pptx/text'
@@ -198,11 +197,10 @@ describe('2. line spacing percentage is not doubled', () => {
 
   it('does not use the literal 1.2 anywhere', () => {
     // A stray 1.2 is how the two sites drifted apart before.
-    const root2 = resolve(__dirname, '../..')
     for (const file of ['text.ts', 'text-style.ts']) {
-      const code = readFileSync(resolve(root2, 'src/renderer/src/lib/pptx/' + file), 'utf8')
-        .replace(/\/\*[\s\S]*?\*\//g, '')
-        .replace(/\/\/.*$/gm, '')
+      // readCode strips block comments; the line comments below are this test's own
+      // requirement, because a commented-out 1.2 is exactly what it is looking for.
+      const code = readCode('src/renderer/src/lib/pptx/' + file).replace(/\/\/.*$/gm, '')
       expect(code).not.toMatch(/spcPct[^\n]*\*\s*1\.2\b/)
       expect(code).not.toMatch(/\/\s*100000\)\s*\*\s*1\.2\b/)
     }

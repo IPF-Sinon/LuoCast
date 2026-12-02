@@ -1,19 +1,15 @@
 import { describe, expect, it } from 'vitest'
-import { readFileSync } from 'node:fs'
-import { resolve } from 'node:path'
+import { readCode, readSource } from '../helpers/source'
 
 /**
  * Three things that were reported broken on a real machine, and the CSS or markup that
  * caused each. All three are asserted against the source rather than a rendered box: jsdom
  * does not compute layout, so a rendering test would pass whatever the stylesheet said.
  */
-const root = resolve(__dirname, '../..')
-const read = (p: string): string => readFileSync(resolve(root, p), 'utf8')
-const strip = (css: string): string => css.replace(/\/\*[\s\S]*?\*\//g, '')
 
-const readerCss = strip(read('src/renderer/src/styles/reader.css'))
-const playbackCss = strip(read('src/renderer/src/styles/playback.css'))
-const inline = read('src/renderer/src/components/InlineReader.tsx')
+const readerCss = readCode('src/renderer/src/styles/reader.css')
+const playbackCss = readCode('src/renderer/src/styles/playback.css')
+const inline = readSource('src/renderer/src/components/InlineReader.tsx')
 
 /** The declaration block of the rule whose selector is exactly `selector`. */
 function ruleBody(css: string, selector: string): string {

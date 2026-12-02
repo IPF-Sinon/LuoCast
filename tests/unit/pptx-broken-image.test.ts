@@ -1,7 +1,6 @@
 // @vitest-environment jsdom
 import { describe, expect, it } from 'vitest'
-import { readFileSync } from 'node:fs'
-import { resolve } from 'node:path'
+import { readSource } from '../helpers/source'
 
 /**
  * The broken-image fallback.
@@ -15,8 +14,7 @@ import { resolve } from 'node:path'
  * exported only as a renderer over a parsed element; the meaningful contract is that both
  * picture paths carry the handler, and that the handler hides the element.
  */
-const root = resolve(__dirname, '../..')
-const source = readFileSync(resolve(root, 'src/renderer/src/components/PptxElement.tsx'), 'utf8')
+const source = readSource('src/renderer/src/components/PptxElement.tsx')
 
 /** The body of a top-level function, by brace matching from its declaration. */
 function functionBody(name: string): string {

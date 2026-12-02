@@ -1,6 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { readFileSync } from 'node:fs'
-import { resolve } from 'node:path'
+import { readCode } from '../helpers/source'
 
 /**
  * The reading workspace's own toolbar, which was fixed in the playback view but not here.
@@ -9,12 +8,8 @@ import { resolve } from 'node:path'
  * left alone in the other. The reader is the default surface for DOCX, PDF and XLS, so most
  * of the time this is the toolbar a person actually uses.
  */
-const root = resolve(__dirname, '../..')
-const read = (p: string): string => readFileSync(resolve(root, p), 'utf8')
-const strip = (css: string): string => css.replace(/\/\*[\s\S]*?\*\//g, '')
-
-const inlineReader = strip(read('src/renderer/src/components/InlineReader.tsx'))
-const readerCss = strip(read('src/renderer/src/styles/reader.css'))
+const inlineReader = readCode('src/renderer/src/components/InlineReader.tsx')
+const readerCss = readCode('src/renderer/src/styles/reader.css')
 
 /** The declaration block of the rule whose selector is exactly `selector`. */
 function ruleBody(css: string, selector: string): string {

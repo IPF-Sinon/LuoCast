@@ -1,6 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { readFileSync } from 'node:fs'
-import { resolve } from 'node:path'
+import { readCode, readSource } from '../helpers/source'
 
 /**
  * The bottom bar, as it is now: side paging by default, a smaller themed bar with the page
@@ -15,19 +14,16 @@ import { resolve } from 'node:path'
  * whole UI into the node project, which is why the tests that do that are listed in
  * tsconfig.node.json's exclude list; a text check needs none of that.
  */
-const root = resolve(__dirname, '../..')
 // Normalised to LF before anything looks at it. The CI runner checks out on Windows with
 // CRLF, so a selector written across two lines as 'a,\nb' is 'a,\r\nb' there and
 // indexOf never finds it — the test passed locally on LF and failed only on CI, which is
 // the worst way for a test to be wrong.
-const read = (p: string): string => readFileSync(resolve(root, p), 'utf8').replace(/\r\n/g, '\n')
-const strip = (css: string): string => css.replace(/\/\*[\s\S]*?\*\//g, '')
 
-const readerCss = strip(read('src/renderer/src/styles/reader.css'))
-const playback = read('src/renderer/src/pages/Playback.tsx')
-const toolbar = read('src/renderer/src/components/PlayToolbar.tsx')
-const sheets = read('src/renderer/src/components/Sheets.tsx')
-const store = read('src/renderer/src/store.ts')
+const readerCss = readCode('src/renderer/src/styles/reader.css')
+const playback = readSource('src/renderer/src/pages/Playback.tsx')
+const toolbar = readSource('src/renderer/src/components/PlayToolbar.tsx')
+const sheets = readSource('src/renderer/src/components/Sheets.tsx')
+const store = readSource('src/renderer/src/store.ts')
 
 /** The declaration block of the rule whose selector is exactly `selector`. */
 function ruleBody(css: string, selector: string): string {
@@ -76,8 +72,8 @@ describe('the paging buttons default to the side', () => {
   })
 
   it('is pinned on the Rust side too, default and parse alike', () => {
-    const types = read('src-tauri/src/types.rs')
-    const settings = read('src-tauri/src/settings.rs')
+    const types = readSource('src-tauri/src/types.rs')
+    const settings = readSource('src-tauri/src/settings.rs')
     expect(types).toMatch(/nav_button_position: NavPosition::Side,/)
     expect(settings).toMatch(/"bottom" => crate::types::NavPosition::Bottom,/)
   })

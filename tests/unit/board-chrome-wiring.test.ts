@@ -1,6 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { readFileSync } from 'node:fs'
-import { resolve } from 'node:path'
+import { readCode, readSource } from '../helpers/source'
 
 /**
  * Four interaction faults, all of them things that are present in the source but wired to
@@ -11,12 +10,9 @@ import { resolve } from 'node:path'
  * jsdom does not compute layout or run pointer gestures, so these read the sources. What
  * that covers honestly: the wiring exists and points at the right thing.
  */
-const root = resolve(__dirname, '../..')
-const read = (p: string): string => readFileSync(resolve(root, p), 'utf8')
-const strip = (css: string): string => css.replace(/\/\*[\s\S]*?\*\//g, '')
 
-const playback = read('src/renderer/src/pages/Playback.tsx')
-const readerCss = strip(read('src/renderer/src/styles/reader.css'))
+const playback = readSource('src/renderer/src/pages/Playback.tsx')
+const readerCss = readCode('src/renderer/src/styles/reader.css')
 
 /** The declaration block of the rule whose selector is exactly `selector`. */
 function ruleBody(css: string, selector: string): string {

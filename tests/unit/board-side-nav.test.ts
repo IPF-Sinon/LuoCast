@@ -1,6 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { readFileSync } from 'node:fs'
-import { resolve } from 'node:path'
+import { readCode, readSource } from '../helpers/source'
 import { pageProgress, parsePageJump } from '../../src/renderer/src/components/SideNav'
 import { clampBoardHeight, BOARD_MIN_VH, BOARD_BOTTOM_GAP_PX } from '../../src/renderer/src/components/BoardRoll'
 
@@ -12,14 +11,11 @@ import { clampBoardHeight, BOARD_MIN_VH, BOARD_BOTTOM_GAP_PX } from '../../src/r
  * whatever the stylesheet said, which is exactly the failure mode these rules exist to
  * prevent.
  */
-const root = resolve(__dirname, '../..')
-const read = (p: string): string => readFileSync(resolve(root, p), 'utf8')
-const strip = (css: string): string => css.replace(/\/\*[\s\S]*?\*\//g, '')
 
-const readerCss = strip(read('src/renderer/src/styles/reader.css'))
-const sideNav = read('src/renderer/src/components/SideNav.tsx')
-const whiteboard = read('src/renderer/src/components/Whiteboard.tsx')
-const boardRoll = read('src/renderer/src/components/BoardRoll.tsx')
+const readerCss = readCode('src/renderer/src/styles/reader.css')
+const sideNav = readSource('src/renderer/src/components/SideNav.tsx')
+const whiteboard = readSource('src/renderer/src/components/Whiteboard.tsx')
+const boardRoll = readSource('src/renderer/src/components/BoardRoll.tsx')
 
 /** The declaration block of the rule whose selector is exactly `selector`. */
 function ruleBody(css: string, selector: string): string {

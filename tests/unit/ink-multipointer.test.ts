@@ -1,6 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { readFileSync } from 'node:fs'
-import { resolve } from 'node:path'
+import { readCode } from '../helpers/source'
 import { PointerStrokes } from '../../src/renderer/src/lib/palm'
 import type { InkStroke } from '../../src/shared/types'
 
@@ -142,11 +141,7 @@ describe('2 and 3 are wiring rules, asserted against the components', () => {
    * observed by rendering. They are asserted against the source with comments stripped, so
    * the test cannot pass on its own prose.
    */
-  const root = resolve(__dirname, '../..')
-  const read = (p: string): string =>
-    readFileSync(resolve(root, p), 'utf8')
-      .replace(/\/\*[\s\S]*?\*\//g, '')
-      .replace(/\/\/.*$/gm, '')
+  const stripLineComments = (text: string): string => text.replace(/\/\/.*$/gm, '')
 
   const files = [
     ['InkLayer', 'src/renderer/src/components/InkLayer.tsx'],
@@ -155,7 +150,7 @@ describe('2 and 3 are wiring rules, asserted against the components', () => {
 
   for (const [name, path] of files) {
     describe(name, () => {
-      const code = read(path)
+      const code = stripLineComments(readCode(path))
 
       it('sizes an ordinary eraser stroke from the eraser setting, not the pen', () => {
         // The ring showed one size and the eraser removed another. Both components now

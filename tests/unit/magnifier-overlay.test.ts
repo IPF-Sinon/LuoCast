@@ -1,6 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { readFileSync } from 'node:fs'
-import { resolve } from 'node:path'
+import { readSource } from '../helpers/source'
 
 /**
  * The magnifier overlay's structure.
@@ -11,8 +10,7 @@ import { resolve } from 'node:path'
  * the two the task asked for. Those are structural facts, so they are read from the source
  * rather than rendered — jsdom would not lay any of it out anyway.
  */
-const root = resolve(__dirname, '../..')
-const overlay = readFileSync(resolve(root, 'src/renderer/src/components/MagnifierOverlay.tsx'), 'utf8')
+const overlay = readSource('src/renderer/src/components/MagnifierOverlay.tsx')
 
 describe('the box stays where it is put', () => {
   it('is a rectangle, not a lens that follows the pointer', () => {
@@ -104,7 +102,7 @@ describe('the two sampling paths are kept, not reinvented', () => {
   })
 
   it('keeps the sampling in its own module', () => {
-    const render = readFileSync(resolve(root, 'src/renderer/src/lib/magnifier-render.ts'), 'utf8')
+    const render = readSource('src/renderer/src/lib/magnifier-render.ts')
     expect(render).toMatch(/export function paintBitmapMagnifier/)
     expect(render).toMatch(/export function domMagnifierTransform/)
     // The blit that was already correct: draw the source at its CSS size, scaled by the

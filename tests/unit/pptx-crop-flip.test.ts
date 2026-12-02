@@ -2,8 +2,7 @@
 import { describe, expect, it } from 'vitest'
 import { createElement } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
-import { readFileSync } from 'node:fs'
-import { resolve } from 'node:path'
+import { readSource } from '../helpers/source'
 import { PptxElement } from '../../src/renderer/src/components/PptxElement'
 import type { GroupElement, PictureElement, ShapeElement, SlideElement } from '../../src/renderer/src/lib/pptx/types'
 
@@ -153,8 +152,7 @@ describe('1. a cropped picture is positioned with top/left, not margins', () => 
    * it cannot show that the offset lands in the right place — but it can show which
    * property carries the offset, and that is exactly what was wrong.
    */
-  const root = resolve(__dirname, '../..')
-  const source = readFileSync(resolve(root, 'src/renderer/src/components/PptxElement.tsx'), 'utf8')
+  const source = readSource('src/renderer/src/components/PptxElement.tsx')
   const code = source.replace(/\/\*[\s\S]*?\*\//g, '').replace(/\/\/.*$/gm, '')
 
   function picture(crop?: { left: number; top: number; right: number; bottom: number }): PictureElement {
