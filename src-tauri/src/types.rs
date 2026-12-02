@@ -484,13 +484,20 @@ impl Default for AppSettings {
 
 /// Which renderer draws PPTX slides.
 ///
-/// "native" is the engine this app has been building since v1; "reactPptx" is the
+/// "native" is the engine this app has been building since v1; "react-pptx" is the
 /// library-backed one, kept switchable so a real deck can be compared in both before
-/// either is dropped. Serde renames it to camelCase like every other setting.
+/// either is dropped.
+///
+/// kebab-case, like ReaderBackground, and unlike the camelCase structs: these are setting
+/// values the frontend writes as literals, not field names. The camelCase rename made the
+/// wire form "reactPptx" while the UI sent "react-pptx", so deserialising SettingsPatch
+/// rejected every attempt to pick the library engine and the dropdown never moved.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
+#[serde(rename_all = "kebab-case")]
 pub enum PptxEngine {
     Native,
+    /// The alias keeps a settings.json written by 2.1.x readable.
+    #[serde(alias = "reactPptx")]
     ReactPptx,
 }
 
@@ -648,4 +655,56 @@ pub struct SettingsPatch {
     pub home: Option<HomeConfig>,
     pub window: Option<WindowState>,
     pub pptx_engine: Option<PptxEngine>,
+}
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The engine value the frontend actually sends.
+    ///
+    /// This is the shape that broke: the enum renamed to camelCase, so the wire form was
+    /// "reactPptx" while Sheets.tsx sent "react-pptx". SettingsPatch has no
+    /// deny_unknown_fields, so the mismatch did not raise an error — the field was simply
+    /// dropped, the patch looked empty, and the dropdown snapped back.
+    #[test]
+    fn a_patch_carrying_react_pptx_deserialises() {
+        let patch: SettingsPatch =
+            serde_json::from_str(r#"{"pptxEngine":"react-pptx"}"#).expect("patch parses");
+        assert_eq!(patch.pptx_engine, Some(PptxEngine::ReactPptx));
+    }
+
+    #[test]
+    fn a_patch_carrying_native_deserialises() {
+        let patch: SettingsPatch =
+            serde_json::from_str(r#"{"pptxEngine":"native"}"#).expect("patch parses");
+        assert_eq!(patch.pptx_engine, Some(PptxEngine::Native));
+    }
+
+    /// Both settings files already written by 2.1.x used the camelCase spelling.
+    #[test]
+    fn the_old_camel_case_spelling_still_loads() {
+        let patch: SettingsPatch =
+            serde_json::from_str(r#"{"pptxEngine":"reactPptx"}"#).expect("patch parses");
+        assert_eq!(patch.pptx_engine, Some(PptxEngine::ReactPptx));
+    }
+
+    /// What gets written back must be the spelling the frontend reads.
+    #[test]
+    fn serialising_writes_the_kebab_form() {
+        let json = serde_json::to_string(&PptxEngine::ReactPptx).expect("serialises");
+        assert_eq!(json, r#""react-pptx""#);
+        let json = serde_json::to_string(&PptxEngine::Native).expect("serialises");
+        assert_eq!(json, r#""native""#);
+    }
+
+    /// Every setting enum must round-trip through the literal the frontend uses.
+    #[test]
+    fn the_other_setting_enums_match_the_frontend() {
+        assert_eq!(
+            serde_json::to_string(&ReaderBackground::FollowTheme).unwrap(),
+            r#""follow-theme""#
+        );
+        assert_eq!(serde_json::to_string(&UiFontSize::Small).unwrap(), r#""small""#);
+        assert_eq!(serde_json::to_string(&NavPosition::Side).unwrap(), r#""side""#);
+    }
 }
