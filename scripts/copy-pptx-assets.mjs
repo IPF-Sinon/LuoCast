@@ -12,13 +12,21 @@
  * serve. Copying it to assets/pptx/ and pointing setWasmSource at that exact URL (done
  * in src/renderer/src/main.tsx) is what makes it load at all.
  *
- * The font chunks are copied as-is rather than pruned: unlike pdf.js cmaps, whose names
- * are a stable catalogue, these filenames carry a content hash that changes with every
- * package release, so a keep-list would silently stop matching on the next upgrade and
- * the fonts would fall back to whatever the system has.
+ * The font chunks are NOT copied, and this is deliberate.
+ *
+ * Vite already bundles them. The package reaches each subset through a literal
+ * dynamic import in its own module graph — load: () => import('./arimo-data-XXXX.js') —
+ * so the bundler emits them into assets/ with its own content hash and rewrites the
+ * reference. Copying them into public/ as well therefore produced a second, identical
+ * set that nothing ever requested: 5.6 MB of dead weight in every installer, and the
+ * shipped bundle references only the hashed copies.
+ *
+ * Do not "restore" this. If a future release stops emitting the chunks — check
+ * out/renderer/assets/*-data-*.js after a build — then they will need copying again,
+ * and the build will show it as missing fonts rather than as a silent regression.
  */
 
-import { cpSync, existsSync, mkdirSync, readdirSync, statSync } from 'node:fs'
+import { cpSync, existsSync, mkdirSync, readdirSync, rmSync, statSync } from 'node:fs'
 import { createRequire } from 'node:module'
 import { dirname, join } from 'node:path'
 
@@ -58,23 +66,23 @@ const wasmBytes = statSync(wasmFrom).size
 console.log('[copy-pptx-assets] wasm copied (' + Math.round(wasmBytes / 1024 / 1024) + ' MB)')
 
 /**
- * The font subsets, which the package loads by relative dynamic import.
+ * Remove any font chunks a previous build left behind.
  *
- * Matched on the -data- infix and the .js extension, which is the naming scheme the
- * bundler produces; the hash in the middle is deliberately not matched.
+ * The public dir is not emptied by the build, so a checkout that ran the old script
+ * still holds the copies. Without this they would keep shipping until someone deleted
+ * them by hand, which is exactly the kind of leftover that outlives its reason.
  */
-let fonts = 0
-for (const name of readdirSync(distDir)) {
+let removed = 0
+for (const name of readdirSync(target)) {
   if (!name.endsWith('.js')) continue
   if (!name.includes('-data-')) continue
-  cpSync(join(distDir, name), join(target, name))
-  fonts += 1
+  rmSync(join(target, name), { force: true })
+  removed += 1
 }
-if (fonts === 0) {
-  console.error('[copy-pptx-assets] no font chunks found in ' + distDir)
-  process.exit(1)
+if (removed > 0) {
+  console.log('[copy-pptx-assets] removed ' + removed + ' stale font chunks from public/')
 }
-console.log('[copy-pptx-assets] fonts copied: ' + fonts)
+console.log('[copy-pptx-assets] font chunks skipped: Vite bundles them into assets/')
 
 /**
  * The licence file for the bundled Office fonts.

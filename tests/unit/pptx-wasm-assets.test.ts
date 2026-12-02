@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { existsSync, readFileSync, readdirSync } from 'node:fs'
+import { existsSync, readFileSync, readdirSync, writeFileSync } from 'node:fs'
 import { execFileSync } from 'node:child_process'
 import { createRequire } from 'node:module'
 import { dirname, join, resolve } from 'node:path'
@@ -54,15 +54,42 @@ describe('the pptx parser assets', () => {
     expect(readFileSync(copied).equals(source)).toBe(true)
   })
 
-  it('copies every font subset the package loads by dynamic import', () => {
+  /**
+   * The font subsets are NOT copied, and this test exists to keep it that way.
+   *
+   * Vite already bundles them: the package reaches each one through a literal dynamic
+   * import in its own module graph, so the bundler emits them into assets/ with its own
+   * hash and rewrites the reference. Copying them into public/ as well shipped a second,
+   * byte-different set that nothing ever requested — 5.6 MB in every installer.
+   *
+   * Verified against a real build: out/renderer/assets/*-data-*.js are present after
+   * this change, and the only assets/pptx/ reference in the bundle is the wasm.
+   */
+  it('does not copy the font subsets, because vite already bundles them', () => {
     runCopy()
-    // The package imports './<name>-data-<hash>.js'. The hash changes with every release,
-    // so the copy has to follow the pattern rather than a fixed list.
-    const expected = readdirSync(distDir).filter((n) => n.endsWith('.js') && n.includes('-data-'))
-    expect(expected.length).toBeGreaterThan(0)
-    for (const name of expected) {
-      expect(existsSync(join(publicPptx, name))).toBe(true)
+    const chunks = readdirSync(distDir).filter((n) => n.endsWith('.js') && n.includes('-data-'))
+    // The premise: the package really does have chunks to bundle. If a release stops
+    // shipping them this test should fail loudly rather than quietly pass on an empty list.
+    expect(chunks.length).toBeGreaterThan(0)
+    for (const name of chunks) {
+      expect(existsSync(join(publicPptx, name))).toBe(false)
     }
+  })
+
+  it('removes font chunks a previous build left behind', () => {
+    // The public dir is not emptied by the build, so an older checkout still holds the
+    // copies. Without the sweep they would keep shipping until someone deleted them.
+    const stale = join(publicPptx, 'arimo-data-STALE0000.js')
+    writeFileSync(stale, 'stale')
+    runCopy()
+    expect(existsSync(stale)).toBe(false)
+  })
+
+  it('ships the font licence even though it no longer ships the fonts', () => {
+    // The wasm parser still embeds nothing, but the package's licence file travels with
+    // the redistribution, so dropping it alongside the fonts would be wrong.
+    runCopy()
+    expect(existsSync(join(publicPptx, 'Office-Font-Licenses.txt'))).toBe(true)
   })
 
   it('points the parser at a bundled URL rather than a CDN', () => {

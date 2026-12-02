@@ -454,12 +454,30 @@ function ReactPptxSlide({
         showSlideLabels={false}
         onSlideChange={(index: number) => onNavigateSlide?.(index)}
         onViewportReady={() => setReady(true)}
+        /*
+          Font mapping for a Chinese deck.
+
+          These only matter when the deck names a face this machine does not have. The
+          library's own stack already handles the Latin side well — Times New Roman falls
+          through to Tinos, Calibri to Carlito, and so on — and it keeps the CJK families
+          intact, which is the part that decides where a line breaks.
+
+          Note what is deliberately NOT here: useOfficeFallbacks is left at its default
+          (on). Turning it off would drop "Noto Serif CJK SC" from the SimSun stack, and a
+          serif Chinese face falling through to a sans one is a different set of advance
+          widths — exactly the class of change that made 判 wrap early on page 44. The
+          5.6 MB this task saves comes from the duplicate copy in public/, not from
+          disabling the fallback stacks.
+        */
         fonts={{
           fallbacks: {
             宋体: ['SimSun', 'NSimSun'],
             楷体: ['KaiTi', 'FangSong'],
+            仿宋: ['FangSong', 'FangSong_GB2312', 'SimSun'],
             黑体: ['SimHei', 'Microsoft YaHei'],
-            方正中等线简体: ['SimSun', 'Microsoft YaHei']
+            微软雅黑: ['Microsoft YaHei', 'PingFang SC'],
+            方正中等线简体: ['SimSun', 'Microsoft YaHei'],
+            'Times New Roman': ['Times New Roman', 'Tinos', 'SimSun']
           }
         }}
         // The ink layer owns the pointer while a tool is active, so the viewer must not
