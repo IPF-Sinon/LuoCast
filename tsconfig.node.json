@@ -70,6 +70,7 @@
     "tests/unit/pptx-scale-alpha-select.test.ts",
     "tests/unit/pptx-hyperlink.test.ts",
     "tests/unit/pptx-hyperlink-click.test.ts",
-    "tests/unit/pptx-rpv-overlay.test.ts"
+    "tests/unit/pptx-rpv-overlay.test.ts",
+    "tests/unit/pptx-engine-switch.test.ts"
   ]
 }

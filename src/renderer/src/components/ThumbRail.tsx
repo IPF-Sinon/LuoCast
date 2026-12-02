@@ -4,6 +4,8 @@ import { renderPageToCanvas, type RenderQueue } from '../lib/render'
 import type { TabItem } from '../lib/tabs'
 import type { SlideModel } from '../lib/pptx/types'
 import { PptxSlideView } from './PptxSlideView'
+import type { ReactPptxSlideTiming } from '../lib/pptx/deck'
+import type { ParsedPresentation } from '@extend-ai/react-pptx'
 import { DocxView } from './DocxView'
 import { useDocx } from '../lib/docx/use-docx'
 
@@ -101,6 +103,10 @@ interface NativeThumbProps {
   pageNumber: number
   active: boolean
   onSelect: (pageIndex: number) => void
+  /** Which renderer draws the thumbnail, so the rail matches the stage. */
+  engine?: 'native' | 'react-pptx'
+  presentation?: ParsedPresentation
+  timing?: ReactPptxSlideTiming[]
 }
 
 /**
@@ -110,7 +116,16 @@ interface NativeThumbProps {
  * cheaper than rasterising it: the DOM tree is small and the browser handles the
  * scaling on the compositor.
  */
-function NativeThumb({ deckId, slide, pageNumber, active, onSelect }: NativeThumbProps) {
+function NativeThumb({
+  deckId,
+  slide,
+  pageNumber,
+  active,
+  onSelect,
+  engine,
+  presentation,
+  timing
+}: NativeThumbProps) {
   return (
     <button
       type="button"
@@ -136,6 +151,9 @@ function NativeThumb({ deckId, slide, pageNumber, active, onSelect }: NativeThum
             step={0}
             showAll
             fixedScale={THUMB_WIDTH / slide.size.width}
+            engine={engine}
+            presentation={presentation}
+            timing={timing}
           />
         ) : null}
       </div>
@@ -234,6 +252,9 @@ export function ThumbRail({ tab, queue, onSelect }: ThumbRailProps) {
             pageNumber={i + 1}
             active={i === tab.currentPage}
             onSelect={onSelect}
+            engine={tab.pptxEngine ?? 'native'}
+            presentation={tab.pptxParsed ?? undefined}
+            timing={tab.pptxTiming ?? undefined}
           />
         ))}
       </aside>

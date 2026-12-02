@@ -63,11 +63,21 @@ interface PptxSlideViewProps {
    * strip would otherwise re-parse the whole archive once per slide.
    */
   presentation?: ParsedPresentation
-  /** Per-slide animation metadata recovered from the library's raw OOXML. */
-  timing?: {
-    steps: AnimationStep[]
-    triggers: Record<string, TriggerTrack>
-  }
+  /**
+   * Per-slide animation metadata recovered from the library's raw OOXML.
+   *
+   * Either one slide's entry or the whole deck's, because a caller holding the deck
+   * array would otherwise have to index it at every call site.
+   */
+  timing?:
+    | {
+        steps: AnimationStep[]
+        triggers: Record<string, TriggerTrack>
+      }
+    | Array<{
+        steps: AnimationStep[]
+        triggers: Record<string, TriggerTrack>
+      }>
 }
 
 /**
@@ -257,7 +267,7 @@ export function PptxSlideView({
       <ReactPptxSlide
         slide={slide}
         presentation={presentation}
-        timing={timing}
+        timing={Array.isArray(timing) ? timing[slide.index] : timing}
         step={step}
         showAll={showAll}
         triggerProgress={triggerProgress}

@@ -118,6 +118,36 @@ export interface AppSettings {
   toolbarAutoHide: AutoHideConfig
   /** When the side paging buttons get out of the way during a show. */
   sideNavAutoHide: AutoHideConfig
+  /**
+   * Which engine renders PPTX slides.
+   *
+   * 'native' is the built-in engine. 'react-pptx' is the library-backed one, kept
+   * switchable so a deck can be compared in both. It stays opt-in: it still drops run
+   * highlights, and it has not been checked against a real deck page by page.
+   */
+  pptxEngine: PptxEngine
+}
+
+/**
+ * Which renderer draws PPTX slides.
+ *
+ * The value is stored in settings and read when a deck is opened, so switching it takes
+ * effect on the next open rather than immediately — the deck is already parsed by the
+ * time the user reaches the setting.
+ */
+export type PptxEngine = 'native' | 'react-pptx'
+
+/**
+ * Where the engine setting falls back when the stored value is missing or unknown.
+ *
+ * A settings file written before this field existed has no value at all, and a value this
+ * build does not recognise is equally untrustworthy. Both mean the built-in engine.
+ */
+export const DEFAULT_PPTX_ENGINE: PptxEngine = 'native'
+
+/** Read a stored engine value, refusing anything unrecognised. */
+export function pptxEngineOf(value: unknown): PptxEngine {
+  return value === 'react-pptx' ? 'react-pptx' : DEFAULT_PPTX_ENGINE
 }
 
 /**

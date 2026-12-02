@@ -897,7 +897,15 @@ export default function PlaybackPage() {
         ) : null
       }
       if (isNative) {
-        return tab?.nativeDeck ? <NativePageCanvas deck={tab.nativeDeck} pageIndex={index} /> : null
+        return tab?.nativeDeck ? (
+          <NativePageCanvas
+            deck={tab.nativeDeck}
+            pageIndex={index}
+            engine={tab.pptxEngine ?? 'native'}
+            presentation={tab.pptxParsed ?? undefined}
+            timing={tab.pptxTiming ?? undefined}
+          />
+        ) : null
       }
       if (!doc) return null
       return (
@@ -1102,6 +1110,9 @@ export default function PlaybackPage() {
                 onNavigateSlide={goToSlide}
                 onNavigateAction={followAction}
                 onOpenUrl={openExternal}
+                engine={tab.pptxEngine ?? 'native'}
+                presentation={tab.pptxParsed ?? undefined}
+                timing={tab.pptxTiming ?? undefined}
               />
             ) : (
               <canvas ref={canvasRef} data-testid="playback-canvas" />
@@ -1179,7 +1190,15 @@ export default function PlaybackPage() {
               <DocxView deckId={tab.deckId} pageIndex={pageIndex} fit />
             ) : null
           ) : slide ? (
-            <PptxSlideView slide={slide} step={step} showAll fit />
+            <PptxSlideView
+              slide={slide}
+              step={step}
+              showAll
+              fit
+              engine={tab?.pptxEngine ?? 'native'}
+              presentation={tab?.pptxParsed ?? undefined}
+              timing={tab?.pptxTiming ?? undefined}
+            />
           ) : null}
         </MagnifierOverlay>
       ) : null}

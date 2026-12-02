@@ -2,7 +2,8 @@
 
 import type { InkPage, InkStroke } from '@shared/types'
 import type { PdfDocumentProxyLike } from '../lib/pdf'
-import type { LoadedNativeDeck } from './pptx/deck'
+import type { LoadedNativeDeck, ReactPptxSlideTiming } from './pptx/deck'
+import type { ParsedPresentation } from '@extend-ai/react-pptx'
 
 /**
  * Which renderer backs a tab.
@@ -44,6 +45,25 @@ export interface TabItem {
   pdfDoc: PdfDocumentProxyLike | null
   pdfUrl: string | null
   nativeDeck: LoadedNativeDeck | null
+  /**
+   * Which engine this tab was opened with, decided once at open time.
+   *
+   * Stored per tab rather than read live from settings: the deck is already parsed by the
+   * time the user changes the setting, and swapping engines mid-session would mean
+   * re-parsing and losing the current page. Changing the setting affects the next open.
+   */
+  pptxEngine?: 'native' | 'react-pptx'
+  /**
+   * The parsed presentation, when this tab uses the react-pptx engine.
+   *
+   * Null for the native engine, and also when react-pptx failed and the tab fell back —
+   * in that case pptxEngine is 'native' and this is null.
+   */
+  pptxParsed?: ParsedPresentation | null
+  /** Per-slide animation metadata from the library's raw OOXML, for the same engine. */
+  pptxTiming?: ReactPptxSlideTiming[] | null
+  /** Why the react-pptx engine was abandoned, so the UI can say so. */
+  pptxFallbackReason?: string | null
   ink: InkPage[]
   /**
    * True when annotations have been drawn or cleared but not yet written to disk.

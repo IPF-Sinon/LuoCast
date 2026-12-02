@@ -1,10 +1,11 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { zh } from '@shared/strings.zh'
+import { DEFAULT_PPTX_ENGINE, pptxEngineOf, type PptxEngine } from '@shared/types'
 import { categoryOf, formatLabel } from '@shared/formats'
 import { samePath, useAppStore } from '../store'
 import { loadPdf, preloadPdfjs, readFirstPageSize, readPageSizes } from '../lib/pdf'
 import { RenderQueue } from '../lib/render'
-import { loadNativeDeck } from '../lib/pptx/deck'
+import { loadDeckForSettings } from '../lib/pptx/deck'
 import { forgetDocx, prepareDocx } from '../lib/docx/registry'
 import { forgetSheet, loadSheet } from '../lib/sheet/registry'
 import { DocxView } from '../components/DocxView'
@@ -51,6 +52,14 @@ export default function PreviewPage() {
   const inkBaseline = useRef<Map<string, InkPage[]>>(new Map())
   /** The setting that decides whether closing asks at all. */
   const [inkOnExit, setInkOnExit] = useState<'ask' | 'keep' | 'discard'>('ask')
+  /**
+   * Which engine to open the next deck with.
+   *
+   * Read at open time and stored on the tab, so changing it does not swap the engine out
+   * from under a deck that is already parsed. Defaults to native; anything the settings
+   * file does not say keeps it that way.
+   */
+  const [pptxEngine, setPptxEngine] = useState<PptxEngine>(DEFAULT_PPTX_ENGINE)
   /**
    * The home page configuration.
    *
@@ -247,12 +256,23 @@ export default function PreviewPage() {
             // The archive held no word/document.xml, so there is nothing to draw
             // natively. Fall through to the engine rather than show a blank stage.
           } else {
-            const deck = await loadNativeDeck(native.deckId, native.slidePaths, native.slideSize, platform())
+            const loaded = await loadDeckForSettings(
+              pptxEngine,
+              native.deckId,
+              native.slidePaths,
+              native.slideSize,
+              platform()
+            )
             if (token !== openToken.current) return
+            const deck = loaded.native
             update(tabId, {
               engineMode: 'native-pptx',
               deckId: native.deckId,
               nativeDeck: deck,
+              pptxEngine: loaded.engine,
+              pptxParsed: loaded.parsed ?? null,
+              pptxTiming: loaded.timing ?? null,
+              pptxFallbackReason: loaded.fallbackReason ?? null,
               pageCount: native.slideCount,
               pageSizes: [{ width: native.slideSize.width, height: native.slideSize.height }],
               hasComplexObjects: deck.hasComplexObjects,
@@ -351,11 +371,22 @@ export default function PreviewPage() {
         })
         return
       }
-      const deck = await loadNativeDeck(native.deckId, native.slidePaths, native.slideSize, platform())
+      const loaded = await loadDeckForSettings(
+        pptxEngine,
+        native.deckId,
+        native.slidePaths,
+        native.slideSize,
+        platform()
+      )
+      const deck = loaded.native
       update(tab.tabId, {
         engineMode: 'native-pptx',
         deckId: native.deckId,
         nativeDeck: deck,
+        pptxEngine: loaded.engine,
+        pptxParsed: loaded.parsed ?? null,
+        pptxTiming: loaded.timing ?? null,
+        pptxFallbackReason: loaded.fallbackReason ?? null,
         pageCount: native.slideCount,
         pageSizes: [{ width: native.slideSize.width, height: native.slideSize.height }],
         hasComplexObjects: deck.hasComplexObjects,
@@ -510,6 +541,7 @@ export default function PreviewPage() {
       setFullscreen(boot.fullscreen)
       setRecent(boot.settings.recentFiles)
       setInkOnExit(boot.settings.inkOnExit)
+      setPptxEngine(pptxEngineOf(boot.settings.pptxEngine))
       if (boot.pendingOpenPath) {
         await openFile(boot.pendingOpenPath)
       } else if (useAppStore.getState().tabs.length === 0) {
@@ -746,6 +778,9 @@ export default function PreviewPage() {
                 step={0}
                 showAll
                 fit
+                engine={tab.pptxEngine ?? 'native'}
+                presentation={tab.pptxParsed ?? undefined}
+                timing={tab.pptxTiming ?? undefined}
                 onDoubleClick={() => void startShow()}
               />
             ) : tab.pdfDoc ? (

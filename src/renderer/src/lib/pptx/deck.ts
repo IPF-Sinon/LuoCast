@@ -159,6 +159,95 @@ export async function loadNativeDeck(
     loadSlide
   }
 }
+/** What loadDeckForSettings produced, and which engine actually served it. */
+export interface DeckForSettings {
+  /** The engine that ended up rendering. Not necessarily the one requested. */
+  engine: PptxEngine
+  /** Present for both engines: the native model is what the overlay drives. */
+  native: LoadedNativeDeck
+  /** Present only when the react-pptx engine succeeded. */
+  parsed?: ParsedPresentation
+  /** Per-slide timing from the library's raw OOXML, when react-pptx is in use. */
+  timing?: ReactPptxSlideTiming[]
+  /**
+   * Why the react-pptx attempt was abandoned, when it was.
+   *
+   * Surfaced rather than swallowed: a user who turned the engine on and silently got the
+   * native one has no way to tell whether the setting worked.
+   */
+  fallbackReason?: string
+}
+
+/** The deck bytes for react-pptx, as served by the host. */
+export function rawDeckUrl(deckId: string): string {
+  return 'http://deck.localhost/' + deckId + '/raw'
+}
+
+/**
+ * Fetch a deck's whole archive for the WASM parser.
+ *
+ * Returns null on any failure — a missing route, a non-200, an empty body. The caller
+ * falls back to the native engine rather than showing an error page, because a rendering
+ * preference must never cost the user their document.
+ */
+export async function fetchRawDeck(deckId: string): Promise<Uint8Array | null> {
+  try {
+    const response = await fetch(rawDeckUrl(deckId))
+    if (!response.ok) return null
+    const buffer = await response.arrayBuffer()
+    if (buffer.byteLength === 0) return null
+    return new Uint8Array(buffer)
+  } catch {
+    return null
+  }
+}
+
+/**
+ * Load a deck with whichever engine the settings ask for.
+ *
+ * The native load always happens: it is what every caller already renders, and it is the
+ * fallback if react-pptx cannot parse the archive. Only the extra parse is conditional,
+ * so choosing react-pptx costs one more parse rather than a different code path that
+ * might fail in ways the native one does not.
+ *
+ * Default is native. react-pptx has known gaps — run highlights are dropped and the
+ * flipped-text handling is our own patch on top — so it stays opt-in until a real deck
+ * has been compared page by page.
+ */
+export async function loadDeckForSettings(
+  engine: PptxEngine | undefined,
+  deckId: string,
+  slidePaths: string[],
+  slideSize: Size,
+  api: DeckSource,
+  source: ReactPptxSource = () => fetchRawDeck(deckId)
+): Promise<DeckForSettings> {
+  const native = await loadNativeDeck(deckId, slidePaths, slideSize, api)
+  const wanted: PptxEngine = engine === 'react-pptx' ? 'react-pptx' : 'native'
+  if (wanted === 'native') return { engine: 'native', native }
+
+  try {
+    const loaded = await loadWithReactPptx(source, slideSize)
+    if (!loaded) {
+      return { engine: 'native', native, fallbackReason: '无法读取演示文稿原始数据' }
+    }
+    return {
+      engine: 'react-pptx',
+      native,
+      parsed: loaded.presentation,
+      timing: loaded.timing
+    }
+  } catch (error) {
+    // Any failure inside the library — a WASM init problem, a format it rejects, a
+    // corrupt archive — lands here. The deck still opens, just with the other engine.
+    return {
+      engine: 'native',
+      native,
+      fallbackReason: error instanceof Error ? error.message : String(error)
+    }
+  }
+}
+
 /**
  * ------------------------------------------------------------------ react-pptx
  *

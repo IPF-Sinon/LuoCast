@@ -1,6 +1,8 @@
 import { useEffect, useRef, useState } from 'react'
 import type { HyperlinkAction, SlideModel, SlideTransition } from '../lib/pptx/types'
 import { PptxSlideView } from './PptxSlideView'
+import type { ReactPptxSlideTiming } from '../lib/pptx/deck'
+import type { ParsedPresentation } from '@extend-ai/react-pptx'
 
 interface PptxTransitionProps {
   slide: SlideModel
@@ -16,6 +18,12 @@ interface PptxTransitionProps {
   onTrigger?: (triggerId: string) => void
   /** True when an ink tool is active, so triggers must not swallow clicks. */
   inkActive?: boolean
+  /** Which renderer draws the slides. Both layers use the same one. */
+  engine?: 'native' | 'react-pptx'
+  /** The parsed presentation, required by the react-pptx engine. */
+  presentation?: ParsedPresentation
+  /** Per-slide animation metadata from the library's raw OOXML. */
+  timing?: ReactPptxSlideTiming[]
   /** Navigate to a slide by index, for a shape carrying a hyperlink. */
   onNavigateSlide?: (index: number) => void
   /** Follow a hyperlink's built-in action: next, previous, first, last. */
@@ -62,6 +70,9 @@ export function PptxTransition({
   triggerProgress,
   onTrigger,
   inkActive,
+  engine,
+  presentation,
+  timing,
   onNavigateSlide,
   onNavigateAction,
   onOpenUrl
@@ -114,7 +125,15 @@ export function PptxTransition({
             animationTimingFunction: 'ease-out'
           }}
         >
-          <PptxSlideView slide={outgoing} step={outgoing.steps.length} fit />
+          <PptxSlideView
+            slide={outgoing}
+            step={outgoing.steps.length}
+            fit
+            engine={engine}
+            presentation={presentation}
+            timing={timing}
+            onNavigateSlide={onNavigateSlide}
+          />
         </div>
       ) : null}
 

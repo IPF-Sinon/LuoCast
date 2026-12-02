@@ -121,7 +121,13 @@ export function InlineReader({
       }
       if (isNative) {
         return tab.nativeDeck ? (
-          <NativePageCanvas deck={tab.nativeDeck} pageIndex={index} />
+          <NativePageCanvas
+            deck={tab.nativeDeck}
+            pageIndex={index}
+            engine={tab.pptxEngine ?? 'native'}
+            presentation={tab.pptxParsed ?? undefined}
+            timing={tab.pptxTiming ?? undefined}
+          />
         ) : null
       }
       return tab.pdfDoc ? (

@@ -3,6 +3,8 @@ import type { ReactNode } from 'react'
 import type { CategoryBinding, DocumentCategory, InkStroke } from '@shared/types'
 import { InkLayer } from './InkLayer'
 import { PptxSlideView } from './PptxSlideView'
+import type { ReactPptxSlideTiming } from '../lib/pptx/deck'
+import type { ParsedPresentation } from '@extend-ai/react-pptx'
 import { renderPageToCanvas, type RenderQueue } from '../lib/render'
 import type { PdfDocumentProxyLike } from '../lib/pdf'
 import type { LoadedNativeDeck } from '../lib/pptx/deck'
@@ -586,6 +588,12 @@ export interface NativePageCanvasProps {
   /** The parsed deck; slides are parsed on demand and cached inside it. */
   deck: Pick<LoadedNativeDeck, 'slides' | 'loadSlide'>
   pageIndex: number
+  /** Which renderer draws the slide. Defaults to the built-in engine. */
+  engine?: 'native' | 'react-pptx'
+  /** The parsed presentation, required by the react-pptx engine. */
+  presentation?: ParsedPresentation
+  /** Per-slide animation metadata from the library's raw OOXML. */
+  timing?: ReactPptxSlideTiming[]
 }
 
 /**
@@ -595,7 +603,13 @@ export interface NativePageCanvasProps {
  * been visited is requested here and the component re-renders when it arrives. The
  * column virtualises as well, so only the slides near the viewport are ever parsed.
  */
-export function NativePageCanvas({ deck, pageIndex }: NativePageCanvasProps) {
+export function NativePageCanvas({
+  deck,
+  pageIndex,
+  engine,
+  presentation,
+  timing
+}: NativePageCanvasProps) {
   const [, setTick] = useState(0)
   const slide = deck.slides[pageIndex]
 
@@ -615,7 +629,15 @@ export function NativePageCanvas({ deck, pageIndex }: NativePageCanvasProps) {
   if (!slide) return null
   return (
     <div className="sc-pptx" data-testid="sc-pptx">
-      <PptxSlideView slide={slide} step={0} showAll fit />
+      <PptxSlideView
+        slide={slide}
+        step={0}
+        showAll
+        fit
+        engine={engine}
+        presentation={presentation}
+        timing={timing}
+      />
     </div>
   )
 }

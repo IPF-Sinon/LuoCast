@@ -179,6 +179,12 @@ pub struct AppSettings {
     pub side_nav_auto_hide: AutoHideConfig,
     /// The home page: what it says, what it shows, and whether it is the user's own HTML.
     pub home: HomeConfig,
+    /// Which engine renders PPTX slides.
+    ///
+    /// Defaults to the built-in one. The react-pptx engine is opt-in because it still
+    /// drops run highlights and has not been checked against a real deck page by page;
+    /// making it the default would hand every user those gaps unasked.
+    pub pptx_engine: PptxEngine,
     /// Where the window was and how big it was when it last closed.
     pub window: WindowState,
 }
@@ -514,8 +520,29 @@ impl Default for AppSettings {
             toolbar_auto_hide: AutoHideConfig::delay(AUTO_HIDE_DEFAULT_SECONDS),
             side_nav_auto_hide: AutoHideConfig::never(),
             home: HomeConfig::default(),
+            pptx_engine: PptxEngine::default(),
             window: WindowState::default(),
         }
+    }
+}
+
+/// Which renderer draws PPTX slides.
+///
+/// "native" is the engine this app has been building since v1; "reactPptx" is the
+/// library-backed one, kept switchable so a real deck can be compared in both before
+/// either is dropped. Serde renames it to camelCase like every other setting.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum PptxEngine {
+    Native,
+    ReactPptx,
+}
+
+impl Default for PptxEngine {
+    fn default() -> Self {
+        // The built-in engine. Anything else would be an experiment the user did not ask
+        // for, on every deck they open.
+        Self::Native
     }
 }
 
@@ -671,4 +698,5 @@ pub struct SettingsPatch {
     pub side_nav_auto_hide: Option<AutoHideConfig>,
     pub home: Option<HomeConfig>,
     pub window: Option<WindowState>,
+    pub pptx_engine: Option<PptxEngine>,
 }

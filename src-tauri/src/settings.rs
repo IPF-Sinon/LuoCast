@@ -107,6 +107,9 @@ pub fn apply_patch(current: &mut AppSettings, patch: SettingsPatch) {
     if let Some(v) = patch.window {
         current.window = v;
     }
+    if let Some(v) = patch.pptx_engine {
+        current.pptx_engine = v;
+    }
 }
 
 /// Read settings from arbitrary JSON, keeping a default for anything unusable.
@@ -137,6 +140,15 @@ pub fn parse_settings(value: &serde_json::Value) -> AppSettings {
         out.nav_button_position = match v {
             "bottom" => crate::types::NavPosition::Bottom,
             _ => crate::types::NavPosition::Side,
+        };
+    }
+    // Only an explicit "reactPptx" selects the experimental engine. A file written before
+    // this field existed, or one holding a value this build does not know, keeps the
+    // built-in engine — the safe direction to fail in.
+    if let Some(v) = value.get("pptxEngine").and_then(|v| v.as_str()) {
+        out.pptx_engine = match v {
+            "reactPptx" => crate::types::PptxEngine::ReactPptx,
+            _ => crate::types::PptxEngine::Native,
         };
     }
     if let Some(v) = value.get("inkOnExit").and_then(|v| v.as_str()) {
