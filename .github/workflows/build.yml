@@ -260,7 +260,10 @@ jobs:
             Remove-Item -Recurse -Force 'src-tauri/target/release/bundle/nsis'
             Write-Host 'cleared the previous bundle output'
           }
-          tauri build --bundles nsis 2>&1 | Tee-Object -FilePath tauri-build.log
+          # pnpm exec, not a bare `tauri`: the CLI is a dev dependency, so it lives in
+          # node_modules/.bin and is not on PATH. The version check above already used
+          # pnpm exec; this line was the one place that did not.
+          pnpm exec tauri build --bundles nsis 2>&1 | Tee-Object -FilePath tauri-build.log
           if ($LASTEXITCODE -ne 0) {
             Get-Content tauri-build.log -Tail 80
             throw 'tauri build failed'
