@@ -10,7 +10,6 @@
 //! into paths.rs, and why its tests came with it.
 
 use std::path::{Path, PathBuf};
-use std::sync::{Mutex, OnceLock};
 
 use sha2::{Digest, Sha256};
 

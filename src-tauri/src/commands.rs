@@ -244,7 +244,10 @@ fn open_pdf(app: &AppHandle, path: &str) -> Result<DeckInfo, String> {
 /// OoxmlDocument and this returns None: it still goes through the engine.
 #[tauri::command]
 pub fn open_native(
-    app: AppHandle,
+    // The handle was only needed by the conversion path this command used to fall back to;
+    // every format it accepts now is read directly. Kept in the signature because Tauri's
+    // generated wrapper passes it positionally.
+    _app: AppHandle,
     state: State<'_, AppState>,
     path: String,
 ) -> Option<NativeOpenResult> {

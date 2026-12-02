@@ -21,7 +21,6 @@
 //! - commands     the IPC surface
 
 pub mod commands;
-pub mod convert;
 pub mod deck_id;
 pub mod detect;
 pub mod index_parse;
