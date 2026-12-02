@@ -14,11 +14,18 @@
 .pptx-scale {
   transform-origin: center center;
   will-change: transform;
+  /* The scaled slide is wider than its holder at any scale above 1. Without this the
+     flex parent shrinks it back to the holder's width, and the measurement that decides
+     the scale is then taken from a box already shrunk to fit. */
+  flex-shrink: 0;
 }
 
 .pptx-slide {
   position: relative;
   overflow: hidden;
+  /* Presenting, not editing: a double click must not select a run of text. */
+  user-select: none;
+  -webkit-user-select: none;
   font-family: 'Microsoft YaHei', 'PingFang SC', 'Segoe UI', sans-serif;
   line-height: 1.25;
   color: #1f2937;

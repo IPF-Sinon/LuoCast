@@ -109,9 +109,20 @@ export function PptxTransition({
         </div>
       ) : null}
 
+      {/*
+        The incoming layer keeps its sizing class even when no transition is running.
+
+        It used to be className={outgoing ? 'transition-layer transition-in' : undefined},
+        so in the resting state the div had no size of its own and was simply stretched by
+        the fixed 1280x720 slide inside it. PptxSlideView then measured a box as large as
+        the slide and computed a scale of 1, so a full-screen slide at anything other than
+        exactly 1280x720 overflowed and was clipped on all four sides.
+
+        Only the animation is conditional now. The layer itself is always the full stage.
+      */}
       <div
         key={'in-' + animKey}
-        className={outgoing ? 'transition-layer transition-in' : undefined}
+        className="transition-layer"
         data-testid="transition-in"
         style={
           outgoing && transition

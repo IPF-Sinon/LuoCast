@@ -34,15 +34,42 @@ interface PptxElementProps {
   inheritedFlipV?: boolean
 }
 
-/** CSS value for a paint, including gradients. */
+/**
+ * A colour with an alpha applied, as CSS rgba().
+ *
+ * The alpha has to be folded into the colour rather than set as a separate opacity,
+ * because opacity applies to the element and everything inside it — a shape's text
+ * would fade with its fill. rgba() affects only the fill.
+ */
+function withAlpha(color: string, alpha: number | undefined): string {
+  // Fully opaque needs no rgba: leaving the hex alone keeps the common case unchanged
+  // and the value short. Only a real transparency is worth converting.
+  if (alpha === undefined || alpha >= 1) return color
+  const hex = /^#([0-9a-f]{6})$/i.exec(color)
+  if (!hex) return color
+  const value = parseInt(hex[1], 16)
+  const r = (value >> 16) & 255
+  const g = (value >> 8) & 255
+  const b = value & 255
+  return 'rgba(' + r + ', ' + g + ', ' + b + ', ' + alpha + ')'
+}
+
+/**
+ * CSS value for a paint, including gradients.
+ *
+ * Alpha is honoured. A deck uses a 25% fill as a tint over what is behind it, and
+ * drawing it opaque buried the colour underneath — on page 4 a green-grey became a
+ * near-black blue. The check is `!== undefined` rather than truthy because 0 is a
+ * meaningful alpha: it means fully transparent, not "no alpha".
+ */
 export function paintToCss(paint: Paint | undefined): string {
   if (!paint) return 'transparent'
   if (paint.kind === 'none') return 'transparent'
-  if (paint.kind === 'solid') return paint.color ?? 'transparent'
+  if (paint.kind === 'solid') return withAlpha(paint.color ?? 'transparent', paint.alpha)
   if (paint.kind === 'gradient' && paint.stops && paint.stops.length >= 2) {
     const angle = paint.angle ?? 90
     const stops = paint.stops
-      .map((s) => `${s.color} ${Math.round(s.offset * 100)}%`)
+      .map((s) => `${withAlpha(s.color, s.alpha)} ${Math.round(s.offset * 100)}%`)
       .join(', ')
     return `linear-gradient(${angle}deg, ${stops})`
   }

@@ -8,11 +8,23 @@
   background: #000;
   overflow: hidden;
   cursor: default;
+  /* A show is watched, not edited: a double click on the slide must not select a run of
+     text and leave it highlighted for the audience. */
+  user-select: none;
+  -webkit-user-select: none;
   /* A show arrives rather than snapping into place. Kept deliberately slight: a long
      fade delays the first slide for an audience already looking at the screen, and a
      large scale reads as a zoom rather than as the page settling. 200ms at 0.985 is
      felt more than seen. */
   animation: playback-enter 200ms ease-out both;
+}
+
+/* Typing still has to work: the side pager's jump field lives inside the playback view,
+   and text that cannot be selected cannot be edited either. */
+.playback input,
+.playback textarea {
+  user-select: text;
+  -webkit-user-select: text;
 }
 
 /* Reduced motion keeps the fade and drops the scale: a change of opacity does not

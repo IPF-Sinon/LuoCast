@@ -93,9 +93,14 @@ export function PptxSlideView({
     const holder = holderRef.current
     if (!holder) return
     const measure = (): void => {
-      const rect = holder.getBoundingClientRect()
-      if (rect.width < 8 || rect.height < 8) return
-      const next = Math.min(rect.width / slide.size.width, rect.height / slide.size.height)
+      // clientWidth/Height, not getBoundingClientRect: the incoming layer can be mid
+      // animation, and pptx-tr-zoom-in starts at scale(0.82). getBoundingClientRect
+      // reports the transformed box, so measuring during the animation would compute a
+      // scale from a shrunken rectangle and settle on the wrong value.
+      const width = holder.clientWidth
+      const height = holder.clientHeight
+      if (width < 8 || height < 8) return
+      const next = Math.min(width / slide.size.width, height / slide.size.height)
       setScale(next > 0 ? next : 1)
     }
     measure()
@@ -238,13 +243,42 @@ export function PptxSlideView({
   )
 }
 
-/** Turn a background paint into a CSS value. */
+/** A colour with an alpha folded in, as CSS rgba(). */
+function withAlpha(color: string, alpha: number | undefined): string {
+  // Fully opaque needs no rgba: leaving the hex alone keeps the common case unchanged
+  // and the value short. Only a real transparency is worth converting.
+  if (alpha === undefined || alpha >= 1) return color
+  const hex = /^#([0-9a-f]{6})$/i.exec(color)
+  if (!hex) return color
+  const value = parseInt(hex[1], 16)
+  return (
+    'rgba(' +
+    ((value >> 16) & 255) +
+    ', ' +
+    ((value >> 8) & 255) +
+    ', ' +
+    (value & 255) +
+    ', ' +
+    alpha +
+    ')'
+  )
+}
+
+/**
+ * Turn a background paint into a CSS value.
+ *
+ * A slide background is usually opaque, but it can carry alpha and a gradient's stops
+ * certainly can. Ignoring it here drew a translucent background as solid, which hides
+ * whatever the deck meant to show through.
+ */
 export function paintToCss(paint: SlideModel['background']): string {
   if (!paint) return '#ffffff'
-  if (paint.kind === 'solid') return paint.color ?? '#ffffff'
+  if (paint.kind === 'solid') return withAlpha(paint.color ?? '#ffffff', paint.alpha)
   if (paint.kind === 'gradient' && paint.stops && paint.stops.length >= 2) {
     const angle = paint.angle ?? 90
-    const stops = paint.stops.map((s) => s.color).join(', ')
+    const stops = paint.stops
+      .map((s) => withAlpha(s.color, s.alpha) + ' ' + Math.round(s.offset * 100) + '%')
+      .join(', ')
     return 'linear-gradient(' + angle + 'deg, ' + stops + ')'
   }
   if (paint.kind === 'image' && paint.imageRef) return 'url("' + paint.imageRef + '")'
