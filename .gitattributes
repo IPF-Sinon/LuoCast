@@ -1,0 +1,37 @@
+# Normalise line endings in the repository, not in each test.
+#
+# Windows CI checks files out as CRLF by default (core.autocrlf=true). Tests that assert on
+# source text — "this selector exists", "this call is absent" — compare against strings written
+# with \n, so indexOf finds nothing and the assertion fails on the runner while passing locally.
+#
+# That has now reached CI twice: playback-bar (v1.7.0) and inline-reader-fab (v1.10.0). The
+# second time made the real cause obvious — there was no .gitattributes at all, so every file
+# was checked out with whatever the platform preferred and no test could rely on its own bytes.
+#
+# tests/helpers/source.ts normalises on read, which fixes the assertions that exist today.
+# This file fixes the ones nobody has written yet.
+* text=auto eol=lf
+
+# Binary formats must never be converted; a rewritten .pptx or .png is a corrupted one.
+*.pptx binary
+*.docx binary
+*.xlsx binary
+*.pdf  binary
+*.png  binary
+*.jpg  binary
+*.jpeg binary
+*.gif  binary
+*.ico  binary
+*.webp binary
+*.tiff binary
+*.tif  binary
+*.zip  binary
+*.exe  binary
+*.dll  binary
+*.node binary
+*.woff binary
+*.woff2 binary
+
+# Windows batch files genuinely need CRLF to run.
+*.bat  text eol=crlf
+*.cmd  text eol=crlf
