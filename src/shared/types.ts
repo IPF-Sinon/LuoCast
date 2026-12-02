@@ -61,29 +61,7 @@ export interface ConvertProgress {
   message: string
 }
 
-export type EngineStatus = {
-  available: boolean
-  id: EngineId
-  path: string
-  version: string
-  /** Where the engine came from: bundled, registry, path, custom, com. */
-  origin: 'bundled' | 'installed' | 'path' | 'custom' | 'com' | 'none'
-  detail: string
-}
-
-/** Progress of an on-demand engine download. */
-export interface EngineDownloadProgress {
-  stage: 'downloading' | 'verifying' | 'extracting' | 'done' | 'error'
-  receivedBytes: number
-  totalBytes: number
-  /** 0..1, or -1 when the server did not report a length. */
-  ratio: number
-  message: string
-}
-
 export interface AppSettings {
-  /** Explicit soffice path override, empty means auto. */
-  loPathOverride: string
   /** Slide cache budget in megabytes. */
   cacheBudgetMb: number
   /** Recent files, newest first. */

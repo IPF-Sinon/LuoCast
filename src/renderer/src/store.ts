@@ -1,5 +1,4 @@
 import { create } from 'zustand'
-import type { EngineStatus } from '@shared/types'
 import type { EngineMode, TabItem } from './lib/tabs'
 import { emptyTab } from './lib/tabs'
 
@@ -22,13 +21,11 @@ export function samePath(a: string, b: string): boolean {
 export const DEFAULT_NAV_POSITION: 'bottom' | 'side' = 'side'
 
 interface AppState {
-  engine: EngineStatus | null
   tabs: TabItem[]
   activeTabId: string | null
   /** Global mode, driven by the main process fullscreen state. */
   mode: 'preview' | 'playback'
 
-  setEngine: (engine: EngineStatus | null) => void
   setMode: (mode: 'preview' | 'playback') => void
 
   /** Add a tab, or focus the existing one for the same path. */
@@ -54,12 +51,10 @@ interface AppState {
 let tabSeq = 0
 
 export const useAppStore = create<AppState>((set, get) => ({
-  engine: null,
   tabs: [],
   activeTabId: null,
   mode: 'preview',
 
-  setEngine: (engine) => set({ engine }),
   setMode: (mode) => set({ mode }),
 
   openTab: (filePath) => {

@@ -13,7 +13,7 @@ import type { ParsedPresentation } from '@extend-ai/react-pptx'
  * - pdf:         a PDF opened directly, streamed with no copy
  * - libreoffice: converted to PDF by the bundled engine
  */
-export type EngineMode = 'native-pptx' | 'pdf' | 'libreoffice'
+export type EngineMode = 'native-pptx' | 'pdf'
 
 export type TabStatus = 'loading' | 'head-ready' | 'ready' | 'error'
 
@@ -91,7 +91,7 @@ export function emptyTab(
     kind: 'document',
     title: name,
     deckId: '',
-    engineMode: 'libreoffice',
+    engineMode: 'native-pptx',
     status: 'loading',
     progressRatio: 0,
     progressMessage: '',

@@ -20,9 +20,7 @@
     "test": "vitest run",
     "test:coverage": "vitest run --coverage",
     "e2e": "playwright test",
-    "package": "npm run package:lite",
-    "package:full": "node scripts/set-variant.mjs full && npm run build && tauri build --config src-tauri/tauri.full.conf.json --bundles nsis",
-    "package:lite": "node scripts/set-variant.mjs lite && npm run build && tauri build --config src-tauri/tauri.conf.json --bundles nsis",
+    "package": "npm run build && tauri build --bundles nsis",
     "fixtures": "node scripts/make-fixtures.mjs",
     "tauri:dev": "tauri dev"
   },

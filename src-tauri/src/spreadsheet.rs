@@ -219,7 +219,7 @@ fn deck_id_for(path: &Path) -> String {
     // Bound to a local first: to_string_lossy returns a Cow, and taking a reference to
     // it inline would borrow a temporary that the struct outlives.
     let owned = path.to_string_lossy().to_string();
-    crate::convert::deck_id_for(&crate::convert::SourceKey {
+    crate::deck_id::deck_id_for(&crate::deck_id::SourceKey {
         path: &owned,
         bytes: meta.len(),
         mtime_ms,

@@ -12,6 +12,14 @@ use crate::types::{ContainerKind, DeckKind, FormatInfo};
 /// How many leading bytes are needed to recognise a container.
 const SNIFF_LEN: usize = 4096;
 
+/// Why a binary Word document is refused.
+///
+/// The app renders OOXML only, and the LibreOffice pipeline that used to convert a
+/// binary .doc is gone. The message names the way forward rather than the diagnosis: a
+/// user holding a .doc needs to know what to do, not which converter is missing.
+pub const UNSUPPORTED_LEGACY_DOC: &str =
+    "旧版 Word 文档需要转换才能打开，请用 Word 或 WPS 另存为 .docx 后再试";
+
 /// A ZIP local file header, or a spanned/split marker.
 fn looks_like_zip(head: &[u8]) -> bool {
     head.starts_with(b"PK\x03\x04") || head.starts_with(b"PK\x05\x06") || head.starts_with(b"PK\x07\x08")
@@ -105,7 +113,15 @@ pub fn detect(path: &Path) -> FormatInfo {
                 "pptx" | "pptm" | "ppsx" | "docx" | "docm" | "xlsx" | "xlsm" => {
                     (DeckKind::EncryptedOoxml, true, None)
                 }
-                "doc" | "dot" => (DeckKind::LegacyDoc, false, None),
+                // A binary Word document cannot be opened any more. The native renderer
+                // reads OOXML only, and the LibreOffice pipeline that used to convert
+                // this is gone. Reported as unsupported with a reason that names the way
+                // forward, rather than as a format the app claims to handle.
+                "doc" | "dot" => (
+                    DeckKind::Unsupported,
+                    false,
+                    Some(UNSUPPORTED_LEGACY_DOC.to_string()),
+                ),
                 "xls" | "xlt" | "xla" => (DeckKind::LegacySheet, false, None),
                 _ => (DeckKind::LegacyPpt, false, None),
             }
@@ -133,7 +149,9 @@ pub fn detect(path: &Path) -> FormatInfo {
         DeckKind::Odp => &["odp", "otp"],
         DeckKind::LegacyPpt => &["ppt", "pps", "pot"],
         DeckKind::OoxmlDocument => &["docx", "docm", "dotx"],
-        DeckKind::LegacyDoc => &["doc", "dot"],
+        // LegacyDoc is no longer produced by this function: a binary .doc is reported as
+        // Unsupported now, so its extensions are not listed anywhere.
+        DeckKind::LegacyDoc => &[],
         // A delimited text table is a sheet too, so a .csv is not reported as a file
         // whose name disagrees with its content.
         DeckKind::OoxmlSheet => &["xlsx", "xlsm", "xltx", "csv", "tsv"],

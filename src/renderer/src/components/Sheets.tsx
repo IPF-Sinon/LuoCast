@@ -5,7 +5,6 @@ import type {
   AutoHideMode,
   CategoryBinding,
   DocumentCategory,
-  EngineStatus,
   ReaderBackground,
   UiFontSize
 } from '@shared/types'
@@ -173,8 +172,6 @@ export function SettingsSheet({ open, onClose, onSaved }: SettingsSheetProps) {
   const [settings, setSettings] = useState<AppSettings | null>(null)
   const [busy, setBusy] = useState(false)
   const [section, setSection] = useState('general')
-  /** Which engine is actually in use, so the uninstall button only offers what is ours. */
-  const [engine, setEngine] = useState<EngineStatus | null>(null)
 
   useEffect(() => {
     if (!open) return
@@ -182,16 +179,6 @@ export function SettingsSheet({ open, onClose, onSaved }: SettingsSheetProps) {
     void platform().getSettings().then((value) => {
       if (!cancelled) setSettings(value)
     })
-    // Asked for only when the sheet opens, and a failure is not an error: the engine
-    // status is an optional extra here, and the rest of the sheet works without it.
-    void platform()
-      .engineStatus()
-      .then((value) => {
-        if (!cancelled) setEngine(value)
-      })
-      .catch(() => {
-        // Leave it unknown; the uninstall row simply does not appear.
-      })
     return () => {
       cancelled = true
     }
@@ -243,75 +230,7 @@ export function SettingsSheet({ open, onClose, onSaved }: SettingsSheetProps) {
           </nav>
 
           <div className="sheet-body" data-section-active={section}>
-          <div className="sheet-row" data-section="engine">
-            <div>
-              <label htmlFor="lo-path">{zh.engine.chooseLoPath}</label>
-              <p className="sheet-hint">{settings?.loPathOverride || zh.engine.bundled}</p>
-            </div>
-            <div className="sheet-actions">
-              <button
-                type="button"
-                className="btn"
-                disabled={busy}
-                onClick={async () => {
-                  const picked = await platform().pickLoPath()
-                  if (!picked) return
-                  const status = await platform().setLoPath(picked)
-                  setSettings(await platform().getSettings())
-                  onSaved(await platform().getSettings())
-                  void status
-                }}
-              >
-                选择目录
-              </button>
-              <button
-                type="button"
-                className="btn btn-ghost"
-                disabled={busy || !settings?.loPathOverride}
-                onClick={() => void patch({ loPathOverride: '' })}
-              >
-                清除
-              </button>
-            </div>
-          </div>
 
-          {/* Only offered when the engine in use is the one this app downloaded. A
-              bundled engine, a user-chosen path and a system install are not ours to
-              delete, so the button would either do nothing or break the app. */}
-          {engine?.origin === 'installed' && (
-            <div className="sheet-row" data-section="engine">
-              <div>
-                <label>兼容引擎</label>
-                <p className="sheet-hint">
-                  已下载到本地，删除后需重新下载才能打开旧格式
-                </p>
-              </div>
-              <div className="sheet-actions">
-                <button
-                  type="button"
-                  className="btn btn-ghost"
-                  data-testid="uninstall-engine"
-                  disabled={busy}
-                  onClick={() =>
-                    void (async () => {
-                      setBusy(true)
-                      try {
-                        const next = await platform().uninstallEngine()
-                        setEngine(next)
-                      } catch {
-                        // The shell refused; the status shown is still the truth.
-                        setEngine(await platform().engineStatus())
-                      } finally {
-                        setBusy(false)
-                      }
-                    })()
-                  }
-                >
-                  卸载兼容引擎
-                </button>
-              </div>
-            </div>
-          )}
 
           <div className="sheet-row" data-section="general">
             <div>

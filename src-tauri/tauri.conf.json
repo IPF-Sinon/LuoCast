@@ -38,9 +38,6 @@
       "icons/128x128@2x.png",
       "icons/icon.ico"
     ],
-    "resources": [
-      "../resources/engine.json"
-    ],
     "windows": {
       "nsis": {
         "installMode": "currentUser",

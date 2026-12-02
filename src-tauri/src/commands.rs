@@ -10,7 +10,7 @@ use std::sync::Mutex;
 use tauri::{AppHandle, Emitter, Manager, State};
 
 use crate::types::*;
-use crate::{convert, engine_download, engine_resolve, index_parse, ink, paths, settings, zip_vfs};
+use crate::{deck_id, index_parse, ink, paths, settings, zip_vfs};
 
 /// The part that makes an archive a Word document rather than a deck.
 const WORD_MAIN_PART: &str = "word/document.xml";
@@ -126,38 +126,113 @@ fn emit_progress(app: &AppHandle, stage: ConvertStage, ratio: f64, message: &str
     );
 }
 
-/// Open a deck, converting it when the format needs it.
+/// Open a PDF.
 ///
-/// Async on purpose: a conversion takes tens of seconds, and a synchronous command
-/// runs on the main thread, so the window would freeze and stop painting for the whole
-/// conversion. The work itself goes to the blocking pool, which is where a
-/// long-running child process belongs.
+/// This used to be the LibreOffice pipeline: it converted a legacy deck to PDF and
+/// cached the result. That pipeline is gone, but one thing it did was never conversion
+/// at all — a PDF was simply copied into the cache so the deck:// route could serve it
+/// from the same layout every other deck uses.
+///
+/// So the command survives, narrowed to that one job. Dropping it entirely would have
+/// taken PDF support with it, and tauri.conf.json still registers .pdf as a file this
+/// app opens: a double-click would have started the app and then done nothing, which is
+/// the hardest kind of failure to diagnose.
+///
+/// Everything else is refused with a message that says what to do instead. A silent
+/// failure here is what the old engine-download prompt existed to paper over.
 #[tauri::command]
 pub async fn open(app: AppHandle, path: String) -> OpenResult {
-    emit_progress(&app, ConvertStage::Probe, 0.05, "正在识别文件", "");
-    emit_progress(&app, ConvertStage::Convert, 0.15, "正在转换", "");
-
     let worker_app = app.clone();
-    let result = tauri::async_runtime::spawn_blocking(move || convert::open_deck(&worker_app, &path))
-        .await;
+    let result = tauri::async_runtime::spawn_blocking(move || open_pdf(&worker_app, &path)).await;
 
     match result {
-        Ok(Ok(info)) => {
-            emit_progress(&app, ConvertStage::Done, 1.0, "完成", &info.deck_id);
-            OpenResult::ok(info)
-        }
-        Ok(Err(message)) => {
-            emit_progress(&app, ConvertStage::Failed, 0.0, &message, "");
-            OpenResult::err("open-failed", message)
-        }
-        Err(err) => {
-            let message = format!("转换任务异常结束：{err}");
-            emit_progress(&app, ConvertStage::Failed, 0.0, &message, "");
-            OpenResult::err("open-failed", message)
-        }
+        Ok(Ok(info)) => OpenResult::ok(info),
+        Ok(Err(message)) => OpenResult::err("open-failed", message),
+        Err(err) => OpenResult::err("open-failed", format!("打开任务异常结束：{err}")),
     }
 }
 
+/// Copy a PDF into the deck cache and describe it.
+///
+/// The only format this accepts. A legacy .ppt/.doc/.xls and an .odp/.otp all reach
+/// here when the native paths decline them, and every one of them needs a converter
+/// this build no longer has.
+fn open_pdf(app: &AppHandle, path: &str) -> Result<DeckInfo, String> {
+    let source = std::path::Path::new(path);
+    let meta = std::fs::metadata(source).map_err(|err| match err.kind() {
+        std::io::ErrorKind::NotFound => format!("文件不存在：{}", source.display()),
+        std::io::ErrorKind::PermissionDenied => format!("没有读取权限：{}", source.display()),
+        _ => format!("无法读取文件：{err}"),
+    })?;
+    if !meta.is_file() {
+        return Err(format!("不是一个文件：{}", source.display()));
+    }
+    if meta.len() == 0 {
+        return Err("文件是空的".to_string());
+    }
+
+    let format = crate::detect::detect(source);
+    if format.kind != DeckKind::Pdf {
+        // The guidance matters more than the diagnosis: the user has a file this app
+        // can no longer open, and the only way forward is to re-save it.
+        return Err(match format.kind {
+            DeckKind::LegacyPpt | DeckKind::Odp => {
+                "此格式需要转换才能打开，请用 PowerPoint 或 WPS 另存为 .pptx 后再试".to_string()
+            }
+            DeckKind::LegacyDoc => {
+                "此格式需要转换才能打开，请用 Word 或 WPS 另存为 .docx 后再试".to_string()
+            }
+            DeckKind::LegacySheet => {
+                "此格式需要转换才能打开，请用 Excel 或 WPS 另存为 .xlsx 后再试".to_string()
+            }
+            DeckKind::EncryptedOoxml => {
+                "这个文件已加密，请先在 PowerPoint 中取消密码保护后再打开".to_string()
+            }
+            _ => format
+                .reason
+                .clone()
+                .unwrap_or_else(|| "此格式无法直接打开".to_string()),
+        });
+    }
+
+    let mtime_ms = meta
+        .modified()
+        .ok()
+        .and_then(|time| time.duration_since(std::time::UNIX_EPOCH).ok())
+        .map(|delta| delta.as_millis() as f64)
+        .unwrap_or(0.0);
+    let deck_id = crate::deck_id::deck_id_for(&crate::deck_id::SourceKey {
+        path,
+        bytes: meta.len(),
+        mtime_ms,
+    });
+
+    let cache_root = crate::paths::cache_dir(app);
+    crate::paths::ensure_dir(&cache_root).map_err(|err| format!("无法创建缓存目录：{err}"))?;
+    let cache_dir = crate::deck_id::cache_dir_for(&cache_root, &deck_id);
+    crate::paths::ensure_dir(&cache_dir).map_err(|err| format!("无法创建缓存目录：{err}"))?;
+    let pdf_path = crate::deck_id::pdf_path_for(&cache_root, &deck_id);
+
+    // Copying rather than linking keeps one layout for every format, which is what the
+    // deck:// route assumes.
+    std::fs::copy(source, &pdf_path).map_err(|err| format!("无法读取 PDF：{err}"))?;
+
+    Ok(DeckInfo {
+        deck_id,
+        source_path: path.to_string(),
+        source_bytes: meta.len(),
+        source_mtime_ms: mtime_ms,
+        format,
+        page_count: 0,
+        page_sizes: Vec::new(),
+        engine: EngineId::None,
+        engine_path: String::new(),
+        convert_ms: 0.0,
+        cached: false,
+        mixed_aspect: false,
+        warnings: Vec::new(),
+    })
+}
 /// Open an OOXML file natively: a presentation, or a Word document.
 ///
 /// Both are ZIP containers served through the same pptx:// scheme, so a .docx
@@ -240,7 +315,7 @@ pub fn open_native(
         .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
         .map(|d| d.as_millis() as f64)
         .unwrap_or(0.0);
-    let deck_id = convert::deck_id_for(&convert::SourceKey {
+    let deck_id = deck_id::deck_id_for(&deck_id::SourceKey {
         path: &path,
         bytes: meta.len(),
         mtime_ms,
@@ -306,16 +381,10 @@ pub async fn open_spreadsheet(
 }
 
 #[tauri::command]
-pub fn cancel_open() {
-    // Conversion cancellation is handled inside the pipeline; nothing to do here yet.
-}
-
-#[tauri::command]
 pub fn close_deck(state: State<'_, AppState>, deck_id: String) {
     if let Ok(mut decks) = state.native_decks.lock() {
         decks.remove(&deck_id);
     }
-    convert::close_deck(&deck_id);
 }
 
 #[tauri::command]
@@ -521,185 +590,6 @@ pub fn bootstrap(app: AppHandle, state: State<'_, AppState>) -> BootstrapInfo {
     }
 }
 
-// ------------------------------------------------------------------ engine
-
-#[tauri::command]
-pub fn engine_status(app: AppHandle) -> EngineStatus {
-    engine_resolve::resolve_engine(&app)
-}
-
-/// Remove the on-demand engine the app downloaded for itself.
-///
-/// Only the copy under the app's own data directory is ever deleted. A bundled engine, one
-/// the user pointed at with a path, or a system install found on PATH is not ours to
-/// remove: deleting any of those would either break the build the user installed or reach
-/// outside the app's data folder. The origin in the status decides, not the path alone.
-#[tauri::command]
-pub fn uninstall_engine(app: AppHandle) -> Result<EngineStatus, String> {
-    let status = engine_resolve::resolve_engine(&app);
-    if status.origin != crate::types::EngineOrigin::Installed {
-        return Err(match status.origin {
-            crate::types::EngineOrigin::None => "没有可卸载的兼容引擎".to_string(),
-            _ => "当前兼容引擎不是按需下载的，无法在此卸载".to_string(),
-        });
-    }
-
-    let dir = paths::downloaded_engine_dir(&app);
-    // Refuse to recurse into anything that is not the expected folder: this is a delete of
-    // a whole tree, and a bad path here would be unrecoverable.
-    if dir.file_name().and_then(|n| n.to_str()) != Some("lo") {
-        return Err("兼容引擎目录异常，已取消卸载".to_string());
-    }
-    if dir.exists() {
-        std::fs::remove_dir_all(&dir).map_err(|err| format!("无法删除兼容引擎：{err}"))?;
-    }
-
-    // The resolution is cached, so the new state is what the UI is told.
-    Ok(engine_resolve::resolve_engine(&app))
-}
-
-#[tauri::command]
-pub fn engine_variant() -> EngineVariant {
-    // The lite build ships without the engine; the variant is baked in at build time.
-    let variant = option_env!("PPT_VARIANT").unwrap_or("lite").to_string();
-    EngineVariant {
-        variant,
-        engine_bytes: 0,
-    }
-}
-
-#[tauri::command]
-pub fn set_lo_path(app: AppHandle, path: String) -> EngineStatus {
-    settings::save(
-        &app,
-        SettingsPatch {
-            lo_path_override: Some(path),
-            ..Default::default()
-        },
-    );
-    engine_resolve::resolve_engine(&app)
-}
-
-#[tauri::command]
-pub async fn pick_lo_path() -> Option<String> {
-    // Same reason as the other pickers: the folder dialog is modal and pumps its own
-    // message loop, so calling it on the main thread freezes the window until it closes.
-    tauri::async_runtime::spawn_blocking(|| {
-        rfd::FileDialog::new()
-            .pick_folder()
-            .map(|p| p.to_string_lossy().to_string())
-    })
-    .await
-    .ok()
-    .flatten()
-}
-
-/// The engine package this build can download.
-#[derive(Debug, Clone)]
-pub struct EngineSource {
-    pub url: String,
-    pub sha256: String,
-    pub bytes: u64,
-}
-
-/// Locate the engine manifest, preferring the copy shipped beside the binary.
-///
-/// The download details used to be compile-time environment variables, and no build ever
-/// set them, so every release told the user there was no download address while one was
-/// in fact published. Reading the manifest at runtime is what makes the answer depend on
-/// the artifact rather than on how it happened to be compiled.
-pub fn engine_manifest(app: &AppHandle) -> Option<serde_json::Value> {
-    let mut candidates: Vec<std::path::PathBuf> = Vec::new();
-    if let Ok(dir) = app.path().resource_dir() {
-        candidates.push(dir.join("resources").join("engine.json"));
-        candidates.push(dir.join("engine.json"));
-    }
-    // A development run has no resource directory; the manifest sits above the crate.
-    candidates.push(
-        std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../resources/engine.json"),
-    );
-    for path in candidates {
-        let Ok(text) = std::fs::read_to_string(&path) else {
-            continue;
-        };
-        if let Ok(value) = serde_json::from_str::<serde_json::Value>(&text) {
-            return Some(value);
-        }
-    }
-    // Last resort: the copy compiled into the binary.
-    //
-    // Without this a portable build is not portable — the manifest was a separate file that
-    // had to travel beside the .exe, which forced the release to ship a zip for something
-    // that is meant to be one file you can copy to a USB stick and run.
-    serde_json::from_str::<serde_json::Value>(BUNDLED_ENGINE_MANIFEST).ok()
-}
-
-/// The manifest as it was at build time.
-///
-/// Embedded rather than read so a single .exe is self-sufficient. A copy beside the binary
-/// still wins, which is what lets a release override the address without a rebuild.
-const BUNDLED_ENGINE_MANIFEST: &str = include_str!("../../resources/engine.json");
-
-/// Read a download source out of a manifest value.
-///
-/// Split from the file lookup so the parsing rules can be tested without an app handle.
-pub fn engine_source_from(manifest: &serde_json::Value) -> Result<EngineSource, String> {
-    let field = |name: &str| -> String {
-        manifest
-            .get(name)
-            .and_then(|v| v.as_str())
-            .unwrap_or_default()
-            .to_string()
-    };
-    let url = field("engineZipUrl");
-    if url.is_empty() {
-        return Err("此版本不包含引擎下载地址".into());
-    }
-    Ok(EngineSource {
-        url,
-        sha256: field("engineZipSha256"),
-        bytes: manifest
-            .get("engineZipBytes")
-            .and_then(|v| v.as_u64())
-            .unwrap_or(0),
-    })
-}
-
-/// The download source for the engine, or the reason there is none.
-pub fn engine_source(app: &AppHandle) -> Result<EngineSource, String> {
-    let manifest = engine_manifest(app)
-        .ok_or_else(|| "此版本不包含引擎清单，无法下载兼容引擎".to_string())?;
-    engine_source_from(&manifest)
-}
-
-#[tauri::command]
-pub async fn engine_download(app: AppHandle) -> Result<String, String> {
-    let source = engine_source(&app)?;
-    let target = paths::downloaded_engine_dir(&app);
-    engine_download::download_engine(
-        &app,
-        &engine_download::DownloadRequest {
-            url: &source.url,
-            sha256: &source.sha256,
-            bytes: source.bytes,
-            target_dir: &target,
-        },
-    )?;
-    Ok("引擎已就绪".into())
-}
-
-#[tauri::command]
-pub fn engine_download_cancel() {
-    // Cancellation is observed by the download loop; nothing else to do.
-}
-
-#[tauri::command]
-pub fn recheck_engine(app: AppHandle) -> EngineStatus {
-    // Must bypass the cache: the whole point of the button is to re-probe after the
-    // user installs or points at an engine.
-    engine_resolve::resolve_engine_fresh(&app)
-}
-
 // ------------------------------------------------------------------ shell
 
 #[tauri::command]
@@ -719,7 +609,7 @@ pub fn reveal_cache(app: AppHandle) -> Result<(), String> {
 
 #[tauri::command]
 pub fn clear_cache(app: AppHandle) -> Result<(), String> {
-    convert::clear_cache(&app)
+    deck_id::clear_cache_dir(&paths::cache_dir(&app))
 }
 
 /// Open a URL in the user's default browser.
@@ -859,36 +749,4 @@ mod native_open_tests {
     }
 }
 
-#[cfg(test)]
-mod engine_source_tests {
-    use super::*;
 
-    #[test]
-    fn a_manifest_without_a_url_says_so() {
-        // This is the message the user sees; an empty field must not look like a bug.
-        let manifest = serde_json::json!({ "engineZipUrl": "", "engineZipSha256": "" });
-        let err = engine_source_from(&manifest).unwrap_err();
-        assert!(err.contains("不包含引擎下载地址"));
-    }
-
-    #[test]
-    fn a_full_manifest_yields_the_download_details() {
-        let manifest = serde_json::json!({
-            "engineZipUrl": "https://example.invalid/engine.zip",
-            "engineZipSha256": "abc123",
-            "engineZipBytes": 155499416
-        });
-        let source = engine_source_from(&manifest).unwrap();
-        assert_eq!(source.url, "https://example.invalid/engine.zip");
-        assert_eq!(source.sha256, "abc123");
-        assert_eq!(source.bytes, 155499416);
-    }
-
-    #[test]
-    fn a_missing_size_is_zero_not_a_panic() {
-        let manifest = serde_json::json!({ "engineZipUrl": "https://example.invalid/e.zip" });
-        let source = engine_source_from(&manifest).unwrap();
-        assert_eq!(source.bytes, 0);
-        assert!(source.sha256.is_empty());
-    }
-}

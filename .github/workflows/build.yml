@@ -139,53 +139,37 @@ jobs:
         run: pnpm test
 
   config:
-    name: validate tauri configs
+    name: validate tauri config
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@v7.0.1
 
-      # The two configs are the whole packaging contract, and both ways they can
-      # break are silent until a Windows build has already been paid for: an
-      # invalid bundle target, and the full config losing its engine mapping.
-      - name: Assert the variant configs
+      # The config is the packaging contract, and both ways it can break are silent
+      # until a Windows build has already been paid for: an invalid bundle target, and
+      # a mainBinaryName that makes the installer write the wrong executable.
+      - name: Assert the config
         run: |
           node --input-type=module <<'EOF'
           import { readFileSync } from 'node:fs'
 
-          const read = (p) => JSON.parse(readFileSync(p, 'utf8'))
-          const lite = read('src-tauri/tauri.conf.json')
-          const full = read('src-tauri/tauri.full.conf.json')
+          const conf = JSON.parse(readFileSync('src-tauri/tauri.conf.json', 'utf8'))
           const problems = []
 
           // Tauri 2 rejects any target outside this set while parsing the config,
           // so a "zip" target here would fail the build rather than make a zip.
           const VALID = ['deb', 'rpm', 'appimage', 'pacman', 'msi', 'nsis', 'app', 'dmg']
-          const targets = (lite.bundle?.targets ?? []).map((t) => String(t).toLowerCase())
+          const targets = (conf.bundle?.targets ?? []).map((t) => String(t).toLowerCase())
           for (const t of targets) {
-            if (!VALID.includes(t)) problems.push('lite bundle target "' + t + '" is not a Tauri 2 target')
+            if (!VALID.includes(t)) problems.push('bundle target "' + t + '" is not a Tauri 2 target')
           }
-          if (!targets.includes('nsis')) problems.push('lite build must produce an NSIS installer')
+          if (!targets.includes('nsis')) problems.push('the build must produce an NSIS installer')
 
-          // Lite must carry no engine; that is the entire point of the variant. It does
-          // carry the engine manifest, because that file is how a lite install knows
-          // where to download one — banning all resources banned the fix.
-          const res = lite.bundle?.resources
-          const entries = res === undefined
-            ? []
-            : Array.isArray(res)
-              ? res
-              : Object.values(res)
-          const engineEntry = entries.find((e) => String(e).includes('resources/lo'))
-          if (engineEntry) {
-            problems.push('lite config must not bundle the engine, found ' + JSON.stringify(engineEntry))
-          }
-
-          if (lite.mainBinaryName !== 'LuoCast') {
+          if (conf.mainBinaryName !== 'LuoCast') {
             problems.push('mainBinaryName must be LuoCast so the installer writes LuoCast.exe')
           }
 
-          const nsis = lite.bundle?.windows?.nsis ?? {}
+          const nsis = conf.bundle?.windows?.nsis ?? {}
           if (nsis.installMode !== 'currentUser') {
             problems.push('NSIS installMode must be currentUser, found ' + JSON.stringify(nsis.installMode))
           }
@@ -193,41 +177,33 @@ jobs:
             if (!(nsis.languages ?? []).includes(lang)) problems.push('NSIS languages must include ' + lang)
           }
 
-          // The full config is a merge patch, so it only carries the engine.
-          // engine_resolve looks for resource_dir()/lo/program/soffice.com, and on
-          // Windows the resource dir is the install dir, so the mapping must land
-          // the tree under "lo".
-          const fullRes = full.bundle?.resources
-          if (!fullRes || Array.isArray(fullRes)) {
-            problems.push('full config must map resources as an object, found ' + JSON.stringify(fullRes))
-          } else {
-            if (!Object.values(fullRes).includes('lo')) {
-              problems.push('full config must map the engine tree to "lo", found ' + JSON.stringify(Object.values(fullRes)))
-            }
-            if (!Object.keys(fullRes).includes('../resources/lo')) {
-              problems.push('full config must source the engine from ../resources/lo, found ' + JSON.stringify(Object.keys(fullRes)))
-            }
+          // The engine manifest is gone, so nothing may reference it. A leftover entry
+          // would fail the build with a missing-resource error that reads like a typo.
+          const res = conf.bundle?.resources
+          const entries = res === undefined ? [] : Array.isArray(res) ? res : Object.values(res)
+          const engineEntry = entries.find((e) => String(e).includes('engine.json'))
+          if (engineEntry) {
+            problems.push('the engine manifest is no longer shipped, found ' + JSON.stringify(engineEntry))
           }
 
           if (problems.length > 0) {
             for (const p of problems) console.error('::error::' + p)
             process.exit(1)
           }
-          console.log('tauri configs are consistent')
+          console.log('tauri config is consistent')
           EOF
-
   package:
     name: package windows
-    # Two installers are slow and only meaningful on the migration branch, so pull
-    # requests run the config check above without paying for them.
+    # An installer build is slow, so pull requests run the config check above without
+    # paying for it.
     if: github.event_name != 'pull_request'
     runs-on: windows-latest
-    timeout-minutes: 90
+    timeout-minutes: 60
     steps:
       - uses: actions/checkout@v7.0.1
 
       # This job does not depend on the version job, so needs.version is empty here and the
-      # artifact names came out as "LuoCast--x64-lite-Setup.exe". The version comes from
+      # artifact names came out as "LuoCast--x64-Setup.exe". The version comes from
       # package.json instead: same value, and available without a dependency edge that would
       # serialise two slow jobs.
       - name: Read the app version
@@ -258,225 +234,62 @@ jobs:
           key: tauri-package-${{ hashFiles('src-tauri/Cargo.toml', 'src-tauri/build.rs') }}
           restore-keys: tauri-package-
 
-      # The unpacked engine tree is what the full installer bundles. Cached so a
-      # rerun does not have to unpack the LibreOffice payload again.
-      - name: Restore bundled engine
-        uses: actions/cache@v5
-        with:
-          path: resources/lo
-          key: tauri-lo-tree-${{ hashFiles('resources/engine.json', 'scripts/prune-engine.ps1', 'scripts/build-engine.ps1') }}
-          restore-keys: tauri-lo-tree-
-
       - run: pnpm install --frozen-lockfile
 
       - name: Build frontend
         run: pnpm build
 
-      # The CLI ships as an npm package with a prebuilt binary. Installing it from
-      # source took about twelve minutes a run, and cargo-binstall does not start on
-      # this image, so the package is the reliable path.
-      #
-      # It is installed in its own directory: running npm install at the repo root
-      # fails with EUNSUPPORTEDPROTOCOL because the workspace packages use the
-      # "workspace:*" protocol, which npm cannot resolve.
       - name: Install Tauri CLI
         shell: pwsh
         run: |
-          New-Item -ItemType Directory -Force -Path "$env:RUNNER_TEMP\tauri-cli" | Out-Null
-          Push-Location "$env:RUNNER_TEMP\tauri-cli"
-          Set-Content -Path package.json -Value '{"name":"cli","private":true}'
-          npm install @tauri-apps/cli@2 --no-audit --no-fund
-          if ($LASTEXITCODE -ne 0) { Pop-Location; throw 'tauri cli install failed' }
-          Pop-Location
-          # The binary is invoked by absolute path from here on.
-          "$env:RUNNER_TEMP\tauri-cli\node_modules\.bin" | Out-File -FilePath $env:GITHUB_PATH -Append -Encoding utf8
-          & "$env:RUNNER_TEMP\tauri-cli\node_modules\.bin\tauri.cmd" --version
+          # The CLI version is pinned to the crate so the two cannot drift, which is the
+          # failure the Cargo.toml comment warns about.
+          pnpm add -D -w "@tauri-apps/cli@~2.12.0"
+          pnpm exec tauri --version
 
-      # The engine zip used to be produced by ci.yml and pulled across the cache, but
-      # that workflow no longer builds it, so the cache is always empty and the full
-      # installer was skipped on every run. It is built here instead, cached on the
-      # scripts that define its contents, and a miss is not fatal: the lite build is
-      # the one that has to work unconditionally.
-      - name: Restore the engine zip
-        id: engine-zip
-        uses: actions/cache/restore@v5
-        with:
-          path: ${{ runner.temp }}/lo-engine.zip
-          key: lo-engine-${{ hashFiles('resources/engine.json', 'scripts/prune-engine.ps1', 'scripts/build-engine.ps1') }}
-          restore-keys: lo-engine-
-
-      - name: Build the engine zip
-        if: steps.engine-zip.outputs.cache-hit != 'true'
+      # One build, one installer, one portable. There used to be a lite and a full
+      # variant differing only in whether they carried LibreOffice; that engine is gone,
+      # so the variant split had nothing left to distinguish.
+      - name: Build
         shell: pwsh
         run: |
-          # The build script converts a smoke deck to prove the engine works, so the
-          # fixtures have to exist first.
-          node scripts/make-fixtures.mjs
-          ./scripts/build-engine.ps1 -Version 25.8.7
-          if (-not (Test-Path "${{ runner.temp }}/lo-engine.zip")) { throw 'engine zip was not produced' }
-          Write-Host ("engine zip: {0:N1} MB" -f ((Get-Item "${{ runner.temp }}/lo-engine.zip").Length / 1MB))
-
-      - name: Save the engine zip
-        if: steps.engine-zip.outputs.cache-hit != 'true'
-        uses: actions/cache/save@v5
-        with:
-          path: ${{ runner.temp }}/lo-engine.zip
-          key: lo-engine-${{ hashFiles('resources/engine.json', 'scripts/prune-engine.ps1', 'scripts/build-engine.ps1') }}
-
-      # Before any build, not after: the manifest is compiled into the app, so writing it
-      # in the upload step left the shipped copy naming the previous release's hash.
-      - name: Record the engine download in the manifest
-        shell: pwsh
-        run: |
-          $zip = Join-Path ${{ runner.temp }} 'lo-engine.zip'
-          if (-not (Test-Path $zip)) {
-            Write-Host '::warning::no engine zip, the manifest keeps its published defaults'
-            exit 0
-          }
-          $version = (Get-Content resources/engine.json -Raw | ConvertFrom-Json).version
-          $sha = (Get-FileHash -Path $zip -Algorithm SHA256).Hash.ToLower()
-          $size = (Get-Item $zip).Length
-          $manifest = Get-Content resources/engine.json -Raw | ConvertFrom-Json
-          $manifest.engineZipUrl = "https://github.com/IPF-Sinon/LuoCast/releases/latest/download/LuoCast-Engine-$version-win-x64.zip"
-          $manifest.engineZipSha256 = $sha
-          $manifest.engineZipBytes = $size
-          $manifest | ConvertTo-Json -Depth 10 | Set-Content resources/engine.json -Encoding utf8
-          Write-Host ('engine manifest: sha256 ' + $sha + ', ' + $size + ' bytes')
-
-      - name: Stage the engine tree
-        shell: pwsh
-        run: |
-          if (Test-Path 'resources/lo/program/soffice.com') {
-            Write-Host 'engine tree already present'
-            exit 0
-          }
-          $zip = Join-Path ${{ runner.temp }} 'lo-engine.zip'
-          if (-not (Test-Path $zip)) {
-            Write-Host '::warning::no cached engine zip, the full installer will be skipped'
-            exit 0
-          }
-          $tree = Join-Path ${{ runner.temp }} 'lo-tree'
-          Expand-Archive -Path $zip -DestinationPath $tree -Force
-          New-Item -ItemType Directory -Force -Path resources/lo | Out-Null
-          Copy-Item -Path (Join-Path $tree '*') -Destination resources/lo -Recurse -Force
-          if (-not (Test-Path 'resources/lo/program/soffice.com')) { throw 'staged engine has no soffice.com' }
-          Write-Host 'engine staged into resources/lo'
-
-      - name: Detect bundled engine
-        id: engine
-        shell: pwsh
-        run: |
-          if (Test-Path 'resources/lo/program/soffice.com') {
-            'present=true' | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
-          } else {
-            'present=false' | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
-            Write-Host '::warning::resources/lo is absent, skipping the full installer'
-          }
-
-      # Lite is built first, and the release directory is cleaned first: the cargo
-      # target directory is restored from cache, so a previous full build can leave
-      # an engine next to the binary that a lite build would never remove (its
-      # resource list is empty, so nothing overwrites it). Left in place it would
-      # end up inside the lite zip and quietly delete the point of the variant.
-      - name: Clean stale engine from the release directory
-        shell: pwsh
-        run: |
-          foreach ($stale in 'src-tauri/target/release/lo', 'src-tauri/target/release/resources') {
-            if (Test-Path $stale) {
-              Write-Host ('removing stale ' + $stale)
-              Remove-Item -Recurse -Force $stale
-            }
-          }
-
-      # The engine tree is staged before this point so the full build can use it, but a
-      # lite build that sees resources/lo bundles it: the lite installer went from 3 MB to
-      # 89 MB that way. The tree is moved aside and restored for the full build.
-      - name: Keep the engine out of the lite build
-        shell: pwsh
-        run: |
-          # Moved outside the repository entirely. An earlier attempt moved it to
-          # resources/lo-full, which is still inside the bundle's resource root, and the
-          # lite installer stayed at 89 MB — whatever Tauri reads, it is not restricted
-          # to the exact path in the config.
-          if (Test-Path 'resources/lo') {
-            $park = Join-Path ${{ runner.temp }} 'lo-parked'
-            if (Test-Path $park) { Remove-Item -Recurse -Force $park }
-            Move-Item -Path 'resources/lo' -Destination $park
-            Write-Host ('engine parked at ' + $park)
-          }
-          # The tree is moved, but a cargo cache restore can leave an engine beside the
-          # binary as well, and NSIS packs that too. Sweep every place it can hide and
-          # report the total, so a size failure names the culprit instead of guessing.
-          $swept = 0
-          foreach ($stale in @(
-            'src-tauri/target/release/lo',
-            'src-tauri/target/release/resources',
-            'src-tauri/target/release/program',
-            'src-tauri/target/release/share'
-          )) {
-            if (Test-Path $stale) {
-              $mb = [math]::Round(((Get-ChildItem $stale -Recurse -File -ErrorAction SilentlyContinue |
-                Measure-Object Length -Sum).Sum / 1MB), 1)
-              Write-Host ("removing " + $stale + " (" + $mb + " MB)")
-              Remove-Item -Recurse -Force $stale
-              $swept += $mb
-            }
-          }
-          Write-Host ("engine material removed from the release directory: " + $swept + " MB")
-          $exe = 'src-tauri/target/release/LuoCast.exe'
-          if (Test-Path $exe) {
-            Write-Host ("existing binary: " + [math]::Round((Get-Item $exe).Length / 1MB, 1) + " MB")
-          }
-
-      - name: Build lite
-        shell: pwsh
-        run: |
-          # A cached bundle directory can still hold the previous full installer, and
-          # the packaging step takes the first exe it finds. Clearing it means the lite
-          # installer can only be the one this build produced.
+          # A cached bundle directory can hold an installer from an earlier run, and the
+          # packaging step takes the first exe it finds. Clearing it means the artifact
+          # can only be the one this build produced.
           if (Test-Path 'src-tauri/target/release/bundle/nsis') {
             Remove-Item -Recurse -Force 'src-tauri/target/release/bundle/nsis'
             Write-Host 'cleared the previous bundle output'
           }
-          tauri build --config src-tauri/tauri.conf.json --bundles nsis 2>&1 | Tee-Object -FilePath tauri-lite.log
+          tauri build --bundles nsis 2>&1 | Tee-Object -FilePath tauri-build.log
           if ($LASTEXITCODE -ne 0) {
-            Get-Content tauri-lite.log -Tail 80
-            throw 'tauri build (lite) failed'
+            Get-Content tauri-build.log -Tail 80
+            throw 'tauri build failed'
           }
 
-      - name: Smoke test lite
+      - name: Smoke test
         shell: pwsh
         run: |
           # The renderer reporting in is the only accepted proof: a window exists
           # before the renderer runs, so a build that panics during setup still has
           # one for a moment and would otherwise look like a pass.
-          & ./scripts/smoke-test.ps1 -Exe 'src-tauri/target/release/LuoCast.exe' -Label 'lite'
+          & ./scripts/smoke-test.ps1 -Exe 'src-tauri/target/release/LuoCast.exe'
 
-      - name: Package lite artifacts
+      - name: Package artifacts
         shell: pwsh
         run: |
           New-Item -ItemType Directory -Force -Path artifacts | Out-Null
           $installer = Get-ChildItem -Path 'src-tauri/target/release/bundle/nsis' -Filter '*.exe' | Select-Object -First 1
-          if ($null -eq $installer) { throw 'lite NSIS installer missing' }
+          if ($null -eq $installer) { throw 'NSIS installer missing' }
 
-          $liteMb = [math]::Round($installer.Length / 1MB, 2)
-          Write-Host ('lite installer: {0} MB' -f $liteMb)
-          ('LITE_INSTALLER_MB=' + $liteMb) | Out-File -FilePath $env:GITHUB_STEP_SUMMARY -Append -Encoding utf8
+          $mb = [math]::Round($installer.Length / 1MB, 2)
+          Write-Host ('installer: {0} MB' -f $mb)
+          ('INSTALLER_MB=' + $mb) | Out-File -FilePath $env:GITHUB_STEP_SUMMARY -Append -Encoding utf8
 
-          # The gate is the point of the lite variant. The Electron lite build is
-          # 108.8 MB, almost all of it the Electron runtime; a Tauri build that
-          # ships no engine has no business near 20 MB, and a number above it means
-          # the engine or a webview runtime came along by accident.
+          # The budget stays. It used to guard against the engine sneaking into the lite
+          # variant; now it guards against a webview runtime or a stray asset tree being
+          # bundled, which is the same failure with a different cause.
           if ($installer.Length -ge 20MB) {
-            # Name what is large instead of only that something is.
             Write-Host '--- what the bundle step actually read ---'
-            Write-Host ('resources/lo exists: ' + (Test-Path 'resources/lo'))
-            Write-Host ('resources/lo-full exists: ' + (Test-Path 'resources/lo-full'))
-            if (Test-Path 'resources/lo-full') {
-              $mb = [math]::Round(((Get-ChildItem 'resources/lo-full' -Recurse -File |
-                Measure-Object Length -Sum).Sum / 1MB), 1)
-              Write-Host ('resources/lo-full: ' + $mb + ' MB')
-            }
             Get-ChildItem 'src-tauri/target/release' -Directory -ErrorAction SilentlyContinue |
               ForEach-Object {
                 $size = (Get-ChildItem $_.FullName -Recurse -File -ErrorAction SilentlyContinue |
@@ -485,87 +298,14 @@ jobs:
                   Write-Host ('  ' + $_.Name + ': ' + [math]::Round($size / 1MB, 1) + ' MB')
                 }
               }
-            # The installer is the artifact that is too big, so say what is inside it.
-            Write-Host '--- bundle inputs ---'
-            Get-ChildItem 'src-tauri/target/release' -File -ErrorAction SilentlyContinue |
-              Where-Object { $_.Length -gt 5MB } |
-              ForEach-Object { Write-Host ('  ' + $_.Name + ': ' + [math]::Round($_.Length / 1MB, 1) + ' MB') }
-            throw ('lite installer is ' + $liteMb + ' MB, the budget is 20 MB')
+            throw ('installer is ' + $mb + ' MB, the budget is 20 MB')
           }
-          Copy-Item $installer.FullName "artifacts/LuoCast-${{ steps.ver.outputs.tag }}-x64-lite-Setup.exe" -Force
+          Copy-Item $installer.FullName "artifacts/LuoCast-${{ steps.ver.outputs.tag }}-x64-Setup.exe" -Force
 
-          # The lite portable is a single .exe. It used to be a zip wrapping one file plus
-          # engine.json; the manifest is compiled into the binary now, so there is nothing
-          # left to wrap.
-          Copy-Item 'src-tauri/target/release/LuoCast.exe' "artifacts/LuoCast-${{ steps.ver.outputs.tag }}-x64-lite-portable.exe" -Force
-
-          # The lite package must not carry an engine. If it does, the two variants
-          # have collapsed into one and the on-demand download path is dead code.
-          if (Test-Path 'src-tauri/target/release/resources/lo') { throw 'lite build carries a bundled engine' }
-          if (Test-Path 'src-tauri/target/release/lo') { throw 'lite build carries a bundled engine' }
-          Write-Host 'lite artifacts verified'
-
-      - name: Build full
-        if: steps.engine.outputs.present == 'true'
-        shell: pwsh
-        run: |
-          # Put back the engine the lite build was kept away from.
-          $park = Join-Path ${{ runner.temp }} 'lo-parked'
-          if (Test-Path $park) {
-            if (Test-Path 'resources/lo') { Remove-Item -Recurse -Force 'resources/lo' }
-            Move-Item -Path $park -Destination 'resources/lo'
-            Write-Host 'engine restored for the full build'
-          }
-          # Both variants produce LuoCast_<version>_x64-setup.exe, so the lite
-          # installer is still sitting in this folder. Clearing it first means the
-          # full packaging step can only ever pick up the full build's output.
-          if (Test-Path 'src-tauri/target/release/bundle/nsis') {
-            Remove-Item -Recurse -Force 'src-tauri/target/release/bundle/nsis'
-          }
-          tauri build --config src-tauri/tauri.full.conf.json --bundles nsis 2>&1 | Tee-Object -FilePath tauri-full.log
-          if ($LASTEXITCODE -ne 0) {
-            Get-Content tauri-full.log -Tail 80
-            throw 'tauri build (full) failed'
-          }
-
-      - name: Verify the full build staged the engine
-        if: steps.engine.outputs.present == 'true'
-        shell: pwsh
-        run: |
-          # tauri-build copies configured resources next to the release binary, so
-          # this is the same tree the installer will place at <install>/lo, which is
-          # what engine_resolve reads as resource_dir()/lo.
-          if (-not (Test-Path 'src-tauri/target/release/lo/program/soffice.com')) {
-            throw 'full build did not stage the engine next to the binary'
-          }
-          Write-Host 'full build staged resources/lo'
-
-      - name: Smoke test full
-        if: steps.engine.outputs.present == 'true'
-        shell: pwsh
-        run: |
-          # Same gate as lite: only the renderer reporting in counts. Accepting a
-          # window handle let a build that panics during setup look like a pass.
-          & ./scripts/smoke-test.ps1 -Exe 'src-tauri/target/release/LuoCast.exe' -Label 'full'
-
-      - name: Package full artifacts
-        if: steps.engine.outputs.present == 'true'
-        shell: pwsh
-        run: |
-          $installer = Get-ChildItem -Path 'src-tauri/target/release/bundle/nsis' -Filter '*.exe' | Select-Object -First 1
-          if ($null -eq $installer) { throw 'full NSIS installer missing' }
-          $fullMb = [math]::Round($installer.Length / 1MB, 2)
-          Write-Host ('full installer: {0} MB' -f $fullMb)
-          ('FULL_INSTALLER_MB=' + $fullMb) | Out-File -FilePath $env:GITHUB_STEP_SUMMARY -Append -Encoding utf8
-          Copy-Item $installer.FullName "artifacts/LuoCast-${{ steps.ver.outputs.tag }}-x64-full-Setup.exe" -Force
-
-          $stage = Join-Path ${{ runner.temp }} 'full-zip'
-          if (Test-Path $stage) { Remove-Item -Recurse -Force $stage }
-          New-Item -ItemType Directory -Force -Path $stage | Out-Null
-          Copy-Item 'src-tauri/target/release/LuoCast.exe' $stage
-          Copy-Item 'src-tauri/target/release/lo' $stage -Recurse
-          Compress-Archive -Path (Join-Path $stage '*') -DestinationPath "artifacts/LuoCast-${{ steps.ver.outputs.tag }}-x64-full-portable.zip" -CompressionLevel Optimal -Force
-          Write-Host 'full artifacts packaged'
+          # The portable is a single .exe. It used to be a zip wrapping one file plus
+          # engine.json; the manifest is gone, so there is nothing left to wrap.
+          Copy-Item 'src-tauri/target/release/LuoCast.exe' "artifacts/LuoCast-${{ steps.ver.outputs.tag }}-x64-portable.exe" -Force
+          Write-Host 'artifacts verified'
 
       - name: Report artifact sizes
         shell: pwsh
@@ -578,21 +318,6 @@ jobs:
           Get-ChildItem -Path artifacts -File | ForEach-Object {
             ('- ' + $_.Name + ' (' + [math]::Round($_.Length / 1MB, 1) + ' MB)') | Out-File -FilePath $env:GITHUB_STEP_SUMMARY -Append -Encoding utf8
           }
-
-      # The lite build has no engine, so the release has to carry one: without this
-      # a lite user has nothing to download when the app offers to fetch it.
-      - name: Add the engine zip
-        shell: pwsh
-        run: |
-          $zip = Join-Path ${{ runner.temp }} 'lo-engine.zip'
-          if (-not (Test-Path $zip)) {
-            Write-Host '::warning::no engine zip to publish; the lite build will have no download source'
-            exit 0
-          }
-          $version = (Get-Content resources/engine.json -Raw | ConvertFrom-Json).version
-          $target = "artifacts/LuoCast-Engine-$version-win-x64.zip"
-          Copy-Item $zip $target -Force
-          Write-Host ('engine package: {0} MB' -f [math]::Round((Get-Item $target).Length / 1MB, 1))
 
       - uses: actions/upload-artifact@v7.0.2
         with:
@@ -607,10 +332,10 @@ jobs:
         with:
           name: tauri-build-logs
           path: |
-            tauri-lite.log
-            tauri-full.log
+            tauri-build.log
           retention-days: 7
           if-no-files-found: ignore
+
 
   # Publishing is the last step and the only one that writes outside the repository.
   # It runs only for a version tag, or for a manual run that explicitly asks for it,
@@ -644,15 +369,12 @@ jobs:
           name: 洛映 LuoCast ${{ needs.version.outputs.tag }}
           draft: false
           prerelease: false
-          # The full installer is conditional: it needs the engine tree, and a run
-          # without it must still publish the lite build rather than fail here.
-          fail_on_unmatched_files: false
+          # Nothing here is conditional any more: one build produces one installer and one
+          # portable, and a missing one is a failure worth seeing.
+          fail_on_unmatched_files: true
           files: |
-            artifacts/LuoCast-*-x64-lite-Setup.exe
-            artifacts/LuoCast-*-x64-lite-portable.exe
-            artifacts/LuoCast-*-x64-full-Setup.exe
-            artifacts/LuoCast-*-x64-full-portable.zip
-            artifacts/LuoCast-Engine-*.zip
+            artifacts/LuoCast-*-x64-Setup.exe
+            artifacts/LuoCast-*-x64-portable.exe
             artifacts/sha256sums.txt
           body: |
             洛映 LuoCast — a classroom presentation player.
@@ -660,17 +382,14 @@ jobs:
             Every file name carries the version, so a download is identifiable once it is
             out of the browser.
 
-            Lite — the app alone. PPTX, DOCX, XLSX/XLS, CSV and PDF all open natively and
-            offline, with no engine and nothing to download. Legacy .ppt, .doc and .odp
-            offer to fetch the compatibility engine on first use.
-              * ...-x64-lite-Setup.exe — installer
-              * ...-x64-lite-portable.exe — a single file, no install
+            PPTX, PPTM, DOCX, XLSX, XLS, CSV, PDF and ODP all open natively and offline.
+            There is no external converter to install and nothing to download on first use.
 
-            Full — ships the pruned LibreOffice engine, so the legacy formats work offline
-            too.
-              * ...-x64-full-Setup.exe — installer
-              * ...-x64-full-portable.zip — the engine is a directory of files, so this one
-                stays a zip
+            A legacy binary .ppt, .doc or .xls cannot be opened: re-save it as .pptx,
+            .docx or .xlsx first, and the app will open it.
+
+              * ...-x64-Setup.exe — installer
+              * ...-x64-portable.exe — a single file, no install
 
             sha256sums.txt covers every file above.
         env:

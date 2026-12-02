@@ -17,7 +17,6 @@ import { TabBar } from '../components/TabBar'
 import { ChevronDown, ChevronUp, Folder, Play } from '../components/icons'
 import { SettingsSheet } from '../components/Sheets'
 import { ExitInkDialog } from '../components/ExitInkDialog'
-import { EngineDownloadModal } from '../components/EngineDownloadModal'
 import { HomeView } from '../components/HomeView'
 import { InlineReader } from '../components/InlineReader'
 import { AboutModal } from '../components/AboutModal'
@@ -81,7 +80,6 @@ export default function PreviewPage() {
   const [bindings, setBindings] = useState<AppSettings['bindings'] | null>(null)
   const [fullscreen, setFullscreen] = useState(false)
   /** Set when the lite build needs the engine to open the requested file. */
-  const [enginePrompt, setEnginePrompt] = useState<{ bytes: number; retry: () => void } | null>(null)
   /**
    * Bumped when a slide finishes parsing.
    *
@@ -288,24 +286,18 @@ export default function PreviewPage() {
           }
         }
 
-        // Fall back to conversion for legacy, ODP and encrypted-free decks.
+        // What is left after the native paths decline: a PDF, or a format this build
+        // cannot open. The command answers with a message naming the way forward, so the
+        // failure is shown as it arrives rather than prompting for an engine to download.
         const result = await platform().open(filePath)
         if (token !== openToken.current) return
         if (!result.ok) {
-          // The lite build has no engine; offer to fetch it instead of failing.
-          const status = await platform().engineStatus()
-          const variant = await platform().engineVariant()
-          if (!status.available && variant.variant === 'lite') {
-            update(tabId, { status: 'error', error: { message: '需要兼容引擎才能打开该格式' } })
-            setEnginePrompt({ bytes: variant.engineBytes, retry: () => void openFile(filePath) })
-            return
-          }
           update(tabId, { status: 'error', error: { message: result.error.message, detail: result.error.detail } })
           return
         }
         const info = result.info
         await mountPdf(tabId, info.deckId, platform().deckUrl(info.deckId), token, {
-          engineMode: 'libreoffice',
+          engineMode: 'pdf',
           convertMs: info.convertMs,
           cached: info.cached
         })
@@ -323,27 +315,20 @@ export default function PreviewPage() {
 
   /** Switch the active tab between native rendering and conversion. */
   const switchEngine = useCallback(
-    async (mode: 'native-pptx' | 'libreoffice'): Promise<void> => {
+    async (mode: 'native-pptx' | 'pdf'): Promise<void> => {
       if (!tab) return
       const token = ++openToken.current
       await releaseTab(tab.tabId)
       update(tab.tabId, { engineMode: mode, status: 'loading', error: null, pdfDoc: null, nativeDeck: null })
-      if (mode === 'libreoffice') {
+      if (mode === 'pdf') {
         const result = await platform().open(tab.filePath)
         if (token !== openToken.current) return
         if (!result.ok) {
-          const status = await platform().engineStatus()
-          const variant = await platform().engineVariant()
-          if (!status.available && variant.variant === 'lite') {
-            update(tab.tabId, { status: 'error', error: { message: '需要兼容引擎才能使用兼容模式' } })
-            setEnginePrompt({ bytes: variant.engineBytes, retry: () => void switchEngine('libreoffice') })
-            return
-          }
           update(tab.tabId, { status: 'error', error: { message: result.error.message } })
           return
         }
         await mountPdf(tab.tabId, result.info.deckId, platform().deckUrl(result.info.deckId), token, {
-          engineMode: 'libreoffice'
+          engineMode: 'pdf'
         })
         return
       }
@@ -834,11 +819,14 @@ export default function PreviewPage() {
                 <div className="progress-fill" style={{ width: Math.round(tab.progressRatio * 100) + '%' }} />
               </div>
               <span className="progress-text">{tab.progressMessage || zh.preview.converting}</span>
+              {/* Opening a file is a read now, not a conversion, so there is nothing to
+                  abort in the shell. The button still dismisses the overlay: a stalled read
+                  on a network share would otherwise leave the tab stuck with no way out. */}
               <button
                 type="button"
                 className="btn"
                 data-testid="cancel-convert"
-                onClick={() => void platform().cancelOpen()}
+                onClick={() => tab && update(tab.tabId, { status: 'ready', error: null })}
               >
                 {zh.common.cancel}
               </button>
@@ -848,12 +836,12 @@ export default function PreviewPage() {
           {tab && tab.status === 'error' && tab.error ? (
             <div className="progress-overlay" data-testid="error-overlay">
               <div className="error-card">
-                <h2>{zh.engine.errorTitle}</h2>
+                <h2>{zh.error.title}</h2>
                 <p>{tab.error.message}</p>
                 {tab.error.detail ? <pre>{tab.error.detail}</pre> : null}
                 <div className="error-actions">
                   <button type="button" className="btn" onClick={() => void platform().openLog()}>
-                    {zh.engine.openLog}
+                    {zh.error.openLog}
                   </button>
                   <button
                     type="button"
@@ -917,26 +905,14 @@ export default function PreviewPage() {
               </span>
             ) : null}
             {tab.hasComplexObjects ? (
-              <span className="badge badge-warn" data-testid="complex-hint" title="含图表或公式，建议切到兼容模式">
+              <span className="badge badge-warn" data-testid="complex-hint" title="含图表或公式，部分内容可能无法显示">
                 复杂元素
               </span>
             ) : null}
           </div>
         ) : null}
 
-        {isNative ? (
-          <div className="bottombar-group">
-            <button
-              type="button"
-              className="btn btn-ghost"
-              data-testid="switch-engine"
-              title="切到 LibreOffice 渲染，保真度更高但不支持动画"
-              onClick={() => void switchEngine('libreoffice')}
-            >
-              兼容模式
-            </button>
-          </div>
-        ) : tab && tab.status === 'ready' ? (
+        {tab && tab.status === 'ready' ? (
           <div className="bottombar-group">
             <button
               type="button"
@@ -975,17 +951,6 @@ export default function PreviewPage() {
         </div>
       </footer>
       )}
-
-      <EngineDownloadModal
-        open={enginePrompt !== null}
-        engineBytes={enginePrompt?.bytes ?? 0}
-        onClose={() => setEnginePrompt(null)}
-        onInstalled={() => {
-          const retry = enginePrompt?.retry
-          setEnginePrompt(null)
-          retry?.()
-        }}
-      />
 
       <SettingsSheet
         open={settingsOpen}

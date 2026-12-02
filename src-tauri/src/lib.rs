@@ -22,10 +22,8 @@
 
 pub mod commands;
 pub mod convert;
+pub mod deck_id;
 pub mod detect;
-pub mod engine_download;
-pub mod engine_lo;
-pub mod engine_resolve;
 pub mod index_parse;
 pub mod ink;
 pub mod log;
@@ -123,7 +121,6 @@ pub fn run() {
             commands::open,
             commands::open_native,
             commands::open_spreadsheet,
-            commands::cancel_open,
             commands::close_deck,
             commands::report_metrics,
             commands::pick_file,
@@ -141,13 +138,6 @@ pub fn run() {
             commands::get_settings,
             commands::set_settings,
             commands::bootstrap,
-            commands::engine_status,
-            commands::engine_variant,
-            commands::set_lo_path,
-            commands::pick_lo_path,
-            commands::engine_download,
-            commands::engine_download_cancel,
-            commands::recheck_engine,
             commands::open_log,
             commands::reveal_cache,
             commands::clear_cache,
@@ -156,7 +146,6 @@ pub fn run() {
             commands::get_autostart,
             commands::set_autostart,
             commands::exit_app,
-            commands::uninstall_engine,
         ])
         .setup(move |app| {
             log::init(app.handle());

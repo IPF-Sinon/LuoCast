@@ -13,8 +13,7 @@
  *   host's own event API. Tauri's listen() is async and resolves to an unlisten
  *   handle; the wrapper hides that behind a synchronous () => void.
  * - command results are normalised: Rust `Result<T, String>` rejects with a bare
- *   string, while the UI has always caught Error objects, and engine_download
- *   reports failure as a value rather than by rejecting.
+ *   string, while the UI has always caught Error objects.
  *
  * Argument keys: #[tauri::command] defaults to camelCase argument names (Tauri 2's
  * `ArgumentCase::Camel`), and no command in commands.rs sets rename_all, so a Rust
@@ -30,8 +29,6 @@ import type {
   AppSettings,
   BootstrapInfo,
   ConvertProgress,
-  EngineDownloadProgress,
-  EngineStatus,
   FormatInfo,
   InkPage,
   NativeOpenResult,
@@ -72,7 +69,6 @@ export interface PlatformApi {
    * once. See src/renderer/src/lib/sheet/types.ts for the shape.
    */
   openSpreadsheet(path: string, request?: SheetRequest): Promise<SpreadsheetModel>
-  cancelOpen(): Promise<void>
   closeDeck(deckId: string): Promise<unknown>
   reportMetrics(
     deckId: string,
@@ -145,26 +141,10 @@ export interface PlatformApi {
   loadInk(deckId: string): Promise<InkPage[]>
   saveInk(deckId: string, pages: InkPage[]): Promise<void>
 
-  // ---- settings and engine
+  // ---- settings
   getSettings(): Promise<AppSettings>
   setSettings(patch: Partial<AppSettings>): Promise<AppSettings>
   bootstrap(): Promise<BootstrapInfo>
-  engineStatus(): Promise<EngineStatus>
-  engineVariant(): Promise<{ variant: 'full' | 'lite'; engineBytes: number }>
-  setLoPath(path: string): Promise<EngineStatus>
-  pickLoPath(): Promise<string | null>
-  engineDownload(): Promise<{ ok: boolean; message: string }>
-  engineDownloadCancel(): Promise<void>
-  /** Remove an engine this app downloaded. A user-installed one is left alone. */
-  onEngineDownload(cb: (progress: EngineDownloadProgress) => void): () => void
-  recheckEngine(): Promise<EngineStatus>
-  /**
-   * Delete the on-demand engine this app downloaded, and report the new status.
-   *
-   * Rejects when the engine in use is not ours to remove: a bundled one, one the user
-   * pointed at, or a system install all refuse.
-   */
-  uninstallEngine(): Promise<EngineStatus>
 
   // ---- shell utilities
   /**
@@ -195,8 +175,7 @@ export interface PlatformApi {
 const EVENTS = {
   playState: 'play:state',
   progress: 'deck:progress',
-  externalOpen: 'app:open-external',
-  engineDownload: 'engine:download-progress'
+  externalOpen: 'app:open-external'
 } as const
 
 /**
@@ -310,7 +289,6 @@ const tauriApi: PlatformApi = {
       rowCount: request?.rowCount ?? null
     }),
 
-  cancelOpen: () => call<void>('cancel_open'),
   closeDeck: (deckId) => call<unknown>('close_deck', { deckId }),
   reportMetrics: (deckId, pageCount, pageSizes) =>
     call<unknown>('report_metrics', { deckId, pageCount, pageSizes }),
@@ -408,35 +386,6 @@ const tauriApi: PlatformApi = {
   getSettings: () => call<AppSettings>('get_settings'),
   setSettings: (patch) => call<AppSettings>('set_settings', { patch }),
   bootstrap: () => call<BootstrapInfo>('bootstrap'),
-  engineStatus: () => call<EngineStatus>('engine_status'),
-
-  async engineVariant() {
-    const variant = await call<{ variant: string; engineBytes: number }>('engine_variant')
-    // The variant is baked in at build time and comes back as a plain string.
-    return {
-      variant: variant.variant === 'full' ? 'full' : 'lite',
-      engineBytes: variant.engineBytes
-    }
-  },
-
-  setLoPath: (path) => call<EngineStatus>('set_lo_path', { path }),
-  pickLoPath: () => call<string | null>('pick_lo_path'),
-
-  // The command rejects on failure, but the modal shows the reason inline and keeps
-  // running, so a failure is reported as a value rather than thrown at it.
-  async engineDownload() {
-    try {
-      const message = await call<string>('engine_download')
-      return { ok: true, message }
-    } catch (err) {
-      return { ok: false, message: err instanceof Error ? err.message : String(err) }
-    }
-  },
-
-  engineDownloadCancel: () => call<void>('engine_download_cancel'),
-  onEngineDownload: (cb) => subscribe<EngineDownloadProgress>(EVENTS.engineDownload, cb),
-  recheckEngine: () => call<EngineStatus>('recheck_engine'),
-  uninstallEngine: () => call<EngineStatus>('uninstall_engine'),
 
   reportReady: () => call<void>('report_ready'),
 

@@ -47,20 +47,10 @@ export const zh = {
     openLinkFailed: '无法打开链接'
   },
 
-  engine: {
-    status: '引擎',
-    bundled: '内置引擎',
-    installed: '本机 LibreOffice',
-    path: 'PATH 中的 LibreOffice',
-    custom: '自定义路径',
-    com: '本机 PowerPoint',
-    none: '未找到引擎',
-    errorTitle: '转换引擎不可用',
-    errorBody: '内置的 LibreOffice 引擎缺失或被安全软件隔离。',
-    expectedPath: '期望路径',
-    openLog: '打开日志',
-    chooseLoPath: '指定 LibreOffice 路径',
-    recheck: '重新检测'
+  /** The error card a tab shows when a file cannot be opened. */
+  error: {
+    title: '无法打开文件',
+    openLog: '打开日志'
   },
 
   common: {

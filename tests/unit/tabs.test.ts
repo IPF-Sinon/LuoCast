@@ -146,9 +146,12 @@ describe('engine mode', () => {
   it('switching engine returns the tab to loading', () => {
     const id = useAppStore.getState().openTab('C:\\Decks\\A.pptx')
     useAppStore.getState().updateTab(id, { status: 'ready', engineMode: 'native-pptx' })
-    useAppStore.getState().setEngineMode(id, 'libreoffice')
+    // The mode that used to be here was 'libreoffice'; that engine is gone, and 'pdf' is
+    // the remaining alternative to native rendering. What this asserts is the transition,
+    // not the name.
+    useAppStore.getState().setEngineMode(id, 'pdf')
     const tab = useAppStore.getState().tabs[0]
-    expect(tab.engineMode).toBe('libreoffice')
+    expect(tab.engineMode).toBe('pdf')
     expect(tab.status).toBe('loading')
     expect(tab.error).toBeNull()
   })

@@ -101,53 +101,9 @@ pub struct ConvertProgress {
     pub message: String,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "lowercase")]
-pub enum EngineOrigin {
-    Bundled,
-    Installed,
-    Path,
-    Custom,
-    Com,
-    None,
-}
-
-#[derive(Debug, Clone, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct EngineStatus {
-    pub available: bool,
-    pub id: EngineId,
-    pub path: String,
-    pub version: String,
-    pub origin: EngineOrigin,
-    pub detail: String,
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "lowercase")]
-pub enum DownloadStage {
-    Downloading,
-    Verifying,
-    Extracting,
-    Done,
-    Error,
-}
-
-#[derive(Debug, Clone, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct EngineDownloadProgress {
-    pub stage: DownloadStage,
-    pub received_bytes: u64,
-    pub total_bytes: u64,
-    /// 0..1, or -1 when the server did not report a length.
-    pub ratio: f64,
-    pub message: String,
-}
-
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct AppSettings {
-    pub lo_path_override: String,
     pub cache_budget_mb: u32,
     pub recent_files: Vec<String>,
     pub enable_transitions: bool,
@@ -494,7 +450,7 @@ pub enum InkOnExit {
 impl Default for AppSettings {
     fn default() -> Self {
         Self {
-            lo_path_override: String::new(),
+
             cache_budget_mb: 2048,
             recent_files: Vec::new(),
             enable_transitions: true,
@@ -668,19 +624,11 @@ pub struct PlayState {
     pub active: bool,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct EngineVariant {
-    pub variant: String,
-    pub engine_bytes: u64,
-}
-
 /// The settings patch the renderer sends. Every field is optional, so a partial
 /// update cannot reset values the UI did not touch.
 #[derive(Debug, Clone, Default, Deserialize)]
 #[serde(rename_all = "camelCase", default)]
 pub struct SettingsPatch {
-    pub lo_path_override: Option<String>,
     pub cache_budget_mb: Option<u32>,
     pub recent_files: Option<Vec<String>>,
     pub enable_transitions: Option<bool>,

@@ -42,9 +42,6 @@ pub fn save(app: &AppHandle, patch: SettingsPatch) -> AppSettings {
 
 /// Merge a patch into settings.
 pub fn apply_patch(current: &mut AppSettings, patch: SettingsPatch) {
-    if let Some(v) = patch.lo_path_override {
-        current.lo_path_override = v;
-    }
     if let Some(v) = patch.cache_budget_mb {
         current.cache_budget_mb = v;
     }
@@ -115,9 +112,6 @@ pub fn apply_patch(current: &mut AppSettings, patch: SettingsPatch) {
 /// Read settings from arbitrary JSON, keeping a default for anything unusable.
 pub fn parse_settings(value: &serde_json::Value) -> AppSettings {
     let mut out = AppSettings::default();
-    if let Some(v) = value.get("loPathOverride").and_then(|v| v.as_str()) {
-        out.lo_path_override = v.to_string();
-    }
     if let Some(v) = value.get("cacheBudgetMb").and_then(|v| v.as_u64()) {
         out.cache_budget_mb = v as u32;
     }
