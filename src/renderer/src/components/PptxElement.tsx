@@ -2,6 +2,8 @@ import type {
   AnimationEffect,
   ArrowDirection,
   Border,
+  Hyperlink,
+  HyperlinkAction,
   Paint,
   PictureElement,
   ShapeElement,
@@ -24,6 +26,24 @@ interface PptxElementProps {
   /** True when this shape starts a trigger track. */
   isTrigger?: boolean
   onTrigger?: (id: string) => void
+  /**
+   * Navigate to a slide by index, for a shape carrying a hyperlink.
+   *
+   * Absent in surfaces that cannot navigate — a thumbnail, the preview pane — so a link
+   * there is inert rather than moving a deck nobody is presenting.
+   */
+  onNavigateSlide?: (index: number) => void
+  /** Follow a hyperlink's built-in action. */
+  onNavigateAction?: (action: HyperlinkAction) => void
+  /** Open an external address. */
+  onOpenUrl?: (url: string) => void
+  /**
+   * True while an ink tool is active.
+   *
+   * A link must not fire in that mode: the presenter is drawing, and a stroke that starts
+   * on a button would otherwise jump the page instead of laying down ink.
+   */
+  inkActive?: boolean
   /**
    * Whether an ancestor's flip leaves this element mirrored.
    *
@@ -725,6 +745,36 @@ function renderTable(table: TableElement): React.JSX.Element {
 }
 
 /**
+ * What a click on this element should do, or null when it should do nothing.
+ *
+ * Returns a closure rather than a description so the caller can simply run it: the three
+ * kinds of link go to different places (a slide, a built-in action, an external address),
+ * and resolving that here keeps the click handler free of the branching.
+ *
+ * Null is returned when the deck has a link this surface cannot follow — a thumbnail has
+ * nowhere to navigate to. A link that cannot act must not look clickable.
+ */
+function clickTargetOf(
+  hyperlink: Hyperlink | undefined,
+  props: PptxElementProps
+): (() => void) | null {
+  if (!hyperlink) return null
+  const { slideIndex, action, url } = hyperlink
+  if (slideIndex !== undefined && props.onNavigateSlide) {
+    const go = props.onNavigateSlide
+    return () => go(slideIndex)
+  }
+  if (action && props.onNavigateAction) {
+    const go = props.onNavigateAction
+    return () => go(action)
+  }
+  if (url && props.onOpenUrl) {
+    const open = props.onOpenUrl
+    return () => open(url)
+  }
+  return null
+}
+/**
  * Render one slide element.
  *
  * Groups render their children in the group's own coordinate space, which the
@@ -741,6 +791,18 @@ export function PptxElement(props: PptxElementProps): React.JSX.Element | null {
   const flipH = (props.inheritedFlipH ?? false) !== (element.flipH ?? false)
   const flipV = (props.inheritedFlipV ?? false) !== (element.flipV ?? false)
 
+  /**
+   * The click a hyperlink asks for, or null when this element does not act on one.
+   *
+   * Drawing wins over navigating. A stroke that begins on a button is a stroke: the
+   * presenter has an ink tool selected, and a page that jumped because the pen landed on a
+   * link would interrupt exactly what they were doing. This is checked before anything
+   * else, so in ink mode the element is not clickable at all — no handler, no cursor, no
+   * stopPropagation — and the pointer event passes through to the canvas as if the link
+   * were not there.
+   */
+  const navigate = props.inkActive ? null : clickTargetOf(element.hyperlink, props)
+
   if (element.type === 'group') {
     return (
       <div style={style}>
@@ -753,6 +815,10 @@ export function PptxElement(props: PptxElementProps): React.JSX.Element | null {
             showAll={props.showAll}
             isTrigger={isTrigger}
             onTrigger={onTrigger}
+            onNavigateSlide={props.onNavigateSlide}
+            onNavigateAction={props.onNavigateAction}
+            onOpenUrl={props.onOpenUrl}
+            inkActive={props.inkActive}
             inheritedFlipH={flipH}
             inheritedFlipV={flipV}
           />
@@ -765,6 +831,33 @@ export function PptxElement(props: PptxElementProps): React.JSX.Element | null {
   // stage, where it would advance the slide instead of running its own track.
   if (isTrigger && onTrigger) {
     style.cursor = 'pointer'
+  } else if (navigate) {
+    // Only where a click would actually do something. A pointer cursor over an inert shape
+    // is a promise the deck does not keep.
+    style.cursor = 'pointer'
+  }
+
+  /**
+   * The click handler for this element, or undefined when it has nothing to do.
+   *
+   * stopPropagation is not optional. The stage behind the slide advances on click, so a
+   * link that let its event through would both navigate and turn the page — landing the
+   * presenter one page past wherever the link pointed.
+   *
+   * A trigger keeps its own behaviour: it runs its track and must not also follow a link,
+   * because a shape that is both would do two things on one click.
+   */
+  let onClick: ((event: React.MouseEvent) => void) | undefined
+  if (isTrigger && onTrigger) {
+    onClick = (event) => {
+      event.stopPropagation()
+      onTrigger(element.id)
+    }
+  } else if (navigate) {
+    onClick = (event) => {
+      event.stopPropagation()
+      navigate()
+    }
   }
 
   return (
@@ -772,14 +865,8 @@ export function PptxElement(props: PptxElementProps): React.JSX.Element | null {
       style={style}
       data-shape-id={element.id}
       data-trigger={isTrigger ? 'true' : undefined}
-      onClick={
-        isTrigger && onTrigger
-          ? (event) => {
-              event.stopPropagation()
-              onTrigger(element.id)
-            }
-          : undefined
-      }
+      data-hyperlink={navigate ? 'true' : undefined}
+      onClick={onClick}
     >
       {element.type === 'shape' ? renderShape(element, hiddenParagraphs, flipH, flipV) : null}
       {element.type === 'picture' ? renderPicture(element) : null}

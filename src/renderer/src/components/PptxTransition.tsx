@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import type { SlideModel, SlideTransition } from '../lib/pptx/types'
+import type { HyperlinkAction, SlideModel, SlideTransition } from '../lib/pptx/types'
 import { PptxSlideView } from './PptxSlideView'
 
 interface PptxTransitionProps {
@@ -16,6 +16,12 @@ interface PptxTransitionProps {
   onTrigger?: (triggerId: string) => void
   /** True when an ink tool is active, so triggers must not swallow clicks. */
   inkActive?: boolean
+  /** Navigate to a slide by index, for a shape carrying a hyperlink. */
+  onNavigateSlide?: (index: number) => void
+  /** Follow a hyperlink's built-in action: next, previous, first, last. */
+  onNavigateAction?: (action: HyperlinkAction) => void
+  /** Open an external address. */
+  onOpenUrl?: (url: string) => void
 }
 
 /** CSS animation names for a transition, per role. */
@@ -55,7 +61,10 @@ export function PptxTransition({
   slideKey,
   triggerProgress,
   onTrigger,
-  inkActive
+  inkActive,
+  onNavigateSlide,
+  onNavigateAction,
+  onOpenUrl
 }: PptxTransitionProps) {
   const [outgoing, setOutgoing] = useState<SlideModel | null>(null)
   const [animKey, setAnimKey] = useState(0)
@@ -142,6 +151,9 @@ export function PptxTransition({
           triggerProgress={triggerProgress}
           onTrigger={onTrigger}
           inkActive={inkActive}
+          onNavigateSlide={onNavigateSlide}
+          onNavigateAction={onNavigateAction}
+          onOpenUrl={onOpenUrl}
         />
       </div>
     </div>

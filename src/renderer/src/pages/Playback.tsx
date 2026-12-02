@@ -20,7 +20,7 @@ import {
   undoHistory,
   type HistoryEntry
 } from '../lib/ink-history'
-import type { SlideModel } from '../lib/pptx/types'
+import type { HyperlinkAction, SlideModel } from '../lib/pptx/types'
 import { PlayToolbar, type PlayTool, type PopoverKind } from '../components/PlayToolbar'
 import { ExitInkDialog } from '../components/ExitInkDialog'
 import { SideNav } from '../components/SideNav'
@@ -403,6 +403,66 @@ export default function PlaybackPage() {
     }
     showToast(zh.playback.startOfDeck)
   }, [tab, isNative, step, pageIndex, pokeChrome, showToast])
+
+  /**
+   * Jump to a slide by index, for a shape carrying a hyperlink.
+   *
+   * Unlike next and prev, a link states its destination, so the click steps over however
+   * many pages lie between. The target is entered fully revealed: a link into the middle
+   * of a page's build is almost never what the deck meant, and the buttons that do this
+   * (a "back" arrow, numbered tabs) are page-level navigation.
+   *
+   * Out-of-range targets are ignored rather than clamped. A link to a slide the deck no
+   * longer has is a stale deck, and silently landing somewhere else would hide that.
+   */
+  const goToSlide = useCallback(
+    (index: number): void => {
+      if (!tab) return
+      if (index < 0 || index >= pageCount) return
+      const store = useAppStore.getState()
+      store.setPage(tab.tabId, index)
+      if (isNative && tab.nativeDeck) {
+        void tab.nativeDeck.loadSlide(index).then((model) => {
+          if (model) useAppStore.getState().setStep(tab.tabId, model.steps.length)
+        })
+      }
+      pokeChrome()
+    },
+    [tab, isNative, pageCount, pokeChrome]
+  )
+
+  /** Follow a link's built-in action. These name no target, so they land where next/prev do. */
+  const followAction = useCallback(
+    (action: HyperlinkAction): void => {
+      if (action === 'next') {
+        next()
+        return
+      }
+      if (action === 'prev') {
+        prev()
+        return
+      }
+      goToSlide(action === 'first' ? 0 : pageCount - 1)
+    },
+    [next, prev, goToSlide, pageCount]
+  )
+
+  /**
+   * Open an external address in the system browser.
+   *
+   * Through the shell rather than window.open: this is a desktop app, and a link in a deck
+   * belongs in the user's real browser, not in a window with no address bar and no way
+   * back. The failure is reported rather than swallowed — a link that does nothing is
+   * indistinguishable from a link that was not parsed.
+   */
+  const openExternal = useCallback(
+    (url: string): void => {
+      void platform()
+        .openUrl(url)
+        .catch(() => showToast(zh.playback.openLinkFailed))
+    },
+    [showToast]
+  )
 
   useEffect(() => {
     // The first decision waits for the real settings; see chromeReady. The timers are
@@ -1039,6 +1099,9 @@ export default function PlaybackPage() {
                   setTriggerProgress((prev) => ({ ...prev, [triggerId]: nextStep }))
                   pokeChrome()
                 }}
+                onNavigateSlide={goToSlide}
+                onNavigateAction={followAction}
+                onOpenUrl={openExternal}
               />
             ) : (
               <canvas ref={canvasRef} data-testid="playback-canvas" />

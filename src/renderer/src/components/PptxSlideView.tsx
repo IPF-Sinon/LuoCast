@@ -1,5 +1,12 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
-import type { AnimationEffect, SlideElement, SlideModel, StepState, TriggerTrack } from '../lib/pptx/types'
+import type {
+  AnimationEffect,
+  HyperlinkAction,
+  SlideElement,
+  SlideModel,
+  StepState,
+  TriggerTrack
+} from '../lib/pptx/types'
 import { evaluateStep } from '../lib/pptx/animations'
 import { createSampler, easeProgress, pointAt, releaseSampler } from '../lib/pptx/motion-path'
 import { PptxElement } from './PptxElement'
@@ -25,6 +32,17 @@ interface PptxSlideViewProps {
   onTrigger?: (triggerId: string) => void
   /** True when the ink tool is active, so triggers must not swallow the click. */
   inkActive?: boolean
+  /**
+   * Navigate to a slide by index, for a shape carrying a hyperlink.
+   *
+   * Optional: a thumbnail or a preview has nowhere to navigate to, and a link there must
+   * be inert rather than moving a deck nobody is presenting.
+   */
+  onNavigateSlide?: (index: number) => void
+  /** Follow a hyperlink's built-in action: next, previous, first, last. */
+  onNavigateAction?: (action: HyperlinkAction) => void
+  /** Open an external address. */
+  onOpenUrl?: (url: string) => void
   onDoubleClick?: () => void
 }
 
@@ -45,6 +63,9 @@ export function PptxSlideView({
   triggerProgress,
   onTrigger,
   inkActive = false,
+  onNavigateSlide,
+  onNavigateAction,
+  onOpenUrl,
   onDoubleClick
 }: PptxSlideViewProps) {
   const holderRef = useRef<HTMLDivElement | null>(null)
@@ -235,6 +256,10 @@ export function PptxSlideView({
               showAll={showAll}
               isTrigger={triggerIds.has(element.id)}
               onTrigger={handleTrigger}
+              onNavigateSlide={onNavigateSlide}
+              onNavigateAction={onNavigateAction}
+              onOpenUrl={onOpenUrl}
+              inkActive={inkActive}
             />
           ))}
         </div>

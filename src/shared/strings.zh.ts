@@ -43,7 +43,8 @@ export const zh = {
     clear: '清空',
     endShow: '结束放映',
     endOfDeck: '已经是最后一页',
-    startOfDeck: '已经是第一页'
+    startOfDeck: '已经是第一页',
+    openLinkFailed: '无法打开链接'
   },
 
   engine: {
