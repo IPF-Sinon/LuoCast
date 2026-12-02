@@ -163,7 +163,37 @@ export interface ShapeBase {
   rotation?: number
   flipH?: boolean
   flipV?: boolean
+  /**
+   * What happens when this element is clicked.
+   *
+   * A deck can put buttons on a slide — a "back" arrow in the corner, numbered tabs along
+   * the bottom — and they are ordinary shapes carrying an a:hlinkClick. Without this the
+   * shapes render and simply do nothing, which reads as a broken program rather than as an
+   * unparsed feature.
+   *
+   * Only one of the three is set: a link either goes to a slide, opens a URL, or runs a
+   * built-in action.
+   */
+  hyperlink?: Hyperlink
 }
+
+/** Where a click on an element goes. */
+export interface Hyperlink {
+  /** Target slide, zero based, in presentation order rather than file-name order. */
+  slideIndex?: number
+  /** External address, for a link that leaves the deck. */
+  url?: string
+  /** A navigation action with no explicit target. */
+  action?: HyperlinkAction
+}
+
+/**
+ * The built-in navigation actions.
+ *
+ * These carry no target slide: the destination depends on where the presenter is standing,
+ * so it is resolved at click time rather than when the deck is parsed.
+ */
+export type HyperlinkAction = 'next' | 'prev' | 'first' | 'last'
 
 export interface ShapeElement extends ShapeBase {
   type: 'shape'

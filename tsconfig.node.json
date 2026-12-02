@@ -67,6 +67,7 @@
     "tests/unit/pptx-table-spacing-colour.test.ts",
     "tests/unit/board-history-sidenav.test.ts",
     "tests/unit/pptx-default-text-style.test.ts",
-    "tests/unit/pptx-scale-alpha-select.test.ts"
+    "tests/unit/pptx-scale-alpha-select.test.ts",
+    "tests/unit/pptx-hyperlink.test.ts"
   ]
 }

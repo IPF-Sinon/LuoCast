@@ -8,6 +8,8 @@
  */
 
 import type {
+  Hyperlink,
+  HyperlinkAction,
   Paint,
   PictureElement,
   ShapeElement,
@@ -105,6 +107,134 @@ export interface SlideLoadContext {
 
 /** Relationship map for one part, keyed by rId. */
 type RelMap = Map<string, { type: string; target: string }>
+
+/**
+ * Presentation order: slide part path -> zero-based position.
+ *
+ * A deck numbers its parts however it likes, and sldIdLst is the only thing that says
+ * what order they are shown in. A button that jumps to slide3.xml must land on the third
+ * slide *shown*, which is not necessarily the third file: a deck that has been reordered
+ * keeps its original part names, so file-name order and presentation order disagree.
+ *
+ * Resolved once per deck and cached, because every slide with a button needs it and
+ * re-reading presentation.xml per slide would be the same fetch for the same answer.
+ */
+type SlideOrder = Map<string, number>
+
+const slideOrderCache = new WeakMap<SlideLoadContext, Promise<SlideOrder>>()
+
+function loadSlideOrder(ctx: SlideLoadContext): Promise<SlideOrder> {
+  const cached = slideOrderCache.get(ctx)
+  if (cached) return cached
+  const pending = readSlideOrder(ctx)
+  slideOrderCache.set(ctx, pending)
+  return pending
+}
+
+async function readSlideOrder(ctx: SlideLoadContext): Promise<SlideOrder> {
+  const out: SlideOrder = new Map()
+  const xml = await ctx.readText('ppt/presentation.xml')
+  if (!xml) return out
+  const doc = parseXml(xml)
+  if (!doc) return out
+  const rels = await loadRels(ctx, 'ppt/presentation.xml')
+  const list = first(doc.documentElement, 'sldIdLst')
+  if (!list) return out
+  let position = 0
+  for (const sldId of children(list, 'sldId')) {
+    // Only r:id names a relationship. The bare id is the slide's own number, and
+    // resolving it would point at an unrelated part.
+    const relId = attr(sldId, 'r:id')
+    if (!relId) continue
+    const rel = rels.get(relId)
+    if (!rel) continue
+    out.set(resolvePartTarget('ppt/presentation.xml', rel.target), position)
+    position += 1
+  }
+  return out
+}
+
+/** The built-in navigation actions, keyed by the jump they name. */
+const ACTION_BY_NAME: Record<string, HyperlinkAction> = {
+  nextslide: 'next',
+  previousslide: 'prev',
+  firstslide: 'first',
+  lastslide: 'last'
+}
+
+/**
+ * The jump a hlinkClick action names.
+ *
+ * The action is written as a URI, not a bare word:
+ *   ppaction://hlinkshowjump?jump=nextslide
+ * so the value to look up is the query parameter, not the whole string. Reading it as a
+ * bare name matched nothing and every button stayed inert — which looked exactly like the
+ * links not being parsed at all.
+ *
+ * Returns null for the many actions this renderer does not model (end show, play media,
+ * run a program). Those are dropped rather than turned into a hyperlink that does nothing,
+ * because a control that looks clickable and is not is worse than one that plainly is not.
+ */
+function actionOf(raw: string): HyperlinkAction | null {
+  const match = /[?&]jump=([^&]+)/i.exec(raw)
+  const name = (match ? match[1] : raw).toLowerCase()
+  return ACTION_BY_NAME[name] ?? null
+}
+
+/**
+ * Read the a:hlinkClick on an element, if it has one.
+ *
+ * The click lives on the element's cNvPr, alongside its id and name — which is why it is
+ * read per element rather than per shape tree. Three things can be behind it: a jump to
+ * another slide, an external address, or a built-in action such as "next".
+ *
+ * The rels passed in must belong to the part the element was read from. A master's
+ * "back" button names a relationship in the master's own part, and looking that rId up
+ * in the slide's rels finds nothing — a silent failure that looks like the button simply
+ * not working.
+ */
+async function parseHyperlink(
+  el: Element,
+  ctx: SlideLoadContext,
+  partPath: string,
+  rels: RelMap
+): Promise<Hyperlink | undefined> {
+  const nv = first(el, 'cNvPr')
+  const click = nv ? child(nv, 'hlinkClick') : null
+  if (!click) return undefined
+
+  const action = attr(click, 'action')
+  const relId = attr(click, 'r:id')
+
+  // A built-in action first: these carry no target of their own, and some decks set both
+  // an action and an id, where the action is what the presenter means.
+  if (action) {
+    const builtIn = actionOf(action)
+    if (builtIn) return { action: builtIn }
+  }
+
+  if (!relId) {
+    // An action we do not model, with nothing to resolve. Returning an empty hyperlink
+    // would make the element look clickable and do nothing.
+    return undefined
+  }
+
+  const rel = rels.get(relId)
+  if (!rel) return undefined
+  const target = resolvePartTarget(partPath, rel.target)
+
+  if (rel.type.endsWith('/slide')) {
+    const order = await loadSlideOrder(ctx)
+    const index = order.get(target)
+    // A jump to a slide the deck does not list is dropped rather than guessed at.
+    if (index === undefined) return undefined
+    return { slideIndex: index }
+  }
+
+  if (rel.type.endsWith('/hyperlink')) return { url: rel.target }
+
+  return undefined
+}
 
 async function loadRels(ctx: SlideLoadContext, partPath: string): Promise<RelMap> {
   const relsPath = relsPartFor(partPath)
@@ -427,11 +557,21 @@ async function parseElement(
   textOptions: TextBodyOptions = {}
 ): Promise<SlideElement | null> {
   const name = localName(el)
-  if (name === 'sp' || name === 'cxnSp') return parseShape(el, ctx, textOptions)
-  if (name === 'pic') return parsePicture(el, ctx, partPath, rels)
-  if (name === 'graphicFrame') return parseTable(el, ctx, partPath, rels, textOptions)
-  if (name === 'grpSp') return parseGroup(el, ctx, partPath, rels, textOptions)
-  return null
+  let parsed: SlideElement | null = null
+  if (name === 'sp' || name === 'cxnSp') parsed = parseShape(el, ctx, textOptions)
+  else if (name === 'pic') parsed = parsePicture(el, ctx, partPath, rels)
+  else if (name === 'graphicFrame') parsed = parseTable(el, ctx, partPath, rels, textOptions)
+  else if (name === 'grpSp') parsed = await parseGroup(el, ctx, partPath, rels, textOptions)
+  if (!parsed) return null
+
+  // Attached here rather than inside each parser, for two reasons: a click can sit on any
+  // of the four element kinds, and resolving a slide jump is asynchronous while the shape
+  // parsers are not. This is also the one place that holds both the element and the rels
+  // of the part it came from, which is what a hyperlink needs to be resolved correctly.
+  const hyperlink = await parseHyperlink(el, ctx, partPath, rels)
+  if (hyperlink) parsed.hyperlink = hyperlink
+
+  return parsed
 }
 
 async function parseElementList(
