@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { existsSync, readFileSync, readdirSync } from 'node:fs'
+import { execFileSync } from 'node:child_process'
 import { createRequire } from 'node:module'
 import { dirname, join, resolve } from 'node:path'
 
@@ -30,7 +31,21 @@ describe('the pptx parser assets', () => {
     expect(existsSync(wasm)).toBe(true)
   })
 
+  // The copy destination is the Vite publicDir, which is gitignored: a fresh checkout has
+  // no assets there until the build runs. Asserting on the directory as it stands made
+  // these two tests pass locally and fail on CI, where nothing had copied yet — the same
+  // shape of mistake as asserting on any other build output. So the script is run here
+  // and the result inspected, which tests what the script does rather than whether someone
+  // happened to run it first.
+  const runCopy = (): void => {
+    execFileSync(process.execPath, [join(root, 'scripts', 'copy-pptx-assets.mjs')], {
+      cwd: root,
+      stdio: 'pipe'
+    })
+  }
+
   it('copies that module into the renderer public dir', () => {
+    runCopy()
     const copied = join(publicPptx, 'pptx_wasm_bg.wasm')
     expect(existsSync(copied)).toBe(true)
     // Same bytes, not merely a file with the right name: a truncated copy would load as
@@ -40,6 +55,7 @@ describe('the pptx parser assets', () => {
   })
 
   it('copies every font subset the package loads by dynamic import', () => {
+    runCopy()
     // The package imports './<name>-data-<hash>.js'. The hash changes with every release,
     // so the copy has to follow the pattern rather than a fixed list.
     const expected = readdirSync(distDir).filter((n) => n.endsWith('.js') && n.includes('-data-'))
