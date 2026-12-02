@@ -11,7 +11,7 @@
   },
   "scripts": {
     "dev": "vite",
-    "build": "node scripts/copy-pdfjs-assets.mjs && vite build",
+    "build": "node scripts/copy-pdfjs-assets.mjs && node scripts/copy-pptx-assets.mjs && vite build",
     "typecheck:node": "tsc --noEmit -p tsconfig.node.json",
     "typecheck:web": "tsc --noEmit -p tsconfig.web.json",
     "typecheck:pptx": "tsc --noEmit -p tsconfig.pptx.json",
@@ -27,6 +27,7 @@
     "tauri:dev": "tauri dev"
   },
   "dependencies": {
+    "@extend-ai/react-pptx": "0.6.2",
     "@tauri-apps/api": "2.12.5"
   },
   "devDependencies": {

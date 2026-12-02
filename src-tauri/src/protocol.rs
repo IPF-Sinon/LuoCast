@@ -27,12 +27,50 @@ pub fn handle_deck(app: &AppHandle, request: &Request<Vec<u8>>) -> Response<Vec<
     let Some((deck_id, rest)) = split_path(request.uri().path()) else {
         return not_found("missing deck id");
     };
-    if !is_safe_id(&deck_id) || rest != "deck.pdf" {
+    if !is_safe_id(&deck_id) {
+        return not_found("no such deck");
+    }
+
+    // /raw serves a deck the WASM parser reads whole, straight from its original file.
+    if rest == "raw" {
+        return serve_raw_deck(app, &deck_id, request);
+    }
+    if rest != "deck.pdf" {
         return not_found("no such deck");
     }
 
     let path = crate::paths::cache_dir(app).join(&deck_id).join("deck.pdf");
     serve_file_with_range(&path, "application/pdf", request)
+}
+
+/// Stream a deck's original bytes.
+///
+/// The WASM parser reads a whole presentation rather than individual archive parts, so a
+/// deck it opens is fetched through this route instead of pptx://. Served from the
+/// registered path rather than from the archive, so a format with no archive — a legacy
+/// CFB .ppt, or an .odp read whole — behaves the same as a .pptx.
+///
+/// Range is honoured through the same helper the PDF route uses: a 10 MB deck read by a
+/// streaming parser benefits from partial reads exactly as a PDF does.
+fn serve_raw_deck(app: &AppHandle, deck_id: &str, request: &Request<Vec<u8>>) -> Response<Vec<u8>> {
+    let path = {
+        let state = app.state::<AppState>();
+        let decks = match state.native_decks.lock() {
+            Ok(decks) => decks,
+            Err(_) => return internal_error("deck registry is poisoned"),
+        };
+        let Some(deck) = decks.get(deck_id) else {
+            return not_found("no such deck");
+        };
+        // The path was resolved when the user opened the deck and is read back here rather
+        // than re-derived from the id, which is a hash and cannot be reversed.
+        std::path::PathBuf::from(&deck.path)
+    };
+
+    // application/octet-stream, not a format-specific type: the caller reads the bytes and
+    // hands them to the parser. A browser that decided to render this as a document instead
+    // of passing the buffer along would be the wrong behaviour.
+    serve_file_with_range(&path, "application/octet-stream", request)
 }
 
 /// Serve one part of a natively opened PPTX.
@@ -66,7 +104,13 @@ pub fn handle_pptx(app: &AppHandle, request: &Request<Vec<u8>>) -> Response<Vec<
         let Some(deck) = decks.get(&deck_id) else {
             return not_found("no such deck");
         };
-        match deck.vfs.read(&part_path) {
+        // A deck registered without an archive has no parts: it is read whole over
+        // deck://<id>/raw instead, so a part request for it is a request for something
+        // that does not exist.
+        let Some(vfs) = deck.vfs.as_ref() else {
+            return not_found("this deck has no parts");
+        };
+        match vfs.read(&part_path) {
             Ok(bytes) => bytes,
             Err(_) => return not_found("no such part"),
         }

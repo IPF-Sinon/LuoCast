@@ -83,7 +83,11 @@ pub fn detect(path: &Path) -> FormatInfo {
     let (kind, encrypted, reason) = match container {
         ContainerKind::Pdf => (DeckKind::Pdf, false, None),
         ContainerKind::Zip => match ext.as_str() {
-            "odp" => (DeckKind::Odp, false, None),
+            // .otp is the OpenDocument presentation template. It is a ZIP like .odp and
+            // parses the same way, so it is reported as Odp rather than falling through to
+            // the OOXML arm below, which would try to read it as a pptx and find no
+            // presentation part.
+            "odp" | "otp" => (DeckKind::Odp, false, None),
             "docx" | "docm" | "dotx" => (DeckKind::OoxmlDocument, false, None),
             "xlsx" | "xlsm" | "xltx" => (DeckKind::OoxmlSheet, false, None),
             "pptx" | "pptm" | "ppsx" | "ppsm" | "potx" => {
@@ -126,7 +130,7 @@ pub fn detect(path: &Path) -> FormatInfo {
 
     let expected_exts: &[&str] = match kind {
         DeckKind::OoxmlPresentation => &["pptx", "pptm", "ppsx", "ppsm", "potx"],
-        DeckKind::Odp => &["odp"],
+        DeckKind::Odp => &["odp", "otp"],
         DeckKind::LegacyPpt => &["ppt", "pps", "pot"],
         DeckKind::OoxmlDocument => &["docx", "docm", "dotx"],
         DeckKind::LegacyDoc => &["doc", "dot"],

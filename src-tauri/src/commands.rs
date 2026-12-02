@@ -44,7 +44,13 @@ pub struct AppState {
 
 pub struct NativeDeck {
     pub path: String,
-    pub vfs: zip_vfs::ZipVfs,
+    /// The archive, when the deck has one.
+    ///
+    /// None for a format that is not a ZIP: a legacy binary .ppt is a CFB and an .odp
+    /// is a ZIP but is read by the new parser from its raw bytes, not part by part.
+    /// Those decks are still registered so that deck://<id>/raw can stream them; they
+    /// simply have no parts to serve over pptx://.
+    pub vfs: Option<zip_vfs::ZipVfs>,
 }
 
 impl AppState {
@@ -169,26 +175,58 @@ pub fn open_native(
 ) -> Option<NativeOpenResult> {
     let p = std::path::Path::new(&path);
     let format = crate::detect::detect(p);
-    if format.kind != DeckKind::OoxmlPresentation && format.kind != DeckKind::OoxmlDocument {
+
+    // Which formats this accepts.
+    //
+    // The OOXML two are read part by part below. LegacyPpt and Odp are accepted only so
+    // that they can be streamed whole over deck://<id>/raw: the new WASM parser reads a
+    // complete file, not an archive, so it needs the bytes rather than the vfs. Registering
+    // them here is what gives them a deck id and a URL; without it the caller had no way to
+    // reach a file it had just opened.
+    //
+    // LegacyPpt covers .ppt/.pps/.pot because detect() reports every unrecognised CFB as
+    // LegacyPpt, and those three are the only CFB presentations there are. Odp is the ZIP
+    // OpenDocument presentation; .otp is a template, which detect() reports as Odp too.
+    let ooxml = matches!(
+        format.kind,
+        DeckKind::OoxmlPresentation | DeckKind::OoxmlDocument
+    );
+    let raw_only = matches!(format.kind, DeckKind::LegacyPpt | DeckKind::Odp);
+    if !ooxml && !raw_only {
         return None;
     }
-    let vfs = zip_vfs::ZipVfs::open(p).ok()?;
+
+    // A raw-only deck has no archive to open. Everything below that reads parts is skipped
+    // for it; it is registered with its path and nothing else.
+    let vfs = if ooxml {
+        Some(zip_vfs::ZipVfs::open(p).ok()?)
+    } else {
+        None
+    };
 
     // Which main part the archive holds decides how it is read, not the extension:
     // a ZIP named .docx that carries ppt/presentation.xml is a presentation, and
     // treating it as a document would render nothing at all.
-    let (slide_paths, slide_size, has_macros) = if is_word_document(&vfs) {
-        // A Word document has no slides. Its page size lives in word/document.xml,
-        // which the renderer reads itself, so the value here is only a placeholder
-        // for a caller that has not looked yet: A4 at 96 DPI.
-        (Vec::new(), a4_size(), vfs.has(WORD_MACRO_PART))
-    } else {
-        let index = index_parse::build_presentation_index(&vfs)?;
-        (
-            index.slides.iter().map(|s| s.path.clone()).collect(),
-            index.slide_size,
-            index.has_macros,
-        )
+    //
+    // A raw-only deck has no index to build: it is not an archive, and the parser that
+    // will read it works from the whole file. It reports no slides here on purpose,
+    // because this command's slide list is the renderer's part paths, and there are none.
+    let (slide_paths, slide_size, has_macros) = match vfs.as_ref() {
+        None => (Vec::new(), a4_size(), false),
+        Some(vfs) if is_word_document(vfs) => {
+            // A Word document has no slides. Its page size lives in word/document.xml,
+            // which the renderer reads itself, so the value here is only a placeholder
+            // for a caller that has not looked yet: A4 at 96 DPI.
+            (Vec::new(), a4_size(), vfs.has(WORD_MACRO_PART))
+        }
+        Some(vfs) => {
+            let index = index_parse::build_presentation_index(vfs)?;
+            (
+                index.slides.iter().map(|s| s.path.clone()).collect(),
+                index.slide_size,
+                index.has_macros,
+            )
+        }
     };
 
     // The id keys the annotation file, so it has to be the same for the same file
@@ -225,6 +263,15 @@ pub fn open_native(
         );
     }
     Some(result)
+}
+
+/// The URL a deck's original file is streamed from.
+///
+/// Separate from deck_url, which serves a converted PDF. A deck opened by the WASM parser
+/// is never converted, so this is the only URL it has.
+#[tauri::command]
+pub fn deck_raw_url(deck_id: String) -> String {
+    format!("http://deck.localhost/{deck_id}/raw")
 }
 
 /// Open a spreadsheet natively: .xls, .xlsx, .xlsb, .ods or a delimited text table.

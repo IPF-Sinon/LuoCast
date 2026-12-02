@@ -132,6 +132,7 @@ pub fn run() {
             commands::set_fullscreen,
             commands::is_fullscreen,
             commands::deck_url,
+            commands::deck_raw_url,
             commands::pptx_url,
             commands::enter_playback,
             commands::exit_playback,

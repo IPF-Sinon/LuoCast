@@ -24,7 +24,7 @@
       }
     ],
     "security": {
-      "csp": "default-src 'self'; img-src 'self' data: blob: http://pptx.localhost http://deck.localhost http://home.localhost; media-src 'self' blob: http://pptx.localhost http://home.localhost; style-src 'self' 'unsafe-inline' http://home.localhost; script-src 'self' http://home.localhost; connect-src 'self' ipc: http://ipc.localhost http://deck.localhost http://pptx.localhost http://home.localhost; font-src 'self' data: http://home.localhost; frame-src 'self' http://home.localhost; worker-src 'self' blob:"
+      "csp": "default-src 'self'; img-src 'self' data: blob: http://pptx.localhost http://deck.localhost http://home.localhost; media-src 'self' blob: http://pptx.localhost http://home.localhost; style-src 'self' 'unsafe-inline' http://home.localhost; script-src 'self' 'wasm-unsafe-eval' http://home.localhost; connect-src 'self' ipc: http://ipc.localhost http://deck.localhost http://pptx.localhost http://home.localhost; font-src 'self' data: http://home.localhost; frame-src 'self' http://home.localhost; worker-src 'self' blob:"
     }
   },
   "bundle": {

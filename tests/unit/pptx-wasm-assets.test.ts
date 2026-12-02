@@ -1,0 +1,97 @@
+import { describe, expect, it } from 'vitest'
+import { existsSync, readFileSync, readdirSync } from 'node:fs'
+import { createRequire } from 'node:module'
+import { dirname, join, resolve } from 'node:path'
+
+/**
+ * The offline assets the WASM deck parser needs.
+ *
+ * The parser is a 10 MB WebAssembly module loaded from a URL, plus font subsets loaded by
+ * relative dynamic import. Both have to be real files inside the bundle: a classroom
+ * machine has no network, so a parser that reached for a CDN would fail exactly where the
+ * app is used.
+ *
+ * Asserted against the filesystem rather than a rendered page because the failure is a
+ * missing file, and a missing file is what a build has to catch.
+ */
+const root = resolve(__dirname, '../..')
+const require = createRequire(import.meta.url)
+const pkgRoot = dirname(require.resolve('@extend-ai/react-pptx/package.json'))
+const distDir = join(pkgRoot, 'dist')
+
+/** Where scripts/copy-pptx-assets.mjs puts things. */
+const publicPptx = join(root, 'src', 'renderer', 'public', 'assets', 'pptx')
+
+describe('the pptx parser assets', () => {
+  it('ships a prebuilt wasm module in the package', () => {
+    // The premise of the copy script: the package bundles its own wasm, so no wasm-pack
+    // or Rust toolchain is needed to build the renderer.
+    const wasm = join(distDir, 'pptx_wasm_bg.wasm')
+    expect(existsSync(wasm)).toBe(true)
+  })
+
+  it('copies that module into the renderer public dir', () => {
+    const copied = join(publicPptx, 'pptx_wasm_bg.wasm')
+    expect(existsSync(copied)).toBe(true)
+    // Same bytes, not merely a file with the right name: a truncated copy would load as
+    // a valid module header and then fail to instantiate.
+    const source = readFileSync(join(distDir, 'pptx_wasm_bg.wasm'))
+    expect(readFileSync(copied).equals(source)).toBe(true)
+  })
+
+  it('copies every font subset the package loads by dynamic import', () => {
+    // The package imports './<name>-data-<hash>.js'. The hash changes with every release,
+    // so the copy has to follow the pattern rather than a fixed list.
+    const expected = readdirSync(distDir).filter((n) => n.endsWith('.js') && n.includes('-data-'))
+    expect(expected.length).toBeGreaterThan(0)
+    for (const name of expected) {
+      expect(existsSync(join(publicPptx, name))).toBe(true)
+    }
+  })
+
+  it('points the parser at a bundled URL rather than a CDN', () => {
+    const main = readFileSync(join(root, 'src/renderer/src/main.tsx'), 'utf8')
+    expect(main).toMatch(/setWasmSource\(/)
+    // Relative to the page, so it resolves under whatever path the shell serves.
+    expect(main).toMatch(/assets\/pptx\/pptx_wasm_bg\.wasm/)
+    expect(main).not.toMatch(/https?:\/\/[^'"]*pptx_wasm/)
+  })
+})
+
+describe('the build wiring', () => {
+  it('runs the copy script before vite build', () => {
+    // Order matters: vite empties outDir, so anything written straight into
+    // out/renderer beforehand is deleted. The script writes into the public dir, which
+    // vite copies in after the sweep.
+    const pkg = JSON.parse(readFileSync(join(root, 'package.json'), 'utf8'))
+    const build = String(pkg.scripts.build)
+    expect(build).toContain('copy-pptx-assets.mjs')
+    expect(build.indexOf('copy-pptx-assets.mjs')).toBeLessThan(build.indexOf('vite build'))
+  })
+})
+
+describe('the content security policy', () => {
+  /** The policy Tauri injects, which has to allow the wasm to compile. */
+  const csp = (): string =>
+    String(JSON.parse(readFileSync(join(root, 'src-tauri/tauri.conf.json'), 'utf8')).app.security.csp)
+
+  it('allows wasm compilation', () => {
+    // WebAssembly.instantiate is gated behind 'wasm-unsafe-eval' in a CSP that does not
+    // also allow 'unsafe-eval'. Without it the parser fails to start with a bare
+    // CompileError, which reads as a corrupt wasm file rather than a policy denial.
+    const scriptSrc = csp()
+      .split(';')
+      .map((d) => d.trim())
+      .find((d) => d.startsWith('script-src'))
+    expect(scriptSrc).toBeDefined()
+    expect(scriptSrc).toContain("'wasm-unsafe-eval'")
+  })
+
+  it('still allows the scripts the app needs', () => {
+    // A narrower policy that dropped these would break the shell in a way that looks
+    // nothing like a CSP problem.
+    const policy = csp()
+    expect(policy).toContain("'self'")
+    expect(policy).toContain('http://home.localhost')
+  })
+})
