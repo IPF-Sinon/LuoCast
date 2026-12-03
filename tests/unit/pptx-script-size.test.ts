@@ -46,6 +46,22 @@ describe('script runs', () => {
     expect(span.style.fontSize).toBe('')
   })
 
+  it('leaves the library 0.75em fallback alone rather than reading it as a number', () => {
+    // This is the case that shipped broken. parseFloat('0.75em') is 0.75 — finite and
+    // positive — so a unit-blind implementation accepted it and wrote "0.51px", turning a
+    // correctly-sized superscript into an invisible one. The unit decides, not the number.
+    const div = root('<span style="font-size:0.75em;vertical-align:super">15</span>')
+    scaleScriptRuns(div)
+    const span = div.querySelector('span')!
+    expect(span.style.fontSize).toBe('0.75em')
+  })
+
+  it('leaves any em size alone, whatever its value', () => {
+    const div = root('<span style="font-size:1.5em;vertical-align:sub">4</span>')
+    scaleScriptRuns(div)
+    expect(div.querySelector('span')!.style.fontSize).toBe('1.5em')
+  })
+
   it('does not compound when sync runs again', () => {
     // syncOverlay runs on every step change, so the same span is visited repeatedly.
     const div = root('<span style="font-size:28pt;vertical-align:super">15</span>')

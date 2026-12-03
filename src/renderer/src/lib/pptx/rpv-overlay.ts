@@ -395,15 +395,21 @@ export function scaleScriptRuns(root: HTMLElement): void {
     if (align !== 'super' && align !== 'sub') continue
     if (span.getAttribute(SCRIPT_SCALED_ATTR) === '1') continue
 
-    const current = Number.parseFloat(span.style.fontSize)
-    if (!Number.isFinite(current) || current <= 0) {
-      // No stated size: the library's own 0.75em fallback did apply after all, because
-      // there was nothing for the || to short-circuit on. Leave it alone.
+    const raw = span.style.fontSize.trim()
+    const unit = raw.endsWith('pt') ? 'pt' : raw.endsWith('px') ? 'px' : null
+
+    // Only absolute units are ours to correct. An em here means the library's own 0.75em
+    // fallback did apply — there was nothing for its || to short-circuit on — so the run is
+    // already small and scaling it again would halve it. Scaling by unit-blind parseFloat
+    // was worse still: 0.75em parses as the number 0.75 and was rewritten as "0.51px",
+    // which is not a smaller superscript but an invisible one.
+    const current = unit === null ? Number.NaN : Number.parseFloat(raw)
+    if (unit === null || !Number.isFinite(current) || current <= 0) {
       span.setAttribute(SCRIPT_SCALED_ATTR, '1')
       continue
     }
 
-    span.style.fontSize = current * SCRIPT_SCALE + (span.style.fontSize.trim().endsWith('pt') ? 'pt' : 'px')
+    span.style.fontSize = current * SCRIPT_SCALE + unit
     // A raised run must not add to the line box, or correcting the size would trade a
     // wrapped line for a taller paragraph.
     span.style.lineHeight = '0'

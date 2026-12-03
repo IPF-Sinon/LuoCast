@@ -90,7 +90,10 @@ export function PptxSlideView({
   highlights
 }: PptxSlideViewProps): React.JSX.Element {
   const rootRef = useRef<HTMLDivElement | null>(null)
-  const [ready, setReady] = useState(false)
+  // A counter, not a boolean: the library renders slides asynchronously and re-renders
+  // them on every page change, so the overlay has to be re-applied each time rather than
+  // once. See the onSlideRendered handler below for why a boolean was not enough.
+  const [renderTick, setRenderTick] = useState(0)
   const [runHighlights, setRunHighlights] = useState<HighlightRun[]>([])
 
   // The library does not parse a:highlight, so the slide part is scanned for it. This is
@@ -143,7 +146,7 @@ export function PptxSlideView({
       highlights: runHighlights
     })
     unmirrorText(root)
-  }, [state, showAll, triggerIds, inkActive, onTrigger, ready, step, runHighlights])
+  }, [state, showAll, triggerIds, inkActive, onTrigger, renderTick, step, runHighlights])
 
   if (!presentation) {
     // No parsed deck: nothing can be drawn. Saying so beats an empty white box that looks
@@ -171,7 +174,16 @@ export function PptxSlideView({
         showToolbar={false}
         showSlideLabels={false}
         onSlideChange={(index: number) => onNavigateSlide?.(index)}
-        onViewportReady={() => setReady(true)}
+        // onSlideRendered, not onViewportReady: the latter fires once, when the container
+        // div is first mounted, which is before any slide has been drawn — its effect
+        // depends only on the callback identity, so it never runs again. The overlay was
+        // therefore applied to an empty container and never to the slide that replaced it,
+        // which is why highlights, script sizes and un-mirroring all worked on page 1 and
+        // silently did nothing elsewhere.
+        //
+        // onSlideRendered fires after each slide is rendered, including on every page
+        // change, so the tick advances whenever there is new DOM to correct.
+        onSlideRendered={() => setRenderTick((n) => n + 1)}
         /*
           Font mapping for a Chinese deck.
 
