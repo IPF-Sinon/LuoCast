@@ -11,6 +11,20 @@ import { syncOverlay, unmirrorText } from '../lib/pptx/rpv-overlay'
 import type { HighlightScanner, HighlightRun } from '../lib/pptx/highlight-scan'
 import { ReactPptxViewer, type ParsedPresentation } from '@extend-ai/react-pptx'
 
+// The viewer rebuilds its adapter when this prop changes identity. In particular,
+// the overlay's render tick must not turn a finished slide into another rebuild.
+const VIEWER_FONTS = {
+  fallbacks: {
+    宋体: ['SimSun', 'NSimSun'],
+    楷体: ['KaiTi', 'FangSong'],
+    仿宋: ['FangSong', 'FangSong_GB2312', 'SimSun'],
+    黑体: ['SimHei', 'Microsoft YaHei'],
+    微软雅黑: ['Microsoft YaHei', 'PingFang SC'],
+    方正中等线简体: ['SimSun', 'Microsoft YaHei'],
+    'Times New Roman': ['Times New Roman', 'Tinos', 'SimSun']
+  }
+}
+
 interface PptxSlideViewProps {
   slide: SlideModel
   /** Current click step. 0 is the slide as authored. */
@@ -115,6 +129,17 @@ export function PptxSlideView({
   const steps = timingForSlide?.steps ?? slide.steps
   const triggers = timingForSlide?.triggers ?? slide.triggers
   const triggerIds = useMemo(() => new Set(Object.keys(triggers)), [triggers])
+  const visibilityTargets = useMemo(() => {
+    const ids = new Set<string>()
+    for (const sequence of [steps, ...Object.values(triggers).map((track) => track.steps)]) {
+      for (const { effects } of sequence) {
+        for (const { kind, targetId } of effects) {
+          if (kind === 'enter' || kind === 'exit') ids.add(targetId)
+        }
+      }
+    }
+    return ids
+  }, [steps, triggers])
 
   const state: StepState = useMemo(() => {
     if (showAll) {
@@ -141,12 +166,13 @@ export function PptxSlideView({
       state,
       showAll,
       triggerIds,
+      visibilityTargets,
       inkActive,
       onTrigger,
       highlights: runHighlights
     })
     unmirrorText(root)
-  }, [state, showAll, triggerIds, inkActive, onTrigger, renderTick, step, runHighlights])
+  }, [state, showAll, triggerIds, visibilityTargets, inkActive, onTrigger, renderTick, step, runHighlights])
 
   if (!presentation) {
     // No parsed deck: nothing can be drawn. Saying so beats an empty white box that looks
@@ -184,30 +210,7 @@ export function PptxSlideView({
         // onSlideRendered fires after each slide is rendered, including on every page
         // change, so the tick advances whenever there is new DOM to correct.
         onSlideRendered={() => setRenderTick((n) => n + 1)}
-        /*
-          Font mapping for a Chinese deck.
-
-          These only matter when the deck names a face this machine does not have. The
-          library's own stack already handles the Latin side well — Times New Roman falls
-          through to Tinos, Calibri to Carlito, and so on — and it keeps the CJK families
-          intact, which is the part that decides where a line breaks.
-
-          Note what is deliberately NOT here: useOfficeFallbacks is left at its default
-          (on). Turning it off would drop "Noto Serif CJK SC" from the SimSun stack, and a
-          serif Chinese face falling through to a sans one is a different set of advance
-          widths — exactly the class of change that made 判 wrap early on page 44.
-        */
-        fonts={{
-          fallbacks: {
-            宋体: ['SimSun', 'NSimSun'],
-            楷体: ['KaiTi', 'FangSong'],
-            仿宋: ['FangSong', 'FangSong_GB2312', 'SimSun'],
-            黑体: ['SimHei', 'Microsoft YaHei'],
-            微软雅黑: ['Microsoft YaHei', 'PingFang SC'],
-            方正中等线简体: ['SimSun', 'Microsoft YaHei'],
-            'Times New Roman': ['Times New Roman', 'Tinos', 'SimSun']
-          }
-        }}
+        fonts={VIEWER_FONTS}
         // The size is stated here as well as in the stylesheet because this element is a
         // flex item: without it the viewer measures the slide's own 1280x720 as its
         // container, fit-page computes a scale of 1, and only the middle of the page shows.

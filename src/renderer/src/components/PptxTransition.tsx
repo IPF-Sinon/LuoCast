@@ -173,6 +173,9 @@ export function PptxTransition({
           triggerProgress={triggerProgress}
           onTrigger={onTrigger}
           inkActive={inkActive}
+          presentation={presentation}
+          timing={timing}
+          highlights={highlights}
           onNavigateSlide={onNavigateSlide}
           onNavigateAction={onNavigateAction}
           onOpenUrl={onOpenUrl}

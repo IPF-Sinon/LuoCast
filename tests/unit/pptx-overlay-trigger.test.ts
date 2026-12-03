@@ -1,52 +1,112 @@
-import { describe, expect, it } from 'vitest'
-import { readCode } from '../helpers/source'
+// @vitest-environment jsdom
+import { act, createElement, useEffect, useRef } from 'react'
+import { createRoot } from 'react-dom/client'
+import { describe, expect, it, vi } from 'vitest'
+import type { ParsedPresentation } from '@extend-ai/react-pptx'
+import { PptxSlideView } from '../../src/renderer/src/components/PptxSlideView'
+import { PptxTransition } from '../../src/renderer/src/components/PptxTransition'
+import type { SlideModel } from '../../src/renderer/src/lib/pptx/types'
 
-/**
- * When the overlay runs.
- *
- * This is the bug that made highlights, script sizes, animation and un-mirroring all
- * appear to work on the first slide and silently do nothing on every other page. The
- * overlay was re-applied from a useEffect keyed on a `ready` boolean, set by
- * onViewportReady.
- *
- * onViewportReady is not a render callback. In the library it is a useEffect whose
- * dependency list is [onViewportReady] alone, so it fires once when the container div is
- * first mounted — before any slide exists — and never again. The slide that is drawn
- * afterwards replaced an empty container that had already been corrected.
- *
- * onSlideRendered is the per-slide callback, and it fires again on every page change.
- */
+const { buildAdapter, drawSlide } = vi.hoisted(() => ({
+  buildAdapter: vi.fn(),
+  drawSlide: vi.fn()
+}))
 
-const view = readCode('src/renderer/src/components/PptxSlideView.tsx')
+vi.mock('@extend-ai/react-pptx', () => ({
+  ReactPptxViewer: function Viewer({ fonts, slideIndex, onSlideRendered, source }: {
+    fonts: unknown
+    slideIndex: number
+    onSlideRendered: (index: number, element: HTMLElement) => void
+    source: ParsedPresentation
+  }) {
+    const viewport = useRef<HTMLDivElement>(null)
+    const callback = useRef(onSlideRendered)
+    useEffect(() => {
+      callback.current = onSlideRendered
+    }, [onSlideRendered])
+    // In 0.6.2, a new fonts reference rebuilds the adapter and paints again.
+    useEffect(() => {
+      buildAdapter(source)
+    }, [fonts, source])
+    useEffect(() => {
+      drawSlide(slideIndex)
+      const target = viewport.current!
+      target.innerHTML = '<div data-rpv-node-id="2"><span style="font-size: 20pt; vertical-align: super">15</span></div>' +
+        '<div data-rpv-node-id="3">Answer</div>'
+      // Bound the old feedback loop so a regression fails an assertion instead of hanging.
+      if (drawSlide.mock.calls.length < 5) callback.current(slideIndex, target)
+    }, [fonts, slideIndex, source])
+    return createElement('div', { ref: viewport })
+  }
+}))
 
-describe('overlay trigger', () => {
-  it('re-applies on every rendered slide, not once on mount', () => {
-    expect(view).toContain('onSlideRendered')
-    // A boolean cannot express "again": the second render sets it to the same value and
-    // React skips the effect.
-    expect(view).toContain('setRenderTick((n) => n + 1)')
+const presentation = {} as ParsedPresentation
+const makeSlide = (index: number): SlideModel => ({
+  index,
+  size: { width: 1280, height: 720 },
+  elements: [],
+  steps: [],
+  triggers: {},
+  hasComplexObjects: false
+})
+
+async function withRoot(test: (container: HTMLDivElement, root: ReturnType<typeof createRoot>) => Promise<void>) {
+  vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true)
+  buildAdapter.mockClear()
+  drawSlide.mockClear()
+  const container = document.createElement('div')
+  const root = createRoot(container)
+  try {
+    await test(container, root)
+  } finally {
+    await act(() => root.unmount())
+    vi.unstubAllGlobals()
+  }
+}
+
+describe('PPTX viewer integration', () => {
+  it('updates the overlay on opening and changing slides without rebuilding the adapter', async () => {
+    await withRoot(async (container, root) => {
+      async function render(index: number) {
+        await act(() => root.render(createElement(PptxSlideView, {
+          slide: makeSlide(index), presentation, step: 0, showAll: true
+        })))
+      }
+
+      await render(0)
+      expect(container.querySelector('span')?.style.fontSize).toBe('13.6pt')
+      await render(56)
+      expect(container.querySelector('span')?.style.fontSize).toBe('13.6pt')
+      expect(drawSlide.mock.calls).toEqual([[0], [56]])
+      expect(buildAdapter).toHaveBeenCalledTimes(1)
+    })
   })
 
-  it('does not drive the overlay from onViewportReady', () => {
-    // Asserting on the callback wiring rather than the identifier: onViewportReady may
-    // still be passed for other purposes, but it must not be what advances the tick.
-    expect(view).not.toContain('onViewportReady={() => setReady')
-    expect(view).not.toContain('const [ready, setReady]')
-  })
+  it('renders the active fullscreen slide and only hides shapes waiting for an entrance', async () => {
+    await withRoot(async (container, root) => {
+      const timing = [{
+        steps: [{ index: 1, effects: [{ targetId: '3', kind: 'enter' as const, preset: 'fade' as const, delay: 0, duration: 300 }] }],
+        triggers: {}
+      }]
+      const slide = makeSlide(0)
+      async function render(step: number) {
+        await act(() => root.render(createElement(PptxTransition, {
+          slide, presentation, timing, step, transition: undefined, enabled: true, slideKey: '0'
+        })))
+      }
 
-  it('keys the overlay effect on the tick', () => {
-    // The dependency array of the syncOverlay effect, found by its own closing bracket
-    // rather than by position, so the assertion survives the effect being edited.
-    const start = view.indexOf('useLayoutEffect')
-    // The effect that calls syncOverlay, not the first useLayoutEffect in the file.
-    const sync = view.indexOf('syncOverlay({', start)
-    expect(sync).toBeGreaterThan(start)
-    const match = /\}, \[([^\]]*)\]\)/.exec(view.slice(sync))
-    expect(match).not.toBeNull()
-    const deps = match![1]
-    expect(deps).toContain('renderTick')
-    expect(deps).toContain('step')
-    // A stale boolean in the deps would be the same bug in a different shape.
-    expect(deps).not.toContain('ready')
+      await render(0)
+      const incoming = container.querySelector('[data-testid="transition-in"]')
+      const title = incoming?.querySelector<HTMLElement>('[data-rpv-node-id="2"]')
+      const answer = incoming?.querySelector<HTMLElement>('[data-rpv-node-id="3"]')
+      expect(title?.textContent).toBe('15')
+      expect(title?.style.visibility).toBe('')
+      expect(answer?.style.visibility).toBe('hidden')
+      await render(1)
+      expect(title?.style.visibility).toBe('')
+      expect(answer?.style.visibility).toBe('')
+      expect(answer?.style.animationName).toBe('pptx-fade')
+      expect(buildAdapter).toHaveBeenCalledExactlyOnceWith(presentation)
+    })
   })
 })

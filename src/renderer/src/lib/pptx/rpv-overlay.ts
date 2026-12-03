@@ -178,6 +178,8 @@ export interface OverlayOptions {
   showAll: boolean
   /** Shape ids that start a trigger track. */
   triggerIds: Set<string>
+  /** Only shapes with a visibility effect are governed by state.visible. */
+  visibilityTargets?: ReadonlySet<string>
   /** True while an ink tool owns the pointer. */
   inkActive: boolean
   /** Called when the audience clicks a trigger button. */
@@ -252,10 +254,8 @@ export function syncOverlay(options: OverlayOptions): void {
     const id = node.getAttribute(NODE_ID_ATTR) ?? ''
     if (!id) continue
 
-    // evaluateStep already folds trigger tracks into `visible`, so a trigger target
-    // that has not started is simply not in the set. Re-deriving that here would give a
-    // second, disagreeing answer.
-    const visible = showAll || state.visible.has(id)
+    // Static shapes are absent from evaluateStep's visible set, not authored as hidden.
+    const visible = showAll || !options.visibilityTargets?.has(id) || state.visible.has(id)
     resetNode(node)
 
     if (!visible) {

@@ -187,7 +187,10 @@ describe('2. hidden paragraphs', () => {
 describe('3. visibility follows the step', () => {
   it('hides a node that has not entered yet', () => {
     const root = makeRoot(['7'])
-    syncOverlay({ root, state: emptyState(), showAll: false, triggerIds: new Set(), inkActive: false })
+    syncOverlay({
+      root, state: emptyState(), showAll: false, triggerIds: new Set(),
+      visibilityTargets: new Set(['7']), inkActive: false
+    })
     expect((root.firstElementChild as HTMLElement).style.visibility).toBe('hidden')
   })
 
@@ -223,7 +226,10 @@ describe('3. visibility follows the step', () => {
       inkActive: false
     })
     expect(node.style.animationName).toBe('pptx-fade')
-    syncOverlay({ root, state: emptyState(), showAll: false, triggerIds: new Set(), inkActive: false })
+    syncOverlay({
+      root, state: emptyState(), showAll: false, triggerIds: new Set(),
+      visibilityTargets: new Set(['7']), inkActive: false
+    })
     expect(node.style.animationName).toBe('')
     expect(node.style.visibility).toBe('hidden')
   })

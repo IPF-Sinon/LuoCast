@@ -1116,6 +1116,7 @@ export default function PlaybackPage() {
                 onOpenUrl={openExternal}
                 presentation={tab.pptxParsed ?? undefined}
                 timing={tab.pptxTiming ?? undefined}
+                highlights={tab.pptxHighlights ?? undefined}
               />
             ) : (
               <canvas ref={canvasRef} data-testid="playback-canvas" />
