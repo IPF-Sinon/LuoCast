@@ -56,6 +56,7 @@
     "tests/unit/board-history-sidenav.test.ts",
     "tests/unit/pptx-rpv-overlay.test.ts",
     "tests/unit/pptx-engine-switch.test.ts",
-    "tests/unit/pptx-colour.test.ts"
+    "tests/unit/pptx-colour.test.ts",
+    "tests/unit/pptx-script-size.test.ts"
   ]
 }

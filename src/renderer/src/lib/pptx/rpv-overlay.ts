@@ -294,6 +294,11 @@ export function syncOverlay(options: OverlayOptions): void {
   // a:highlight at all, and a white run on a grey highlight renders as nothing — page 44's
   // "考向 2" badge was invisible for exactly this reason.
   if (options.highlights?.length) applyHighlights(rootNode, options.highlights)
+
+  // Script size is a property of the run, like a highlight, and the library gets it wrong
+  // for any run that states its own size. Guarded by an attribute so repeated syncs do not
+  // compound the shrink.
+  scaleScriptRuns(rootNode)
 }
 
 /** Apply an effect's CSS animation without losing an existing transform. */
@@ -353,5 +358,55 @@ export function unmirrorText(root: HTMLElement): void {
       box.style.transform = ''
       box.style.transformOrigin = ''
     }
+  }
+}
+
+/** Marks a run whose script size has already been corrected. */
+const SCRIPT_SCALED_ATTR = 'data-luocast-script-scaled'
+
+/**
+ * The factor a superscript or subscript is drawn at, relative to its own run size.
+ *
+ * PowerPoint's own figure is about two thirds; 0.68 is the value that makes a 28pt run's
+ * superscript measure the same width as the authored one in the reference deck.
+ */
+export const SCRIPT_SCALE = 0.68
+
+/**
+ * Shrink superscripts and subscripts that the library left at full size.
+ *
+ * The library intends to do this itself, but the line is
+ * `span.style.fontSize = span.style.fontSize || '0.75em'` and it runs *after* the run's own
+ * size has been written, so the left operand is always truthy and the fallback never
+ * applies. Every scripted run that states a size — which is most of them — renders at full
+ * height instead of raised or lowered small text.
+ *
+ * The width cost is what makes this visible: "¹⁵N" set at full size is about a character
+ * wider than it should be, which pushed 验， onto the next line on page 57 and 判 on page 44,
+ * taking the bracket row and the red answer letter with it.
+ *
+ * The size is read back rather than assumed, because a run may inherit its size from the
+ * paragraph instead of stating one.
+ */
+export function scaleScriptRuns(root: HTMLElement): void {
+  const spans = Array.from(root.querySelectorAll<HTMLElement>('span'))
+  for (const span of spans) {
+    const align = span.style.verticalAlign
+    if (align !== 'super' && align !== 'sub') continue
+    if (span.getAttribute(SCRIPT_SCALED_ATTR) === '1') continue
+
+    const current = Number.parseFloat(span.style.fontSize)
+    if (!Number.isFinite(current) || current <= 0) {
+      // No stated size: the library's own 0.75em fallback did apply after all, because
+      // there was nothing for the || to short-circuit on. Leave it alone.
+      span.setAttribute(SCRIPT_SCALED_ATTR, '1')
+      continue
+    }
+
+    span.style.fontSize = current * SCRIPT_SCALE + (span.style.fontSize.trim().endsWith('pt') ? 'pt' : 'px')
+    // A raised run must not add to the line box, or correcting the size would trade a
+    // wrapped line for a taller paragraph.
+    span.style.lineHeight = '0'
+    span.setAttribute(SCRIPT_SCALED_ATTR, '1')
   }
 }

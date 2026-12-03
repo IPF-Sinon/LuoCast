@@ -2,7 +2,7 @@
 
 面向课堂的开源课件放映器。PPTX、Word、Excel、CSV 与 PDF 全部**原生秒开**，不装 Office，不联网。
 
-Windows 桌面应用，Tauri 2 + WebView2，安装包 4.6 MB 起。
+Windows 桌面应用，Tauri 2 + WebView2，单一安装包 12.6 MB，无任何外部引擎依赖。
 
 ![主题色](https://img.shields.io/badge/主题色-天依蓝-66CCFF)
 
@@ -12,11 +12,12 @@ Windows 桌面应用，Tauri 2 + WebView2，安装包 4.6 MB 起。
 
 | 格式 | 引擎 | 说明 |
 | --- | --- | --- |
-| `.pptx` `.pptm` `.ppsx` `.potx` | 原生 | 不解压、不转换，毫秒级打开 |
-| `.docx` `.docm` `.dotx` | 原生 | 段落样式、列表、表格合并、图片、分页 |
-| `.xlsx` `.xls` `.csv` | 原生 | 合并单元格、列宽、多工作表、GBK 自动解码 |
-| `.pdf` | 原生 | pdf.js 渲染 |
-| `.ppt` `.doc` `.odp` | LibreOffice | 旧版格式，按需下载兼容引擎 |
+| `.pptx` `.pptm` `.ppsx` `.potx` | react-pptx (WASM) | 不解压、不转换，毫秒级打开 |
+| `.ppt` `.pps` `.pot` | react-pptx (WASM) | 旧版二进制，OLE 原生解析 |
+| `.odp` `.otp` | react-pptx (WASM) | 实验性支持 |
+| `.docx` `.docm` `.dotx` | 洛映原生 | 段落样式、列表、表格合并、图片、分页 |
+| `.xlsx` `.xls` `.xlsb` `.ods` `.csv` | calamine (Rust) | 合并单元格、列宽、多工作表、GBK 自动解码 |
+| `.pdf` | 原生 | pdf.js Range 流式渲染 |
 
 格式按**文件内容**识别而非扩展名；名字与实际不符时会提示。
 
@@ -124,10 +125,24 @@ src/
 ## 已知限制
 
 - `.xls`（BIFF8）不读取合并单元格与列宽，等宽无合并显示
-- SmartArt、图表、公式、OLE、EMF/WMF 非原生支持；含这些对象的幻灯片会提示可切换兼容模式
-- 音视频与超链接暂不重放
-- 加密文档需要本机安装 Office
+- SmartArt、图表、OLE、EMF/WMF 依赖上游解析器，渲染结果可能与原文件有差异
+- 音视频暂不重放
+- 旧版 `.doc`（Word 97–2003 二进制）不支持，会提示另存为 `.docx`
+- 无 `tableStyleId` 的表格会被上游套用默认配色，与 PowerPoint 的透明表格不同
+
+## 致谢
+
+洛映的 PPTX 渲染建立在这两个开源项目之上：
+
+- [**react-pptx**](https://github.com/extend-ai/react-pptx)（MIT）—— 提供 WASM 解析器与
+  React 渲染层。`.pptx` / `.ppt` / `.odp` 的解析与静态绘制由它完成；洛映在其上叠加了
+  动画引擎、触发器、高亮、翻转防镜像与上下标修正。没有它就没有 v2 的多格式原生支持。
+- [**duke-slides**](https://crates.io/crates/duke-slides)（MIT）—— react-pptx 底层的
+  OOXML 解析 crate。
+
+其他依赖：Tauri、React、pdf.js、calamine、Vite。
 
 ## 许可
 
-见 [LICENSE](LICENSE)。
+见 [LICENSE](LICENSE)。第三方组件的许可证见 `THIRD_PARTY_NOTICES.md` 与
+`src/renderer/public/assets/pptx/Office-Font-Licenses.txt`。
