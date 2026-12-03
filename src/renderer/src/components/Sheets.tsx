@@ -8,11 +8,7 @@ import type {
   ReaderBackground,
   UiFontSize
 } from '@shared/types'
-import {
-  DEFAULT_SIDE_NAV_AUTO_HIDE,
-  DEFAULT_TOOLBAR_AUTO_HIDE,
-  pptxEngineOf
-} from '@shared/types'
+import { DEFAULT_SIDE_NAV_AUTO_HIDE, DEFAULT_TOOLBAR_AUTO_HIDE } from '@shared/types'
 import { zh } from '@shared/strings.zh'
 import { Close } from './icons'
 import { filterAutoHideInput, parseAutoHideDraft } from '../lib/auto-hide'
@@ -366,39 +362,6 @@ export function SettingsSheet({ open, onClose, onSaved }: SettingsSheetProps) {
               disabled={busy || !settings}
               onChange={(e) => void patch({ enableTransitions: e.target.checked })}
             />
-          </div>
-
-          {/*
-            The PPTX rendering engine.
-
-            A select rather than a checkbox because there are two engines, not a feature
-            to switch on: "off" would misdescribe what the built-in one is. The built-in
-            engine stays first and stays the default — the library-backed one still drops
-            run highlights, so offering it as the default would hand every user that gap
-            without their asking for it.
-
-            The hint says the change needs a reopen because it does: the deck is already
-            parsed by the time this sheet is reachable, so swapping engines would mean
-            re-parsing and losing the current page.
-          */}
-          <div className="sheet-row" data-section="engine">
-            <div>
-              <label htmlFor="pptx-engine">PPTX 渲染引擎</label>
-              <p className="sheet-hint">
-                react-pptx 为默认引擎；内置引擎为轻量旧版，可作备选。切换后需重新打开演示文稿生效。
-              </p>
-            </div>
-            <select
-              id="pptx-engine"
-              className="sheet-select"
-              data-testid="pptx-engine"
-              value={pptxEngineOf(settings?.pptxEngine)}
-              disabled={busy || !settings}
-              onChange={(e) => void patch({ pptxEngine: pptxEngineOf(e.target.value) })}
-            >
-              <option value="react-pptx">react-pptx（默认）</option>
-              <option value="native">内置引擎（轻量旧版，备选）</option>
-            </select>
           </div>
 
           {/* One binding per category: a deck is presented, a document is read. */}

@@ -4,10 +4,11 @@ import type { CategoryBinding, DocumentCategory, InkStroke } from '@shared/types
 import { InkLayer } from './InkLayer'
 import { PptxSlideView } from './PptxSlideView'
 import type { ReactPptxSlideTiming } from '../lib/pptx/deck'
+import type { SlideModel } from '../lib/pptx/types'
+import type { HighlightScanner } from '../lib/pptx/highlight-scan'
 import type { ParsedPresentation } from '@extend-ai/react-pptx'
 import { renderPageToCanvas, type RenderQueue } from '../lib/render'
 import type { PdfDocumentProxyLike } from '../lib/pdf'
-import type { LoadedNativeDeck } from '../lib/pptx/deck'
 
 /** Zoom range offered by the pinch and ctrl+wheel gestures. */
 export const MIN_ZOOM = 0.5
@@ -585,48 +586,44 @@ export function PageCanvas({ doc, pageIndex, width, height, zoom, queue }: PageC
 }
 
 export interface NativePageCanvasProps {
-  /** The parsed deck; slides are parsed on demand and cached inside it. */
-  deck: Pick<LoadedNativeDeck, 'slides' | 'loadSlide'>
   pageIndex: number
-  /** Which renderer draws the slide. Defaults to the built-in engine. */
-  engine?: 'native' | 'react-pptx'
-  /** The parsed presentation, required by the react-pptx engine. */
+  /** The parsed presentation. */
   presentation?: ParsedPresentation
   /** Per-slide animation metadata from the library's raw OOXML. */
   timing?: ReactPptxSlideTiming[]
+  /** Reads run-level highlights, which the library does not parse. */
+  highlights?: HighlightScanner
+  /** The slide's own size, for the column's page box. */
+  size?: { width: number; height: number }
 }
 
 /**
- * One natively rendered slide inside the column.
+ * One slide inside the reading column.
  *
- * The deck parses slides lazily and caches them in place, so a page that has never
- * been visited is requested here and the component re-renders when it arrives. The
- * column virtualises as well, so only the slides near the viewport are ever parsed.
+ * The deck used to be parsed lazily per slide here, because the native parser read one
+ * slide part at a time. react-pptx parses the whole archive up front, so a page is simply
+ * an index into the presentation and there is nothing left to wait for.
+ *
+ * The name is kept: callers and tests refer to it, and renaming it would be churn for no
+ * behaviour change.
  */
 export function NativePageCanvas({
-  deck,
   pageIndex,
-  engine,
   presentation,
-  timing
+  timing,
+  highlights,
+  size
 }: NativePageCanvasProps) {
-  const [, setTick] = useState(0)
-  const slide = deck.slides[pageIndex]
-
-  useEffect(() => {
-    if (slide) return
-    let cancelled = false
-    void deck.loadSlide(pageIndex).then(() => {
-      // The cache is mutated in place; nothing React watches changed, so ask for a
-      // render explicitly, exactly as the preview stage does.
-      if (!cancelled) setTick((n) => n + 1)
-    })
-    return () => {
-      cancelled = true
-    }
-  }, [deck, pageIndex, slide])
-
-  if (!slide) return null
+  // PptxSlideView needs an index, a size and the animation metadata. Steps and triggers
+  // come from the timing entry, so an empty slide model is enough here.
+  const slide: SlideModel = {
+    index: pageIndex,
+    size: size ?? { width: 1280, height: 720 },
+    elements: [],
+    steps: [],
+    triggers: {},
+    hasComplexObjects: false
+  }
   return (
     <div className="sc-pptx" data-testid="sc-pptx">
       <PptxSlideView
@@ -634,9 +631,9 @@ export function NativePageCanvas({
         step={0}
         showAll
         fit
-        engine={engine}
         presentation={presentation}
         timing={timing}
+        highlights={highlights}
       />
     </div>
   )

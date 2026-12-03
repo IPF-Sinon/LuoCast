@@ -2,7 +2,7 @@
 
 import type { InkPage, InkStroke } from '@shared/types'
 import type { PdfDocumentProxyLike } from '../lib/pdf'
-import type { LoadedNativeDeck, ReactPptxSlideTiming } from './pptx/deck'
+import type { ReactPptxSlideTiming } from './pptx/deck'
 import type { HighlightScanner } from './pptx/highlight-scan'
 import type { ParsedPresentation } from '@extend-ai/react-pptx'
 
@@ -45,20 +45,10 @@ export interface TabItem {
   hasComplexObjects: boolean
   pdfDoc: PdfDocumentProxyLike | null
   pdfUrl: string | null
-  nativeDeck: LoadedNativeDeck | null
-  /**
-   * Which engine this tab was opened with, decided once at open time.
-   *
-   * Stored per tab rather than read live from settings: the deck is already parsed by the
-   * time the user changes the setting, and swapping engines mid-session would mean
-   * re-parsing and losing the current page. Changing the setting affects the next open.
-   */
-  pptxEngine?: 'native' | 'react-pptx'
   /**
    * The parsed presentation, when this tab uses the react-pptx engine.
    *
-   * Null for the native engine, and also when react-pptx failed and the tab fell back —
-   * in that case pptxEngine is 'native' and this is null.
+   * Null when the deck failed to parse; the tab then carries an error instead.
    */
   pptxParsed?: ParsedPresentation | null
   /** Per-slide animation metadata from the library's raw OOXML, for the same engine. */
@@ -102,7 +92,6 @@ export function emptyTab(
     hasComplexObjects: false,
     pdfDoc: null,
     pdfUrl: null,
-    nativeDeck: null,
     ink: [],
     inkDirty: false,
     boardStrokes: [],

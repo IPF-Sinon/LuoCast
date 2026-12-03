@@ -1,11 +1,11 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { zh } from '@shared/strings.zh'
-import { DEFAULT_PPTX_ENGINE, pptxEngineOf, type PptxEngine } from '@shared/types'
 import { categoryOf, formatLabel } from '@shared/formats'
 import { samePath, useAppStore } from '../store'
 import { loadPdf, preloadPdfjs, readFirstPageSize, readPageSizes } from '../lib/pdf'
 import { RenderQueue } from '../lib/render'
-import { loadDeckForSettings } from '../lib/pptx/deck'
+import { loadReactPptxDeck } from '../lib/pptx/deck'
+import type { SlideModel } from '../lib/pptx/types'
 import { forgetDocx, prepareDocx } from '../lib/docx/registry'
 import { forgetSheet, loadSheet } from '../lib/sheet/registry'
 import { DocxView } from '../components/DocxView'
@@ -52,14 +52,6 @@ export default function PreviewPage() {
   /** The setting that decides whether closing asks at all. */
   const [inkOnExit, setInkOnExit] = useState<'ask' | 'keep' | 'discard'>('ask')
   /**
-   * Which engine to open the next deck with.
-   *
-   * Read at open time and stored on the tab, so changing it does not swap the engine out
-   * from under a deck that is already parsed. Defaults to native; anything the settings
-   * file does not say keeps it that way.
-   */
-  const [pptxEngine, setPptxEngine] = useState<PptxEngine>(DEFAULT_PPTX_ENGINE)
-  /**
    * The home page configuration.
    *
    * Kept here rather than read inside HomeView so that closing the settings sheet can
@@ -86,7 +78,6 @@ export default function PreviewPage() {
    * The deck mutates its slide cache in place, so nothing React watches changes when
    * a slide arrives; this is the signal that a repaint is due.
    */
-  const [, setSlideTick] = useState(0)
   const queue = useMemo(() => new RenderQueue(), [])
   const openToken = useRef(0)
 
@@ -176,7 +167,6 @@ export default function PreviewPage() {
         progressMessage: zh.preview.stageProbe,
         pdfDoc: null,
         pdfUrl: null,
-        nativeDeck: null,
         deckId: ''
       })
 
@@ -209,7 +199,6 @@ export default function PreviewPage() {
           update(tabId, {
             engineMode: 'native-pptx',
             deckId: book.deckId,
-            nativeDeck: null,
             pageCount: Math.max(1, book.sheets.length),
             pageSizes: [],
             status: 'ready',
@@ -238,7 +227,6 @@ export default function PreviewPage() {
               update(tabId, {
                 engineMode: 'native-pptx',
                 deckId: native.deckId,
-                nativeDeck: null,
                 pageCount: docx.pages.length,
                 pageSizes: docx.pageSizes,
                 hasComplexObjects: docx.document.hasComplexObjects,
@@ -254,27 +242,26 @@ export default function PreviewPage() {
             // The archive held no word/document.xml, so there is nothing to draw
             // natively. Fall through to the engine rather than show a blank stage.
           } else {
-            const loaded = await loadDeckForSettings(
-              pptxEngine,
-              native.deckId,
-              native.slidePaths,
-              native.slideSize,
-              platform()
-            )
+            const loaded = await loadReactPptxDeck(native.deckId, native.slideSize, platform())
             if (token !== openToken.current) return
-            const deck = loaded.native
+            // No fallback engine any more: a deck that cannot be parsed has to say so,
+            // with something the user can act on. A blank stage reads as a bug.
+            if (!loaded.deck) {
+              update(tabId, {
+                status: 'error',
+                error: { message: loaded.error ?? '该演示文稿无法打开' }
+              })
+              return
+            }
             update(tabId, {
               engineMode: 'native-pptx',
               deckId: native.deckId,
-              nativeDeck: deck,
-              pptxEngine: loaded.engine,
-              pptxParsed: loaded.parsed ?? null,
-              pptxTiming: loaded.timing ?? null,
-              pptxFallbackReason: loaded.fallbackReason ?? null,
+              pptxParsed: loaded.deck.presentation,
+              pptxTiming: loaded.deck.timing,
               pptxHighlights: loaded.highlights ?? null,
-              pageCount: native.slideCount,
-              pageSizes: [{ width: native.slideSize.width, height: native.slideSize.height }],
-              hasComplexObjects: deck.hasComplexObjects,
+              pageCount: loaded.deck.slideCount,
+              pageSizes: [{ width: loaded.deck.size.width, height: loaded.deck.size.height }],
+              hasComplexObjects: false,
               status: 'ready',
               progressRatio: 1,
               convertMs: 0
@@ -319,7 +306,7 @@ export default function PreviewPage() {
       if (!tab) return
       const token = ++openToken.current
       await releaseTab(tab.tabId)
-      update(tab.tabId, { engineMode: mode, status: 'loading', error: null, pdfDoc: null, nativeDeck: null })
+      update(tab.tabId, { engineMode: mode, status: 'loading', error: null, pdfDoc: null })
       if (mode === 'pdf') {
         const result = await platform().open(tab.filePath)
         if (token !== openToken.current) return
@@ -348,7 +335,6 @@ export default function PreviewPage() {
         update(tab.tabId, {
           engineMode: 'native-pptx',
           deckId: native.deckId,
-          nativeDeck: null,
           pageCount: docx.pages.length,
           pageSizes: docx.pageSizes,
           hasComplexObjects: docx.document.hasComplexObjects,
@@ -357,26 +343,23 @@ export default function PreviewPage() {
         })
         return
       }
-      const loaded = await loadDeckForSettings(
-        pptxEngine,
-        native.deckId,
-        native.slidePaths,
-        native.slideSize,
-        platform()
-      )
-      const deck = loaded.native
+      const loaded = await loadReactPptxDeck(native.deckId, native.slideSize, platform())
+      if (!loaded.deck) {
+        update(tab.tabId, {
+          status: 'error',
+          error: { message: loaded.error ?? '该演示文稿无法打开' }
+        })
+        return
+      }
       update(tab.tabId, {
         engineMode: 'native-pptx',
         deckId: native.deckId,
-        nativeDeck: deck,
-        pptxEngine: loaded.engine,
-        pptxParsed: loaded.parsed ?? null,
-        pptxTiming: loaded.timing ?? null,
-        pptxFallbackReason: loaded.fallbackReason ?? null,
+        pptxParsed: loaded.deck.presentation,
+        pptxTiming: loaded.deck.timing,
         pptxHighlights: loaded.highlights ?? null,
-        pageCount: native.slideCount,
-        pageSizes: [{ width: native.slideSize.width, height: native.slideSize.height }],
-        hasComplexObjects: deck.hasComplexObjects,
+        pageCount: loaded.deck.slideCount,
+        pageSizes: [{ width: loaded.deck.size.width, height: loaded.deck.size.height }],
+        hasComplexObjects: false,
         status: 'ready',
         progressRatio: 1
       })
@@ -528,7 +511,6 @@ export default function PreviewPage() {
       setFullscreen(boot.fullscreen)
       setRecent(boot.settings.recentFiles)
       setInkOnExit(boot.settings.inkOnExit)
-      setPptxEngine(pptxEngineOf(boot.settings.pptxEngine))
       if (boot.pendingOpenPath) {
         await openFile(boot.pendingOpenPath)
       } else if (useAppStore.getState().tabs.length === 0) {
@@ -623,8 +605,23 @@ export default function PreviewPage() {
   const isDocx = isNative && categoryOf(tab?.filePath ?? '') === 'docx'
   /** A spreadsheet drawn natively: no slides either, and no page stage. */
   const isSheet = isNative && categoryOf(tab?.filePath ?? '') === 'xls'
-  const nativeDeck = isNative && !isDocx ? tab?.nativeDeck ?? null : null
-  const currentSlide = nativeDeck?.slides[pageIndex] ?? null
+  /**
+   * The slide model for the page the stage is showing.
+   *
+   * react-pptx parses the whole archive when the deck opens, so there is no per-slide
+   * parse to wait for: the model is just the page index plus the deck's timing.
+   */
+  const currentSlide: SlideModel | null =
+    isNative && !isDocx && tab?.pptxParsed
+      ? {
+          index: pageIndex,
+          size: tab.pageSizes[pageIndex] ?? tab.pageSizes[0] ?? { width: 1280, height: 720 },
+          elements: [],
+          steps: tab.pptxTiming?.[pageIndex]?.steps ?? [],
+          triggers: tab.pptxTiming?.[pageIndex]?.triggers ?? {},
+          hasComplexObjects: false
+        }
+      : null
 
   /**
    * A document whose category is bound to single-column opens straight into the reading
@@ -636,25 +633,6 @@ export default function PreviewPage() {
   const singleColumn =
     Boolean(tab && tab.status === 'ready' && binding?.viewMode === 'single-column')
 
-  /**
-   * Parse the slide the stage is showing.
-   *
-   * Only the first slide is parsed when a deck opens, so jumping to a later page
-   * found an empty cache entry and drew nothing. The rail parses in the background,
-   * but a jump can outrun it, and jumping is what a presenter actually does.
-   */
-  useEffect(() => {
-    if (!isNative || !nativeDeck) return
-    if (nativeDeck.slides[pageIndex]) return
-    let cancelled = false
-    void nativeDeck.loadSlide(pageIndex).then(() => {
-      // The cache is mutated in place, so a render has to be asked for.
-      if (!cancelled) setSlideTick((n) => n + 1)
-    })
-    return () => {
-      cancelled = true
-    }
-  }, [isNative, nativeDeck, pageIndex])
 
   return (
     <div className="preview" data-testid="preview-page">
@@ -765,7 +743,6 @@ export default function PreviewPage() {
                 step={0}
                 showAll
                 fit
-                engine={tab.pptxEngine ?? 'native'}
                 presentation={tab.pptxParsed ?? undefined}
                 timing={tab.pptxTiming ?? undefined}
                 highlights={tab?.pptxHighlights ?? undefined}

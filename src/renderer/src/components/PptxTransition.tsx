@@ -73,7 +73,6 @@ export function PptxTransition({
   triggerProgress,
   onTrigger,
   inkActive,
-  engine,
   presentation,
   timing,
   highlights,
@@ -133,7 +132,6 @@ export function PptxTransition({
             slide={outgoing}
             step={outgoing.steps.length}
             fit
-            engine={engine}
             presentation={presentation}
             timing={timing}
             highlights={highlights}

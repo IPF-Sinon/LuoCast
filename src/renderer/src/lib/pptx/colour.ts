@@ -1,14 +1,4 @@
-/**
- * Colour and font resolution for the native PPTX renderer.
- *
- * OOXML rarely names a literal colour: shapes reference theme slots like
- * `accent1` or `tx1`, often with a lumMod/lumOff transform applied. Resolving
- * those against the deck's theme is what makes a deck look like itself instead of
- * a grey wireframe.
- */
-
-import { attr, child, children, first, localName, parseXml } from './xml'
-
+/** The theme colours a schemeClr may reference. */
 export interface ThemeColors {
   dk1: string
   lt1: string
@@ -108,7 +98,13 @@ function fontOf(collection: Element | null, tag: string, fallback: string): stri
   return fallback
 }
 
-/** Parse theme1.xml into colours and fonts. */
+/**
+ * Parse theme1.xml into colours and fonts.
+ *
+ * Still needed after the native renderer retired: a highlight can name a theme slot
+ * (<a:schemeClr val="accent1"/>) rather than a literal colour, and resolving that needs
+ * the deck's own scheme.
+ */
 export function parseTheme(xmlText: string): Theme {
   const doc = parseXml(xmlText)
   if (!doc) return DEFAULT_THEME
@@ -149,6 +145,67 @@ export function parseTheme(xmlText: string): Theme {
   return { colors, fonts }
 }
 
+/**
+ * Load a deck's theme part, falling back to PowerPoint's defaults.
+ *
+ * Moved out of parser.ts with the rest of the theme handling: the only caller left is the
+ * highlight scanner's setup in deck.ts.
+ */
+export async function loadTheme(ctx: {
+  readText(partPath: string): Promise<string | null>
+  themePaths: string[]
+}): Promise<Theme> {
+  for (const path of ctx.themePaths) {
+    const xml = await ctx.readText(path)
+    if (xml) return parseTheme(xml)
+  }
+  return parseTheme('')
+}
+
+/**
+ * Resolving an OOXML colour element to a hex string.
+ *
+ * Extracted from fill.ts when the native renderer was retired. fill.ts was 582 lines of
+ * shape painting, and one function inside it — resolveColor — is still needed by
+ * highlight-scan, which reads run-level <a:highlight> because react-pptx does not parse it.
+ * Keeping the whole file for that one function would have kept a dead renderer alive to
+ * serve a colour lookup.
+ *
+ * What came with it: the luminance/tint maths and the theme model itself, both of which
+ * resolveColor depends on. theme.ts is gone; this file is now the only place that knows
+ * how a colour element becomes a hex string.
+ */
+
+import { attr, attrNum, child, children, first, localName, parseXml } from './xml'
+
+/** Theme slots a schemeClr may name. phClr is handled separately, via the placeholder. */
+const THEME_SLOTS = new Set([
+  'dk1', 'lt1', 'dk2', 'lt2',
+  'accent1', 'accent2', 'accent3', 'accent4', 'accent5', 'accent6',
+  'hlink', 'folHlink', 'bg1', 'tx1', 'bg2', 'tx2',
+  'phClr'
+])
+
+/** Preset colour names OOXML allows, mapped to their values. */
+const PRESET_COLORS: Record<string, string> = {
+  black: '#000000',
+  white: '#ffffff',
+  red: '#ff0000',
+  green: '#008000',
+  blue: '#0000ff',
+  yellow: '#ffff00',
+  cyan: '#00ffff',
+  magenta: '#ff00ff',
+  gray: '#808080',
+  grey: '#808080',
+  darkGray: '#a9a9a9',
+  lightGray: '#d3d3d3',
+  orange: '#ffa500',
+  purple: '#800080',
+  brown: '#a52a2a',
+  pink: '#ffc0cb'
+}
+
 /** Parse a colour string like #rrggbb into components. */
 export function toRgb(color: string): { r: number; g: number; b: number } {
   const clean = color.replace('#', '')
@@ -183,4 +240,86 @@ export function applyTint(color: string, tint?: number, shade?: number): string 
     return fromRgb(r * shade, g * shade, b * shade)
   }
   return color
+}
+
+/**
+ * Apply the colour transforms OOXML allows on any colour element.
+ *
+ * These are child elements of the colour, not of a particular kind of colour:
+ * <a:sysClr lastClr="FFFFFF"><a:lumMod val="75000"/></a:sysClr> means "white, darkened
+ * to 75%". Running them only for schemeClr left every other kind at its literal value,
+ * so that example rendered as pure white on a white button and the button vanished.
+ *
+ * Order matters and follows the format: luminance first, then tint or shade.
+ */
+function applyColorTransforms(node: Element, base: string): string {
+  const lumMod = attrNum(first(node, 'lumMod'), 'val', NaN)
+  const lumOff = attrNum(first(node, 'lumOff'), 'val', NaN)
+  const tint = attrNum(first(node, 'tint'), 'val', NaN)
+  const shade = attrNum(first(node, 'shade'), 'val', NaN)
+
+  let out = base
+  if (!Number.isNaN(lumMod) || !Number.isNaN(lumOff)) {
+    out = applyLum(
+      out,
+      Number.isNaN(lumMod) ? undefined : lumMod / 100000,
+      Number.isNaN(lumOff) ? undefined : lumOff / 100000
+    )
+  }
+  if (!Number.isNaN(tint)) out = applyTint(out, tint / 100000)
+  if (!Number.isNaN(shade)) out = applyTint(out, undefined, shade / 100000)
+  return out
+}
+
+/**
+ * The literal colour of a colour element, before any transform.
+ *
+ * Returns null when the element names a colour that cannot be resolved, which is the
+ * signal to stop rather than to fall through to a transform on nothing.
+ */
+function baseColorOf(node: Element, theme: Theme, placeholder?: string): string | null {
+  const name = localName(node)
+
+  if (name === 'srgbClr') return '#' + (attr(node, 'val') ?? '000000').toLowerCase()
+
+  if (name === 'schemeClr') {
+    const slot = attr(node, 'val') ?? ''
+    if (slot === 'phClr') return placeholder ?? null
+    return (
+      (theme.colors as unknown as Record<string, string>)[slot] ??
+      (THEME_SLOTS.has(slot) ? theme.colors.accent1 : null)
+    )
+  }
+
+  if (name === 'prstClr') {
+    const preset = attr(node, 'val') ?? ''
+    return PRESET_COLORS[preset] ?? null
+  }
+
+  if (name === 'sysClr') {
+    const last = attr(node, 'lastClr')
+    if (last) return '#' + last.toLowerCase()
+    return attr(node, 'val') === 'window' ? '#ffffff' : '#000000'
+  }
+
+  return null
+}
+
+/**
+ * Resolve a colour element (srgbClr, schemeClr, prstClr, sysClr) to a hex string.
+ * `placeholder` is the colour a phClr reference resolves to.
+ *
+ * Every kind of colour goes through the same transform step. A colour element carries
+ * its own lumMod / lumOff / tint / shade children whatever its type, and a renderer that
+ * honoured them for one type only would draw the others at the wrong shade.
+ */
+export function resolveColor(
+  node: Element | null,
+  theme: Theme,
+  placeholder?: string
+): string | null {
+  if (!node) return null
+  const base = baseColorOf(node, theme, placeholder)
+  if (base === null) return null
+  return applyColorTransforms(node, base)
 }

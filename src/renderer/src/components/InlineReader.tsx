@@ -120,13 +120,13 @@ export function InlineReader({
         ) : null
       }
       if (isNative) {
-        return tab.nativeDeck ? (
+        return tab.pptxParsed ? (
           <NativePageCanvas
-            deck={tab.nativeDeck}
             pageIndex={index}
-            engine={tab.pptxEngine ?? 'native'}
-            presentation={tab.pptxParsed ?? undefined}
+            presentation={tab.pptxParsed}
             timing={tab.pptxTiming ?? undefined}
+            highlights={tab.pptxHighlights ?? undefined}
+            size={tab.pageSizes[index]}
           />
         ) : null
       }
@@ -141,7 +141,7 @@ export function InlineReader({
         />
       ) : null
     },
-    [category, tab.deckId, tab.filePath, tab.nativeDeck, tab.pdfDoc, tab.tabId, isNative, tool, penColor, penWidth, strokesOf, commitStroke, queue]
+    [category, tab.deckId, tab.filePath, tab.pptxParsed, tab.pdfDoc, tab.tabId, isNative, tool, penColor, penWidth, strokesOf, commitStroke, queue]
   )
 
   const currentStrokes = strokesOf(tab.currentPage)

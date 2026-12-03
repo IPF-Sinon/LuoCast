@@ -104,9 +104,6 @@ pub fn apply_patch(current: &mut AppSettings, patch: SettingsPatch) {
     if let Some(v) = patch.window {
         current.window = v;
     }
-    if let Some(v) = patch.pptx_engine {
-        current.pptx_engine = v;
-    }
 }
 
 /// Read settings from arbitrary JSON, keeping a default for anything unusable.
@@ -134,15 +131,6 @@ pub fn parse_settings(value: &serde_json::Value) -> AppSettings {
         out.nav_button_position = match v {
             "bottom" => crate::types::NavPosition::Bottom,
             _ => crate::types::NavPosition::Side,
-        };
-    }
-    // An explicit "native" selects the built-in engine; anything else — including a file
-    // written before this field existed — keeps the default, which is react-pptx. The
-    // two known values are mapped explicitly and an unknown one is not passed through.
-    if let Some(v) = value.get("pptxEngine").and_then(|v| v.as_str()) {
-        out.pptx_engine = match v {
-            "native" => crate::types::PptxEngine::Native,
-            _ => crate::types::PptxEngine::ReactPptx,
         };
     }
     if let Some(v) = value.get("inkOnExit").and_then(|v| v.as_str()) {

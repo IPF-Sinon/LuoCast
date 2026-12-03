@@ -33,9 +33,8 @@ export const TEXT_CONTENT_ATTR = 'data-rpv-text-content'
 /**
  * The CSS animation for an effect, or null when the effect is not a CSS one.
  *
- * These are the same keyframes PptxElement uses, so a slide animated through this
- * overlay and one animated by the native renderer move identically. Motion is null
- * because a path is driven by requestAnimationFrame, not by a keyframe.
+ * The keyframes are the ones pptx.css defines. Motion is null because a path is driven by
+ * requestAnimationFrame, not by a keyframe.
  */
 export function animationNameFor(effect: AnimationEffect): string | null {
   if (effect.preset === 'path') return null
@@ -60,7 +59,7 @@ export function animationNameFor(effect: AnimationEffect): string | null {
   }
 }
 
-/** Inline style for one effect, matching what PptxElement applies natively. */
+/** Inline style for one effect. */
 export function animationStyle(effect: AnimationEffect): Record<string, string> {
   const name = animationNameFor(effect)
   if (!name) return {}

@@ -336,25 +336,31 @@ export default function PlaybackPage() {
     }
   }, [])
 
-  /** Load the slide the presenter is on, parsing it if this is the first visit. */
+  /**
+   * Build the slide model for the page the presenter is on.
+   *
+   * react-pptx parses the whole archive at open time, so there is no per-slide parse to
+   * wait for any more: the model is derived from the page index and the deck's timing.
+   * PptxSlideView needs an index, a size and the animation metadata; the elements come
+   * from the library's own rendering.
+   */
   useEffect(() => {
-    if (!isNative || isDocx || !tab?.nativeDeck) {
+    if (!isNative || isDocx || !tab?.pptxParsed) {
       setSlide(null)
       return
     }
-    let cancelled = false
-    void (async () => {
-      const model = await tab.nativeDeck!.loadSlide(pageIndex)
-      if (!cancelled) {
-        setSlide(model)
-        // Each slide starts with none of its trigger tracks run.
-        setTriggerProgress({})
-      }
-    })()
-    return () => {
-      cancelled = true
-    }
-  }, [isNative, isDocx, tab?.nativeDeck, pageIndex])
+    const size = tab.pageSizes[pageIndex] ?? tab.pageSizes[0] ?? { width: 1280, height: 720 }
+    setSlide({
+      index: pageIndex,
+      size,
+      elements: [],
+      steps: tab.pptxTiming?.[pageIndex]?.steps ?? [],
+      triggers: tab.pptxTiming?.[pageIndex]?.triggers ?? {},
+      hasComplexObjects: false
+    })
+    // Each slide starts with none of its trigger tracks run.
+    setTriggerProgress({})
+  }, [isNative, isDocx, tab?.pptxParsed, tab?.pptxTiming, tab?.pageSizes, pageIndex])
 
   const totalSteps = slide?.steps.length ?? 0
 
@@ -393,10 +399,9 @@ export default function PlaybackPage() {
       const target = pageIndex - 1
       store.setPage(tab.tabId, target)
       // Entering a previous page from behind should show it fully revealed.
-      if (isNative && tab.nativeDeck) {
-        void tab.nativeDeck.loadSlide(target).then((model) => {
-          if (model) useAppStore.getState().setStep(tab.tabId, model.steps.length)
-        })
+      if (isNative) {
+        const steps = tab.pptxTiming?.[target]?.steps.length ?? 0
+        useAppStore.getState().setStep(tab.tabId, steps)
       }
       pokeChrome()
       return
@@ -421,10 +426,9 @@ export default function PlaybackPage() {
       if (index < 0 || index >= pageCount) return
       const store = useAppStore.getState()
       store.setPage(tab.tabId, index)
-      if (isNative && tab.nativeDeck) {
-        void tab.nativeDeck.loadSlide(index).then((model) => {
-          if (model) useAppStore.getState().setStep(tab.tabId, model.steps.length)
-        })
+      if (isNative) {
+        const steps = tab.pptxTiming?.[index]?.steps.length ?? 0
+        useAppStore.getState().setStep(tab.tabId, steps)
       }
       pokeChrome()
     },
@@ -897,13 +901,13 @@ export default function PlaybackPage() {
         ) : null
       }
       if (isNative) {
-        return tab?.nativeDeck ? (
+        return tab?.pptxParsed ? (
           <NativePageCanvas
-            deck={tab.nativeDeck}
             pageIndex={index}
-            engine={tab.pptxEngine ?? 'native'}
-            presentation={tab.pptxParsed ?? undefined}
+            presentation={tab.pptxParsed}
             timing={tab.pptxTiming ?? undefined}
+            highlights={tab.pptxHighlights ?? undefined}
+            size={tab.pageSizes[index]}
           />
         ) : null
       }
@@ -923,7 +927,7 @@ export default function PlaybackPage() {
       isNative,
       isDocx,
       isSheet,
-      tab?.nativeDeck,
+      tab?.pptxParsed,
       tab?.deckId,
       tab?.filePath,
       tab?.ink,
@@ -1110,7 +1114,6 @@ export default function PlaybackPage() {
                 onNavigateSlide={goToSlide}
                 onNavigateAction={followAction}
                 onOpenUrl={openExternal}
-                engine={tab.pptxEngine ?? 'native'}
                 presentation={tab.pptxParsed ?? undefined}
                 timing={tab.pptxTiming ?? undefined}
               />
@@ -1195,7 +1198,6 @@ export default function PlaybackPage() {
               step={step}
               showAll
               fit
-              engine={tab?.pptxEngine ?? 'native'}
               presentation={tab?.pptxParsed ?? undefined}
               timing={tab?.pptxTiming ?? undefined}
             />

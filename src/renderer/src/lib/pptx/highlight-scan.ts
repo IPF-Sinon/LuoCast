@@ -14,8 +14,8 @@
  * in the wild put a:highlight directly on the run, which is what this handles.
  */
 
-import type { Theme } from './theme'
-import { resolveColor } from './fill'
+import type { Theme } from './colour'
+import { resolveColor } from './colour'
 import { attr, child, descendants, parseXml } from './xml'
 
 /** One highlighted run: the text it covers and the colour behind it. */

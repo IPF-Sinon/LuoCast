@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useRef } from 'react'
 import type { PdfDocumentProxyLike } from '../lib/pdf'
 import { renderPageToCanvas, type RenderQueue } from '../lib/render'
 import type { TabItem } from '../lib/tabs'
@@ -100,15 +100,14 @@ function PdfThumb({ doc, deckId, pageNumber, active, queue, onSelect }: ThumbPro
 
 interface NativeThumbProps {
   deckId: string
-  slide: SlideModel | null
+  pageIndex: number
   pageNumber: number
   active: boolean
   onSelect: (pageIndex: number) => void
-  /** Which renderer draws the thumbnail, so the rail matches the stage. */
-  engine?: 'native' | 'react-pptx'
   presentation?: ParsedPresentation
   timing?: ReactPptxSlideTiming[]
   highlights?: HighlightScanner
+  size?: { width: number; height: number }
 }
 
 /**
@@ -120,15 +119,23 @@ interface NativeThumbProps {
  */
 function NativeThumb({
   deckId,
-  slide,
+  pageIndex,
   pageNumber,
   active,
   onSelect,
-  engine,
   presentation,
   timing,
-  highlights
+  highlights,
+  size
 }: NativeThumbProps) {
+  const slide: SlideModel = {
+    index: pageIndex,
+    size: size ?? { width: 1280, height: 720 },
+    elements: [],
+    steps: timing?.[pageIndex]?.steps ?? [],
+    triggers: timing?.[pageIndex]?.triggers ?? {},
+    hasComplexObjects: false
+  }
   return (
     <button
       type="button"
@@ -144,22 +151,18 @@ function NativeThumb({
         className="rail-native"
         style={{
           width: THUMB_WIDTH,
-          height: slide ? (THUMB_WIDTH * slide.size.height) / slide.size.width : 112
+          height: (THUMB_WIDTH * slide.size.height) / slide.size.width
         }}
         data-deck={deckId}
       >
-        {slide ? (
-          <PptxSlideView
-            slide={slide}
-            step={0}
-            showAll
-            fixedScale={THUMB_WIDTH / slide.size.width}
-            engine={engine}
-            presentation={presentation}
-            timing={timing}
-            highlights={highlights}
-          />
-        ) : null}
+        <PptxSlideView
+          slide={slide}
+          step={0}
+          showAll
+          presentation={presentation}
+          timing={timing}
+          highlights={highlights}
+        />
       </div>
     </button>
   )
@@ -214,28 +217,7 @@ interface ThumbRailProps {
 
 export function ThumbRail({ tab, queue, onSelect }: ThumbRailProps) {
   const isNative = tab?.engineMode === 'native-pptx'
-  const deck = tab?.nativeDeck ?? null
-  const [, forceRender] = useState(0)
-
-  // Native slides parse lazily; ask for the ones the rail is about to show.
-  useEffect(() => {
-    if (!deck || !isNative) return
-    let cancelled = false
-    void (async () => {
-      // Every slide gets parsed: a thumbnail that never parses stays a blank card,
-      // and a 78-page deck would show 66 of them empty.
-      for (let i = 0; i < deck.slideCount; i++) {
-        if (cancelled) return
-        if (!deck.slides[i]) {
-          await deck.loadSlide(i)
-          if (!cancelled) forceRender((n) => n + 1)
-        }
-      }
-    })()
-    return () => {
-      cancelled = true
-    }
-  }, [deck, isNative])
+  const parsed = tab?.pptxParsed ?? null
 
   if (!tab || tab.status !== 'ready') {
     return (
@@ -245,21 +227,21 @@ export function ThumbRail({ tab, queue, onSelect }: ThumbRailProps) {
     )
   }
 
-  if (isNative && deck) {
+  if (isNative && parsed) {
     return (
       <aside className="rail" data-testid="thumb-rail">
         {Array.from({ length: tab.pageCount }, (_, i) => (
           <NativeThumb
             key={tab.tabId + '-' + i}
             deckId={tab.deckId}
-            slide={deck.slides[i] ?? null}
+            pageIndex={i}
             pageNumber={i + 1}
             active={i === tab.currentPage}
             onSelect={onSelect}
-            engine={tab.pptxEngine ?? 'native'}
-            presentation={tab.pptxParsed ?? undefined}
+            presentation={parsed}
             timing={tab.pptxTiming ?? undefined}
             highlights={tab.pptxHighlights ?? undefined}
+            size={tab.pageSizes[i]}
           />
         ))}
       </aside>

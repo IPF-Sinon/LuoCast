@@ -135,12 +135,6 @@ pub struct AppSettings {
     pub side_nav_auto_hide: AutoHideConfig,
     /// The home page: what it says, what it shows, and whether it is the user's own HTML.
     pub home: HomeConfig,
-    /// Which engine renders PPTX slides.
-    ///
-    /// Defaults to the built-in one. The react-pptx engine is opt-in because it still
-    /// drops run highlights and has not been checked against a real deck page by page;
-    /// making it the default would hand every user those gaps unasked.
-    pub pptx_engine: PptxEngine,
     /// Where the window was and how big it was when it last closed.
     pub window: WindowState,
 }
@@ -476,37 +470,8 @@ impl Default for AppSettings {
             toolbar_auto_hide: AutoHideConfig::delay(AUTO_HIDE_DEFAULT_SECONDS),
             side_nav_auto_hide: AutoHideConfig::never(),
             home: HomeConfig::default(),
-            pptx_engine: PptxEngine::default(),
             window: WindowState::default(),
         }
-    }
-}
-
-/// Which renderer draws PPTX slides.
-///
-/// "native" is the engine this app has been building since v1; "react-pptx" is the
-/// library-backed one, kept switchable so a real deck can be compared in both before
-/// either is dropped.
-///
-/// kebab-case, like ReaderBackground, and unlike the camelCase structs: these are setting
-/// values the frontend writes as literals, not field names. The camelCase rename made the
-/// wire form "reactPptx" while the UI sent "react-pptx", so deserialising SettingsPatch
-/// rejected every attempt to pick the library engine and the dropdown never moved.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "kebab-case")]
-pub enum PptxEngine {
-    Native,
-    /// The alias keeps a settings.json written by 2.1.x readable.
-    #[serde(alias = "reactPptx")]
-    ReactPptx,
-}
-
-impl Default for PptxEngine {
-    fn default() -> Self {
-        // react-pptx from v2.1. The built-in engine remains selectable: it is both the
-        // fallback when react-pptx cannot parse an archive and the engine to compare
-        // against when a page looks wrong.
-        Self::ReactPptx
     }
 }
 
@@ -654,48 +619,10 @@ pub struct SettingsPatch {
     pub side_nav_auto_hide: Option<AutoHideConfig>,
     pub home: Option<HomeConfig>,
     pub window: Option<WindowState>,
-    pub pptx_engine: Option<PptxEngine>,
 }
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    /// The engine value the frontend actually sends.
-    ///
-    /// This is the shape that broke: the enum renamed to camelCase, so the wire form was
-    /// "reactPptx" while Sheets.tsx sent "react-pptx". SettingsPatch has no
-    /// deny_unknown_fields, so the mismatch did not raise an error — the field was simply
-    /// dropped, the patch looked empty, and the dropdown snapped back.
-    #[test]
-    fn a_patch_carrying_react_pptx_deserialises() {
-        let patch: SettingsPatch =
-            serde_json::from_str(r#"{"pptxEngine":"react-pptx"}"#).expect("patch parses");
-        assert_eq!(patch.pptx_engine, Some(PptxEngine::ReactPptx));
-    }
-
-    #[test]
-    fn a_patch_carrying_native_deserialises() {
-        let patch: SettingsPatch =
-            serde_json::from_str(r#"{"pptxEngine":"native"}"#).expect("patch parses");
-        assert_eq!(patch.pptx_engine, Some(PptxEngine::Native));
-    }
-
-    /// Both settings files already written by 2.1.x used the camelCase spelling.
-    #[test]
-    fn the_old_camel_case_spelling_still_loads() {
-        let patch: SettingsPatch =
-            serde_json::from_str(r#"{"pptxEngine":"reactPptx"}"#).expect("patch parses");
-        assert_eq!(patch.pptx_engine, Some(PptxEngine::ReactPptx));
-    }
-
-    /// What gets written back must be the spelling the frontend reads.
-    #[test]
-    fn serialising_writes_the_kebab_form() {
-        let json = serde_json::to_string(&PptxEngine::ReactPptx).expect("serialises");
-        assert_eq!(json, r#""react-pptx""#);
-        let json = serde_json::to_string(&PptxEngine::Native).expect("serialises");
-        assert_eq!(json, r#""native""#);
-    }
 
     /// Every setting enum must round-trip through the literal the frontend uses.
     #[test]
