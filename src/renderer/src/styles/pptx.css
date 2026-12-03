@@ -93,13 +93,33 @@
   text-align: right;
 }
 
-.pptx-table {
-  font-size: 14px;
+/* ------------------------------------------------------------------ tables */
+
+/*
+ * react-pptx lays a table out as a real <table> with fixed row heights, and puts each
+ * cell's text in an absolutely positioned box with its padding zeroed. Nothing in that
+ * box can absorb a font whose metrics run taller than the 1.15em line the library
+ * assumes, so a heading that needs two lines sits flush against the row's edge and the
+ * second line gets cut.
+ *
+ * table-layout.ts reduces the line spacing to buy headroom, which is the real fix. These
+ * rules remove the last few pixels of avoidable pressure: the library rounds each line's
+ * height independently, and a cell whose text is centred in a box with no padding gains
+ * nothing from the row being a fraction taller than the text.
+ *
+ * Overflow stays hidden. Letting a cell paint outside its row would overlap the row below
+ * it, which reads as a rendering bug rather than as the deck's intent.
+ */
+.pptx-rpv-stage table td > div[data-rpv-table-text-body] {
+  /* The library sets this to flex for fixed-height rows; keeping it centred is what
+     PowerPoint does, but the box must not be allowed to overflow its cell. */
+  min-height: 0;
 }
 
-.pptx-table .pptx-text {
-  position: relative;
-  inset: auto;
+.pptx-rpv-stage table td {
+  /* A cell is a table cell, so it does not inherit the stage's line-height. Stating it
+     keeps the text's own line boxes from picking up the viewer's default. */
+  line-height: normal;
 }
 
 /* ------------------------------------------------------------------ animations */

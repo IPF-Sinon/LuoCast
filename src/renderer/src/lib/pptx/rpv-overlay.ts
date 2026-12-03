@@ -204,7 +204,7 @@ export interface OverlayOptions {
  * every click; closing over the options object from the pass that bound it would keep
  * calling the first render's callback forever.
  */
-let current: OverlayOptions | null = null
+const currentByRoot = new WeakMap<HTMLElement, OverlayOptions>()
 
 /** CSS.escape, with a fallback for a runtime that lacks it. */
 function escapeId(id: string): string {
@@ -245,7 +245,7 @@ export function resetNode(node: HTMLElement): void {
 export function syncOverlay(options: OverlayOptions): void {
   const { root, state, showAll } = options
   if (!root) return
-  current = options
+  currentByRoot.set(root, options)
 
   const rootNode = root as HTMLElement
   const all = Array.from(rootNode.querySelectorAll<HTMLElement>('[' + NODE_ID_ATTR + ']'))
@@ -283,8 +283,11 @@ export function syncOverlay(options: OverlayOptions): void {
     if (offset) applyOffset(node, offset)
 
     const linked = options.linkedIds?.has(id) ?? false
-    if (linked || options.triggerIds.has(id)) node.style.cursor = 'pointer'
-    else node.style.cursor = ''
+    if (linked || options.triggerIds.has(id) || node.matches('a[href], [role="link"]')) {
+      node.style.cursor = 'pointer'
+    } else {
+      node.style.cursor = ''
+    }
 
     bindTrigger(node, id, options)
   }
@@ -324,7 +327,8 @@ export function applyOffset(node: HTMLElement, offset: { x: number; y: number })
  * cannot stack two listeners and fire a track twice per click.
  */
 export function bindTrigger(node: HTMLElement, id: string, options: OverlayOptions): void {
-  if (!options.triggerIds.has(id)) return
+  const { root } = options
+  if (!root || !options.triggerIds.has(id)) return
 
   const bound = node as HTMLElement & { rpvTriggerBound?: boolean }
   if (bound.rpvTriggerBound) return
@@ -333,10 +337,11 @@ export function bindTrigger(node: HTMLElement, id: string, options: OverlayOptio
     // While an ink tool owns the pointer the stroke must land on the canvas, not on a
     // button underneath it. Read at click time, not bind time: the tool can be picked up
     // after this listener was attached.
-    if (current?.inkActive) return
+    const current = currentByRoot.get(root)
+    if (!current?.onTrigger || current.inkActive || !current.triggerIds.has(id)) return
     event.stopPropagation()
     event.preventDefault()
-    current?.onTrigger?.(id)
+    current.onTrigger(id)
   })
 }
 

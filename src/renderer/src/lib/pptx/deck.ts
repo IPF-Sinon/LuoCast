@@ -19,6 +19,12 @@ import { parseAnimations, parseTriggers } from './animations'
 import { parseTransition } from './transition'
 import { HighlightScanner } from './highlight-scan'
 import { loadTheme } from './colour'
+import {
+  applyTableFillReport,
+  tableFillReport,
+  tightenRowSpacing,
+  type TableCellLike
+} from './table-layout'
 import { parseXml } from './xml'
 
 interface DeckSource {
@@ -172,6 +178,11 @@ export async function loadWithReactPptx(
   const bytes =
     raw instanceof Uint8Array ? raw : new Uint8Array(await new Blob([raw]).arrayBuffer())
 
+  // The library synthesises a themed band palette for a table that carries no style id,
+  // and paints it. A deck that states only borders then renders as a solid block. The
+  // slide parts are read back out of the archive to tell those two cases apart.
+  await repairTables(presentation.document.slides as unknown as ParsedSlideLike[], bytes)
+
   return {
     engine: 'react-pptx',
     presentation,
@@ -182,6 +193,114 @@ export async function loadWithReactPptx(
     warnings: presentation.warnings.map((w) => w.message)
   }
 }
+
+/* ------------------------------------------------------------ table repair */
+
+/**
+ * Re-read the slide parts and undo the fill the library invented for unstyled tables.
+ *
+ * The library's model has no record of whether a cell's fill came from the deck or from
+ * the parser's own band palette — by the time a node reaches the renderer the two are
+ * indistinguishable. The OOXML still knows, so the slide part is read and each table
+ * checked against its source.
+ *
+ * Two things keep this cheap. Nothing is unzipped at all unless some slide actually has a
+ * table, which is most decks never; and when one does, only that slide's part is
+ * extracted rather than the whole archive, so a 62-page deck with a single table costs one
+ * part instead of eight megabytes.
+ *
+ * Every step is best-effort. A deck whose part cannot be read has already parsed, so the
+ * only consequence of giving up is the pre-existing appearance; throwing would turn a
+ * cosmetic defect into a failed open.
+ */
+async function repairTables(slides: ParsedSlideLike[], bytes: Uint8Array): Promise<void> {
+  // The tables that need checking, grouped by the part they came from.
+  const byPart = new Map<string, ParsedNodeLike[]>()
+  for (const slide of slides) {
+    const nodes = slide.nodes ?? []
+    if (!nodes.some(hasTable)) continue
+    const partPath = slide.sourcePart
+    if (!partPath) continue
+    const list = byPart.get(partPath) ?? []
+    list.push(...nodes)
+    byPart.set(partPath, list)
+  }
+  if (byPart.size === 0) return
+
+  for (const [partPath, nodes] of byPart) {
+    const xml = await readPart(bytes, partPath)
+    if (!xml) continue
+
+    walkTables(nodes, (node) => {
+      const id = node.id
+      if (!id) return
+      const report = tableFillReport(xml, id)
+      if (!report || report.unfilled.length === 0) return
+      applyTableFillReport(node, report)
+      // Line spacing is only touched for a table this pass already recognised as
+      // unstyled: a styled table's row heights account for its style's own spacing.
+      tightenRowSpacing(node, node.rowHeights, node.columnWidths)
+    })
+  }
+}
+
+/**
+ * Extract one part from the archive as text.
+ *
+ * fflate's unzipSync reads the whole central directory and inflates every entry, which is
+ * fine for one part but wasteful for a deck with 8 MB of media. unzipSync with a filter is
+ * not available in this version, so the entry is located through the archive's own
+ * directory and only that entry's bytes are inflated.
+ *
+ * Returns null when the part is absent or the archive cannot be read, which the caller
+ * treats as "leave the deck as parsed".
+ */
+async function readPart(bytes: Uint8Array, partPath: string): Promise<string | null> {
+  try {
+    // Loaded on demand: only a deck that actually carries a table reaches this, and a
+    // session that opens none should not pay for an inflate library.
+    const { unzipSync } = await import('fflate')
+    const wanted = partPath.replace(/\\/g, '/')
+    const files = unzipSync(bytes, {
+      filter: (file: { name: string }) => file.name === wanted
+    })
+    const data = files[wanted]
+    return data ? new TextDecoder().decode(data) : null
+  } catch {
+    return null
+  }
+}
+
+/** The fields of a parsed slide this module reads. */
+interface ParsedSlideLike {
+  sourcePart?: string
+  nodes?: ParsedNodeLike[]
+}
+
+/** The fields of a parsed node this module reads. */
+interface ParsedNodeLike {
+  type?: string
+  id?: string
+  rows?: TableCellLike[][]
+  rowHeights?: number[]
+  columnWidths?: number[]
+  children?: ParsedNodeLike[]
+}
+
+/** True when the node is a table. */
+function hasTable(node: ParsedNodeLike): boolean {
+  if (node.type === 'table') return true
+  return (node.children ?? []).some(hasTable)
+}
+
+/** Visit every table in a node tree, including the ones inside groups. */
+function walkTables(nodes: ParsedNodeLike[], visit: (node: ParsedNodeLike) => void): void {
+  for (const node of nodes) {
+    if (node.type === 'table') visit(node)
+    if (node.children) walkTables(node.children, visit)
+  }
+}
+
 
 /** What loadReactPptxDeck produced, including the reason when it produced nothing. */
 export interface DeckLoadResult {

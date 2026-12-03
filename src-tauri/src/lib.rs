@@ -18,6 +18,7 @@
 //! - convert      the conversion pipeline and its cache
 //! - settings     persisted preferences
 //! - ink          per-deck annotations
+//! - open_progress  staged open events, keyed by file path
 //! - commands     the IPC surface
 
 pub mod commands;
@@ -26,6 +27,7 @@ pub mod detect;
 pub mod index_parse;
 pub mod ink;
 pub mod log;
+pub mod open_progress;
 pub mod paths;
 pub mod protocol;
 pub mod settings;

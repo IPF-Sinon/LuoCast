@@ -33,7 +33,7 @@ export interface TabItem {
   deckId: string
   engineMode: EngineMode
   status: TabStatus
-  progressRatio: number
+  progressRatio: number | null
   progressMessage: string
   pageCount: number
   /** Page sizes in PDF points or slide EMU converted to px, per engine. */

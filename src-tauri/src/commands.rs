@@ -242,17 +242,34 @@ fn open_pdf(app: &AppHandle, path: &str) -> Result<DeckInfo, String> {
 ///
 /// A legacy binary .doc is a CFB, not a ZIP, so detect() never reports it as
 /// OoxmlDocument and this returns None: it still goes through the engine.
+///
+/// Asynchronous, with the work on a blocking thread, for two reasons. This command emits
+/// a staged-progress event per step, and a synchronous command lets Tauri dispatch the
+/// reply before the queued events, so the renderer could see the open finish before it
+/// saw the stages that led there. And indexing a large deck reads and inflates real
+/// files, which has no business running on the GUI thread.
+///
+/// Only the AppHandle crosses into the blocking closure. `State` borrows the app and
+/// cannot be moved, and the registry inside it is a Mutex, which is not Clone; the
+/// closure therefore resolves the state itself, the way protocol.rs does.
 #[tauri::command]
-pub fn open_native(
-    // The handle was only needed by the conversion path this command used to fall back to;
-    // every format it accepts now is read directly. Kept in the signature because Tauri's
-    // generated wrapper passes it positionally.
-    _app: AppHandle,
-    state: State<'_, AppState>,
-    path: String,
-) -> Option<NativeOpenResult> {
-    let p = std::path::Path::new(&path);
+pub async fn open_native(app: AppHandle, path: String) -> Option<NativeOpenResult> {
+    tauri::async_runtime::spawn_blocking(move || open_native_blocking(&app, &path))
+        .await
+        .ok()
+        .flatten()
+}
+
+/// The blocking half of open_native.
+///
+/// Resolves the deck registry from the handle, so it can run off the GUI thread without
+/// borrowing the app state across the thread boundary.
+fn open_native_blocking(app: &AppHandle, path: &str) -> Option<NativeOpenResult> {
+    let p = std::path::Path::new(path);
     let format = crate::detect::detect(p);
+    // Reported by path rather than deck id: the id does not exist yet, and the caller
+    // filters on the path it passed in.
+    open_progress::emit(app, path, open_progress::OpenStage::Probe);
 
     // Which formats this accepts.
     //
@@ -277,7 +294,10 @@ pub fn open_native(
     // A raw-only deck has no archive to open. Everything below that reads parts is skipped
     // for it; it is registered with its path and nothing else.
     let vfs = if ooxml {
-        Some(zip_vfs::ZipVfs::open(p).ok()?)
+        let opened = zip_vfs::ZipVfs::open(p).ok()?;
+        // The central directory is indexed by now, which is real work that finished.
+        open_progress::emit(app, path, open_progress::OpenStage::Archive);
+        Some(opened)
     } else {
         None
     };
@@ -299,6 +319,8 @@ pub fn open_native(
         }
         Some(vfs) => {
             let index = index_parse::build_presentation_index(vfs)?;
+            // presentation.xml and its rels have been resolved into a slide list.
+            open_progress::emit(app, path, open_progress::OpenStage::Index);
             (
                 index.slides.iter().map(|s| s.path.clone()).collect(),
                 index.slide_size,
@@ -319,7 +341,7 @@ pub fn open_native(
         .map(|d| d.as_millis() as f64)
         .unwrap_or(0.0);
     let deck_id = deck_id::deck_id_for(&deck_id::SourceKey {
-        path: &path,
+        path,
         bytes: meta.len(),
         mtime_ms,
     });
@@ -331,15 +353,20 @@ pub fn open_native(
         has_macros,
     };
 
-    if let Ok(mut decks) = state.native_decks.lock() {
-        decks.insert(
+    let state = app.state::<AppState>();
+    if let Ok(mut registry) = state.native_decks.lock() {
+        registry.insert(
             deck_id,
             NativeDeck {
-                path: path.clone(),
+                path: path.to_string(),
                 vfs,
             },
         );
     }
+    // No Ready event here on purpose. The shell side is done, but the renderer still has
+    // to transfer and parse the archive, so announcing "完成" now would claim the open had
+    // finished while the longest step had not started. The renderer emits Ready itself
+    // once the deck is actually on screen.
     Some(result)
 }
 

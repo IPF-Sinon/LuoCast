@@ -302,6 +302,19 @@
   transition: width 0.2s ease;
 }
 
+.progress-fill[data-indeterminate='true'] {
+  width: 35%;
+  animation: progress-travel 1.15s ease-in-out infinite alternate;
+}
+
+@keyframes progress-travel {
+  to { transform: translateX(186%); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .progress-fill[data-indeterminate='true'] { animation: none; }
+}
+
 .progress-text {
   font-size: 12px;
   color: var(--text-muted);

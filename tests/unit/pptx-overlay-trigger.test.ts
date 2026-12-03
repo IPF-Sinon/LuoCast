@@ -13,17 +13,20 @@ const { buildAdapter, drawSlide } = vi.hoisted(() => ({
 }))
 
 vi.mock('@extend-ai/react-pptx', () => ({
-  ReactPptxViewer: function Viewer({ fonts, slideIndex, onSlideRendered, source }: {
+  ReactPptxViewer: function Viewer({ fonts, slideIndex, onSlideRendered, onSlideChange, source }: {
     fonts: unknown
     slideIndex: number
+    onSlideChange: (index: number) => void
     onSlideRendered: (index: number, element: HTMLElement) => void
     source: ParsedPresentation
   }) {
     const viewport = useRef<HTMLDivElement>(null)
-    const callback = useRef(onSlideRendered)
+    const rendered = useRef(onSlideRendered)
+    const changed = useRef(onSlideChange)
     useEffect(() => {
-      callback.current = onSlideRendered
-    }, [onSlideRendered])
+      rendered.current = onSlideRendered
+      changed.current = onSlideChange
+    }, [onSlideRendered, onSlideChange])
     // In 0.6.2, a new fonts reference rebuilds the adapter and paints again.
     useEffect(() => {
       buildAdapter(source)
@@ -34,7 +37,16 @@ vi.mock('@extend-ai/react-pptx', () => ({
       target.innerHTML = '<div data-rpv-node-id="2"><span style="font-size: 20pt; vertical-align: super">15</span></div>' +
         '<div data-rpv-node-id="3">Answer</div>'
       // Bound the old feedback loop so a regression fails an assertion instead of hanging.
-      if (drawSlide.mock.calls.length < 5) callback.current(slideIndex, target)
+      if (drawSlide.mock.calls.length < 5) rendered.current(slideIndex, target)
+      changed.current(slideIndex)
+      const link = document.createElement('div')
+      link.setAttribute('role', 'link')
+      link.textContent = 'Back'
+      link.onclick = (event) => {
+        event.preventDefault()
+        changed.current(2)
+      }
+      target.append(link)
     }, [fonts, slideIndex, source])
     return createElement('div', { ref: viewport })
   }
@@ -67,9 +79,10 @@ async function withRoot(test: (container: HTMLDivElement, root: ReturnType<typeo
 describe('PPTX viewer integration', () => {
   it('updates the overlay on opening and changing slides without rebuilding the adapter', async () => {
     await withRoot(async (container, root) => {
+      const onNavigateSlide = vi.fn()
       async function render(index: number) {
         await act(() => root.render(createElement(PptxSlideView, {
-          slide: makeSlide(index), presentation, step: 0, showAll: true
+          slide: makeSlide(index), presentation, step: 0, onNavigateSlide
         })))
       }
 
@@ -77,6 +90,9 @@ describe('PPTX viewer integration', () => {
       expect(container.querySelector('span')?.style.fontSize).toBe('13.6pt')
       await render(56)
       expect(container.querySelector('span')?.style.fontSize).toBe('13.6pt')
+      expect(onNavigateSlide).not.toHaveBeenCalled()
+      container.querySelector<HTMLElement>('[role="link"]')?.click()
+      expect(onNavigateSlide).toHaveBeenCalledExactlyOnceWith(2)
       expect(drawSlide.mock.calls).toEqual([[0], [56]])
       expect(buildAdapter).toHaveBeenCalledTimes(1)
     })

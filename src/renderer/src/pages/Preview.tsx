@@ -4,7 +4,8 @@ import { categoryOf, formatLabel } from '@shared/formats'
 import { samePath, useAppStore } from '../store'
 import { loadPdf, preloadPdfjs, readFirstPageSize, readPageSizes } from '../lib/pdf'
 import { RenderQueue } from '../lib/render'
-import { loadReactPptxDeck } from '../lib/pptx/deck'
+import { fetchRawDeck, loadReactPptxDeck } from '../lib/pptx/deck'
+import { advanceProgress, nextStage, openProgress, progressMatches, type OpenProgress } from '../lib/open-progress'
 import type { SlideModel } from '../lib/pptx/types'
 import { forgetDocx, prepareDocx } from '../lib/docx/registry'
 import { forgetSheet, loadSheet } from '../lib/sheet/registry'
@@ -27,7 +28,7 @@ import { platform } from '../platform/api'
 import type { HomeCategory } from '../platform/api'
 import type { AppSettings, InkPage } from '@shared/types'
 
-export default function PreviewPage() {
+export default function PreviewPage({ active = true }: { active?: boolean }) {
   const tabs = useAppStore((s) => s.tabs)
   const activeTabId = useAppStore((s) => s.activeTabId)
   const tab = useMemo(() => tabs.find((t) => t.tabId === activeTabId) ?? null, [tabs, activeTabId])
@@ -163,13 +164,26 @@ export default function PreviewPage() {
       update(tabId, {
         status: 'loading',
         error: null,
-        progressRatio: 0.05,
+        progressRatio: null,
         progressMessage: zh.preview.stageProbe,
         pdfDoc: null,
         pdfUrl: null,
         deckId: ''
       })
 
+      let latestProgress: OpenProgress | null = null
+      const report = (progress: OpenProgress) => {
+        if (token !== openToken.current) return
+        const next = advanceProgress(latestProgress, progress)
+        if (next === latestProgress) return
+        latestProgress = next
+        update(tabId, { progressMessage: next.message, progressRatio: next.measured })
+      }
+      const openProgressChannel = platform().openProgressChannel((progress) => {
+        if (!progressMatches(progress, filePath)) return
+        const stage = nextStage(progress.stage)
+        if (stage) report(openProgress(filePath, stage))
+      })
       const unsubscribe = platform().onProgress((progress) => {
         if (token !== openToken.current) return
         const message =
@@ -189,7 +203,7 @@ export default function PreviewPage() {
         // reaches open_native. On the lite build there is no engine, so this is the
         // only path that can succeed at all.
         if (categoryOf(filePath) === 'xls') {
-          update(tabId, { progressMessage: '正在读取表格', progressRatio: 0.4 })
+          update(tabId, { progressMessage: '正在读取表格', progressRatio: null })
           // Keyed by path rather than by deck id: the id is computed on the Rust side
           // and only arrives with the model, so the path is the only thing known here.
           const book = await loadSheet(filePath, platform(), filePath, {})
@@ -212,7 +226,8 @@ export default function PreviewPage() {
         }
 
         // Native first: a PPTX needs no conversion at all.
-        update(tabId, { progressMessage: '正在建立索引', progressRatio: 0.2 })
+        await openProgressChannel.ready
+        if (token !== openToken.current) return
         const native = await platform().openNative(filePath)
         if (token !== openToken.current) return
 
@@ -242,7 +257,12 @@ export default function PreviewPage() {
             // The archive held no word/document.xml, so there is nothing to draw
             // natively. Fall through to the engine rather than show a blank stage.
           } else {
-            const loaded = await loadReactPptxDeck(native.deckId, native.slideSize, platform())
+            report(openProgress(filePath, 'transfer'))
+            const loaded = await loadReactPptxDeck(native.deckId, native.slideSize, platform(), async () => {
+              const raw = await fetchRawDeck(native.deckId)
+              if (raw) report(openProgress(filePath, 'parse'))
+              return raw
+            })
             if (token !== openToken.current) return
             // No fallback engine any more: a deck that cannot be parsed has to say so,
             // with something the user can act on. A blank stage reads as a bug.
@@ -295,76 +315,10 @@ export default function PreviewPage() {
         update(tabId, { status: 'error', error: { message: '无法打开该文件', detail: String(err) } })
       } finally {
         unsubscribe()
+        openProgressChannel.unsubscribe()
       }
     },
     [mountPdf, releaseTab, update]
-  )
-
-  /** Switch the active tab between native rendering and conversion. */
-  const switchEngine = useCallback(
-    async (mode: 'native-pptx' | 'pdf'): Promise<void> => {
-      if (!tab) return
-      const token = ++openToken.current
-      await releaseTab(tab.tabId)
-      update(tab.tabId, { engineMode: mode, status: 'loading', error: null, pdfDoc: null })
-      if (mode === 'pdf') {
-        const result = await platform().open(tab.filePath)
-        if (token !== openToken.current) return
-        if (!result.ok) {
-          update(tab.tabId, { status: 'error', error: { message: result.error.message } })
-          return
-        }
-        await mountPdf(tab.tabId, result.info.deckId, platform().deckUrl(result.info.deckId), token, {
-          engineMode: 'pdf'
-        })
-        return
-      }
-      const native = await platform().openNative(tab.filePath)
-      if (token !== openToken.current) return
-      if (!native || !native.ok) {
-        update(tab.tabId, { status: 'error', error: { message: '该文件不支持极速动画模式' } })
-        return
-      }
-      if (categoryOf(tab.filePath) === 'docx') {
-        const docx = await prepareDocx(native.deckId, platform())
-        if (token !== openToken.current) return
-        if (!docx) {
-          update(tab.tabId, { status: 'error', error: { message: '该文件不支持极速模式' } })
-          return
-        }
-        update(tab.tabId, {
-          engineMode: 'native-pptx',
-          deckId: native.deckId,
-          pageCount: docx.pages.length,
-          pageSizes: docx.pageSizes,
-          hasComplexObjects: docx.document.hasComplexObjects,
-          status: 'ready',
-          progressRatio: 1
-        })
-        return
-      }
-      const loaded = await loadReactPptxDeck(native.deckId, native.slideSize, platform())
-      if (!loaded.deck) {
-        update(tab.tabId, {
-          status: 'error',
-          error: { message: loaded.error ?? '该演示文稿无法打开' }
-        })
-        return
-      }
-      update(tab.tabId, {
-        engineMode: 'native-pptx',
-        deckId: native.deckId,
-        pptxParsed: loaded.deck.presentation,
-        pptxTiming: loaded.deck.timing,
-        pptxHighlights: loaded.highlights ?? null,
-        pageCount: loaded.deck.slideCount,
-        pageSizes: [{ width: loaded.deck.size.width, height: loaded.deck.size.height }],
-        hasComplexObjects: false,
-        status: 'ready',
-        progressRatio: 1
-      })
-    },
-    [tab, releaseTab, update, mountPdf]
   )
 
   /**
@@ -492,9 +446,10 @@ export default function PreviewPage() {
 
   const startShow = useCallback(
     async (fromStart = false): Promise<void> => {
-      if (!tab) return
-      if (fromStart) useAppStore.getState().setPage(tab.tabId, 0)
-      await platform().enterPlayback(tab.deckId, fromStart ? 0 : tab.currentPage)
+      if (!tab || tab.status !== 'ready') return
+      const page = fromStart ? 0 : tab.currentPage
+      useAppStore.getState().setPage(tab.tabId, page)
+      await platform().enterPlayback(tab.deckId, page)
     },
     [tab]
   )
@@ -532,6 +487,7 @@ export default function PreviewPage() {
 
   // Keyboard: F5 starts the show, Ctrl+T opens, Ctrl+W closes, Ctrl+Tab cycles.
   useEffect(() => {
+    if (!active) return
     const onKey = (event: KeyboardEvent): void => {
       const target = event.target as HTMLElement | null
       const typing = target && (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA')
@@ -580,7 +536,7 @@ export default function PreviewPage() {
     }
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
-  }, [startShow, pick, closeTab])
+  }, [active, startShow, closeTab])
 
   /** The home tab holds no document, so every document-shaped control is about nothing. */
   const isHome = tab?.kind === 'home'
@@ -792,8 +748,10 @@ export default function PreviewPage() {
 
           {tab && tab.status === 'loading' ? (
             <div className="progress-overlay" data-testid="progress-overlay">
-              <div className="progress-track">
-                <div className="progress-fill" style={{ width: Math.round(tab.progressRatio * 100) + '%' }} />
+              <div className="progress-track" role="progressbar" aria-label={tab.progressMessage || zh.preview.converting}
+                aria-valuenow={tab.progressRatio === null ? undefined : Math.round(tab.progressRatio * 100)}>
+                <div className="progress-fill" data-indeterminate={tab.progressRatio === null}
+                  style={tab.progressRatio === null ? undefined : { width: Math.round(tab.progressRatio * 100) + '%' }} />
               </div>
               <span className="progress-text">{tab.progressMessage || zh.preview.converting}</span>
               {/* Opening a file is a read now, not a conversion, so there is nothing to
@@ -876,30 +834,11 @@ export default function PreviewPage() {
             <span className="badge" data-testid="deck-format">
               {formatLabel(tab.filePath, isNative, tab.engineMode)}
             </span>
-            {isNative ? (
-              <span className="badge badge-soft" data-testid="engine-badge">
-                {isDocx || isSheet ? '原生渲染' : '极速动画'}
-              </span>
-            ) : null}
             {tab.hasComplexObjects ? (
               <span className="badge badge-warn" data-testid="complex-hint" title="含图表或公式，部分内容可能无法显示">
                 复杂元素
               </span>
             ) : null}
-          </div>
-        ) : null}
-
-        {tab && tab.status === 'ready' ? (
-          <div className="bottombar-group">
-            <button
-              type="button"
-              className="btn btn-ghost"
-              data-testid="switch-engine"
-              title="尝试原生渲染，支持点击动画"
-              onClick={() => void switchEngine('native-pptx')}
-            >
-              极速模式
-            </button>
           </div>
         ) : null}
 

@@ -57,7 +57,17 @@
   flex: 1;
   min-height: 0;
   overflow: hidden;
-  border-radius: 0 0 14px 14px;
+  /* Square at the bottom, because the roll bar is attached directly beneath it.
+   *
+   * These corners used to be rounded by 14px, which left a small notch at each bottom
+   * corner of the paper: the curve pulls the paper's edge up and inward, the bar's top edge
+   * is straight and full width, and between them the dimmed slide showed through. Two
+   * slivers of deck at the left and right ends of the bar, which read as the bar not quite
+   * reaching the edges of the board.
+   *
+   * Only the bar rounds at the bottom now. Paper and bar form one continuous surface, and
+   * the rounding happens once, at the true bottom of the blind. */
+  border-radius: 0;
   /* A soft off-white rather than pure #fff: a full-screen white sheet at projector
      brightness is the most fatiguing surface there is, and this reads as paper. */
   background: #fdfdfb;

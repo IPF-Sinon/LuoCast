@@ -1,4 +1,4 @@
-import { lazy, useEffect, useState } from 'react'
+import { lazy, Suspense, useEffect, useState } from 'react'
 import { UI_FONT_SIZE_PX, type UiFontSize } from '@shared/types'
 import PreviewPage from './pages/Preview'
 import { platform } from './platform/api'
@@ -91,11 +91,15 @@ export default function App() {
     return platform().onSettingsChanged(apply)
   }, [])
 
-  if (mode === 'preview') return <PreviewPage />
-  // Playback is loaded on demand: it is only reachable once a deck is open, so its
-  // bundle must not weigh on the first paint.
-  const Playback = PlaybackLazy
-  return <Playback />
+  const playing = mode === 'playback'
+  return (
+    <>
+      <div hidden={playing} style={{ height: '100%' }}>
+        <PreviewPage active={!playing} />
+      </div>
+      {playing ? <Suspense fallback={null}><PlaybackLazy /></Suspense> : null}
+    </>
+  )
 }
 
 const PlaybackLazy = lazy(() => import('./pages/Playback'))

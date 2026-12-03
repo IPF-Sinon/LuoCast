@@ -58,6 +58,9 @@
     "tests/unit/pptx-engine-switch.test.ts",
     "tests/unit/pptx-colour.test.ts",
     "tests/unit/pptx-script-size.test.ts",
-    "tests/unit/pptx-overlay-trigger.test.ts"
+    "tests/unit/pptx-overlay-trigger.test.ts",
+    "tests/unit/board-collapse.test.ts",
+    "tests/unit/pptx-table-layout.test.ts",
+    "tests/unit/open-progress.test.ts"
   ]
 }

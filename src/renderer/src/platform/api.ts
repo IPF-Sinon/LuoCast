@@ -37,6 +37,7 @@ import type {
 } from '@shared/types'
 import { getVersion } from '@tauri-apps/api/app'
 import type { SheetRequest, SpreadsheetModel } from '../lib/sheet/types'
+import type { OpenProgress } from '../lib/open-progress'
 
 /** The four formats the home page offers. Mirrors DocumentCategory on the Rust side. */
 export type HomeCategory = 'ppt' | 'pdf' | 'docx' | 'xls'
@@ -123,6 +124,25 @@ export interface PlatformApi {
   exitPlayback(): Promise<void>
   onPlayState(cb: (state: { active: boolean }) => void): () => void
   onProgress(cb: (progress: ConvertProgress) => void): () => void
+  /**
+   * Staged progress while a document opens.
+   *
+   * Separate from onProgress, which belongs to the retired conversion pipeline. These
+   * fire during openNative, when no deck id exists yet, so each report carries the file
+   * path the caller passed in and callers filter on that. A stage means that step
+   * finished; `measured` is a real fraction when one exists and null otherwise, never a
+   * synthesised percentage.
+   */
+  onOpenProgress(cb: (progress: OpenProgress) => void): () => void
+  /**
+   * The same subscription, with a promise that resolves once the host is listening.
+   *
+   * The stages of an open begin the moment openNative is called, so a caller that
+   * subscribes and then opens in the same tick can miss the first one: Tauri's listen()
+   * resolves asynchronously. Awaiting `ready` before calling openNative closes that
+   * window. onOpenProgress stays available for effect cleanup, which cannot await.
+   */
+  openProgressChannel(cb: (progress: OpenProgress) => void): EventChannel
   onExternalOpen(cb: (path: string) => void): () => void
 
   /**
@@ -175,6 +195,8 @@ export interface PlatformApi {
 const EVENTS = {
   playState: 'play:state',
   progress: 'deck:progress',
+  // Matches OPEN_PROGRESS_EVENT in src-tauri/src/open_progress.rs.
+  openProgress: 'deck:open-progress',
   externalOpen: 'app:open-external'
 } as const
 
@@ -194,18 +216,27 @@ async function call<T>(command: string, args?: Record<string, unknown>): Promise
 }
 
 /**
- * Subscribe to a host event.
+ * Subscribe to a host event, and say when the subscription is actually live.
  *
- * Tauri's listen() is asynchronous, but PlatformApi's subscribe methods must return
- * their unsubscribe function synchronously: components hand it straight back to
- * React as an effect cleanup. The handle is therefore resolved in the background and
- * an unsubscribe that arrives first is honoured as soon as it exists.
+ * Tauri's listen() is asynchronous, so a caller that subscribes and then immediately
+ * triggers the work can miss the events it was waiting for: the first stages of an
+ * open can fire before listen() has resolved. Awaiting `ready` closes that window.
+ *
+ * `unsubscribe` is available synchronously as well, because React hands an effect
+ * cleanup straight back and cannot await it.
  */
-function subscribe<T>(event: string, cb: (payload: T) => void): () => void {
+export interface EventChannel {
+  /** Resolves once the host is listening. Never rejects: with no host attached there is
+   * nothing to wait for, and a missing listener must not fail a caller. */
+  ready: Promise<void>
+  unsubscribe: () => void
+}
+
+function channel<T>(event: string, cb: (payload: T) => void): EventChannel {
   let unlisten: UnlistenFn | null = null
   let stopped = false
 
-  listen<T>(event, (payload) => cb(payload.payload))
+  const ready = listen<T>(event, (payload) => cb(payload.payload))
     .then((off) => {
       if (stopped) off()
       else unlisten = off
@@ -215,13 +246,26 @@ function subscribe<T>(event: string, cb: (payload: T) => void): () => void {
       // Subscribing must still hand back a usable unsubscribe function.
     })
 
-  return () => {
-    stopped = true
-    if (unlisten) {
-      unlisten()
-      unlisten = null
+  return {
+    ready,
+    unsubscribe: () => {
+      stopped = true
+      if (unlisten) {
+        unlisten()
+        unlisten = null
+      }
     }
   }
+}
+
+/**
+ * Subscribe to a host event, returning only the unsubscribe function.
+ *
+ * For the subscriptions that are registered well before anything they listen for, the
+ * registration race cannot bite. Open progress is the exception and uses channel().
+ */
+function subscribe<T>(event: string, cb: (payload: T) => void): () => void {
+  return channel(event, cb).unsubscribe
 }
 
 /** The shape commands.rs actually serialises for open_native. */
@@ -378,6 +422,8 @@ const tauriApi: PlatformApi = {
   exitPlayback: () => call<void>('exit_playback'),
   onPlayState: (cb) => subscribe<{ active: boolean }>(EVENTS.playState, cb),
   onProgress: (cb) => subscribe<ConvertProgress>(EVENTS.progress, cb),
+  onOpenProgress: (cb) => channel<OpenProgress>(EVENTS.openProgress, cb).unsubscribe,
+  openProgressChannel: (cb) => channel<OpenProgress>(EVENTS.openProgress, cb),
   onExternalOpen: (cb) => subscribe<string>(EVENTS.externalOpen, cb),
 
   loadInk: (deckId) => call<InkPage[]>('load_ink', { deckId }),

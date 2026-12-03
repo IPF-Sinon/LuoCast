@@ -131,9 +131,10 @@ export default function PlaybackPage() {
   const [palmThreshold, setPalmThreshold] = useState(PALM_DEFAULT)
   const [painted, setPainted] = useState(false)
   const [box, setBox] = useState({ width: 0, height: 0 })
-  const [slide, setSlide] = useState<SlideModel | null>(null)
   /** Per-trigger progress, reset whenever the page changes. */
-  const [triggerProgress, setTriggerProgress] = useState<Record<string, number>>({})
+  const [triggerState, setTriggerState] = useState<{ slide: SlideModel | null; progress: Record<string, number> }>({
+    slide: null, progress: {}
+  })
   const [transitionsOn, setTransitionsOn] = useState(true)
   /**
    * How this show is read.
@@ -344,23 +345,21 @@ export default function PlaybackPage() {
    * PptxSlideView needs an index, a size and the animation metadata; the elements come
    * from the library's own rendering.
    */
-  useEffect(() => {
-    if (!isNative || isDocx || !tab?.pptxParsed) {
-      setSlide(null)
-      return
-    }
-    const size = tab.pageSizes[pageIndex] ?? tab.pageSizes[0] ?? { width: 1280, height: 720 }
-    setSlide({
+  const slide = useMemo<SlideModel | null>(() => {
+    if (!isNative || isDocx || !tab?.pptxParsed) return null
+    return {
       index: pageIndex,
-      size,
+      size: tab.pageSizes[pageIndex] ?? tab.pageSizes[0] ?? { width: 1280, height: 720 },
       elements: [],
       steps: tab.pptxTiming?.[pageIndex]?.steps ?? [],
       triggers: tab.pptxTiming?.[pageIndex]?.triggers ?? {},
       hasComplexObjects: false
-    })
-    // Each slide starts with none of its trigger tracks run.
-    setTriggerProgress({})
+    }
   }, [isNative, isDocx, tab?.pptxParsed, tab?.pptxTiming, tab?.pageSizes, pageIndex])
+
+  // Shape IDs are local to a slide. Clear the track state before committing the new slide.
+  if (triggerState.slide !== slide) setTriggerState({ slide, progress: {} })
+  const triggerProgress = triggerState.progress
 
   const totalSteps = slide?.steps.length ?? 0
 
@@ -423,7 +422,7 @@ export default function PlaybackPage() {
   const goToSlide = useCallback(
     (index: number): void => {
       if (!tab) return
-      if (index < 0 || index >= pageCount) return
+      if (index < 0 || index >= pageCount || index === pageIndex) return
       const store = useAppStore.getState()
       store.setPage(tab.tabId, index)
       if (isNative) {
@@ -432,7 +431,7 @@ export default function PlaybackPage() {
       }
       pokeChrome()
     },
-    [tab, isNative, pageCount, pokeChrome]
+    [tab, isNative, pageCount, pageIndex, pokeChrome]
   )
 
   /** Follow a link's built-in action. These name no target, so they land where next/prev do. */
@@ -962,7 +961,8 @@ export default function PlaybackPage() {
   }
 
   const onStageClick = (event: ReactMouseEvent<HTMLDivElement>): void => {
-    if (tool !== 'pointer' || boardOpen) return
+    if (tool !== 'pointer' || boardOpen || event.defaultPrevented) return
+    if (event.target instanceof Element && event.target.closest('a, [role="link"]')) return
     const rect = event.currentTarget.getBoundingClientRect()
     const position = (event.clientX - rect.left) / rect.width
     if (position > 0.66) next()
@@ -1108,7 +1108,9 @@ export default function PlaybackPage() {
                   const done = triggerProgress[triggerId] ?? 0
                   // Clicking past the last step either restarts the track or holds it.
                   const nextStep = done >= track.steps.length ? (track.restart ? 1 : done) : done + 1
-                  setTriggerProgress((prev) => ({ ...prev, [triggerId]: nextStep }))
+                  setTriggerState((prev) => prev.slide === slide
+                    ? { slide, progress: { ...prev.progress, [triggerId]: nextStep } }
+                    : prev)
                   pokeChrome()
                 }}
                 onNavigateSlide={goToSlide}

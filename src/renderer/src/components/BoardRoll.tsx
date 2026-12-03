@@ -37,13 +37,26 @@ interface BoardRollProps {
  * distance: a few pixels of movement is a drag, none at all is a tap.
  */
 export function BoardRoll({ height, viewportHeight, onResize, onCollapse }: BoardRollProps) {
-  const dragRef = useRef<{ startY: number; startHeight: number; moved: boolean } | null>(null)
+  const dragRef = useRef<{
+    startY: number
+    startHeight: number
+    moved: boolean
+    /** Whether the press began on the handle, recorded before capture retargets events. */
+    onHandle: boolean
+  } | null>(null)
   const [dragging, setDragging] = useState(false)
 
   const onPointerDown = useCallback((event: ReactPointerEvent<HTMLDivElement>): void => {
-    // Only the bar itself starts a drag; a press on the handle is a tap unless it moves.
+    // Where the press landed is recorded now, because it is the only moment it is knowable.
+    //
+    // The bar captures the pointer immediately below, and capture retargets every later
+    // pointer event to the capturing element: by the time the finger lifts, event.target is
+    // the bar no matter what it started on. Asking the release "did this land on the
+    // handle?" therefore always answered no, and tapping the ^ did nothing at all — the
+    // button was there, looked pressable, and was inert.
+    const onHandle = (event.target as HTMLElement).closest('[data-testid="board-handle"]') !== null
     event.currentTarget.setPointerCapture(event.pointerId)
-    dragRef.current = { startY: event.clientY, startHeight: height, moved: false }
+    dragRef.current = { startY: event.clientY, startHeight: height, moved: false, onHandle }
     setDragging(true)
   }, [height])
 
@@ -58,14 +71,14 @@ export function BoardRoll({ height, viewportHeight, onResize, onCollapse }: Boar
     onResize(clampBoardHeight(drag.startHeight + delta, viewportHeight))
   }, [onResize, viewportHeight])
 
-  const finish = useCallback((event: ReactPointerEvent<HTMLDivElement>): void => {
+  const finish = useCallback((): void => {
     const drag = dragRef.current
     dragRef.current = null
     setDragging(false)
     if (!drag) return
-    // A press on the handle that never moved is the collapse gesture.
-    const onHandle = (event.target as HTMLElement).closest('[data-testid="board-handle"]')
-    if (!drag.moved && onHandle) onCollapse()
+    // A press on the handle that never moved is the collapse gesture. The answer comes from
+    // where the press landed, not from the release: see onPointerDown.
+    if (!drag.moved && drag.onHandle) onCollapse()
   }, [onCollapse])
 
   // Escape rolls the board up as well: a presenter who has finished with the board should

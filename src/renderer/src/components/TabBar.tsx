@@ -77,11 +77,6 @@ export function TabBar({
             <span className="tab-title" data-testid="deck-name">
               {tab.title}
             </span>
-            {tab.engineMode === 'native-pptx' ? (
-              <span className="tab-badge" title="原生渲染，支持动画">
-                动画
-              </span>
-            ) : null}
             <button
               type="button"
               className="tab-close"

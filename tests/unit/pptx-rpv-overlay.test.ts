@@ -377,6 +377,18 @@ describe('5. triggers', () => {
     expect(node.style.cursor).toBe('pointer')
   })
 
+  it('keeps triggers isolated when the preview redraws a matching shape ID', () => {
+    const playback = makeRoot(['3'])
+    const preview = makeRoot(['3'])
+    const onTrigger = vi.fn()
+    const state = emptyState({ visible: new Set(['3']) })
+    syncOverlay({ root: playback, state, showAll: false, triggerIds: new Set(['3']), inkActive: false, onTrigger })
+    syncOverlay({ root: preview, state, showAll: true, triggerIds: new Set(), inkActive: false })
+    ;(playback.firstElementChild as HTMLElement).click()
+    ;(preview.firstElementChild as HTMLElement).click()
+    expect(onTrigger).toHaveBeenCalledExactlyOnceWith('3')
+  })
+
   it('does not fire while an ink tool owns the pointer', () => {
     // A stroke must land on the canvas, not on a button underneath it.
     const root = makeRoot(['3'])

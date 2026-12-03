@@ -103,11 +103,7 @@ export function PptxSlideView({
   timing,
   highlights
 }: PptxSlideViewProps): React.JSX.Element {
-  const rootRef = useRef<HTMLDivElement | null>(null)
-  // A counter, not a boolean: the library renders slides asynchronously and re-renders
-  // them on every page change, so the overlay has to be re-applied each time rather than
-  // once. See the onSlideRendered handler below for why a boolean was not enough.
-  const [renderTick, setRenderTick] = useState(0)
+  const renderedSlide = useRef<{ index: number; element: HTMLElement } | null>(null)
   const [runHighlights, setRunHighlights] = useState<HighlightRun[]>([])
 
   // The library does not parse a:highlight, so the slide part is scanned for it. This is
@@ -155,12 +151,7 @@ export function PptxSlideView({
     return evaluateStep(steps, step, { triggers, triggerProgress })
   }, [steps, step, triggers, triggerProgress, showAll])
 
-  // Apply the step whenever it changes, and whenever the library finishes rendering a
-  // slide: the two events are independent, and syncing on only one leaves a step applied
-  // to nodes that have since been replaced.
-  useLayoutEffect(() => {
-    const root = rootRef.current
-    if (!root) return
+  function applyOverlay(root: HTMLElement) {
     syncOverlay({
       root,
       state,
@@ -172,7 +163,16 @@ export function PptxSlideView({
       highlights: runHighlights
     })
     unmirrorText(root)
-  }, [state, showAll, triggerIds, visibilityTargets, inkActive, onTrigger, renderTick, step, runHighlights])
+  }
+
+  // An animation step can change without the viewer replacing the slide DOM.
+  useLayoutEffect(() => {
+    const rendered = renderedSlide.current
+    if (rendered?.index === slide.index) {
+      rendered.element.style.visibility = ''
+      applyOverlay(rendered.element)
+    }
+  })
 
   if (!presentation) {
     // No parsed deck: nothing can be drawn. Saying so beats an empty white box that looks
@@ -189,7 +189,6 @@ export function PptxSlideView({
       className="pptx-stage pptx-rpv-stage"
       data-testid="pptx-slide-rpv"
       onDoubleClick={onDoubleClick}
-      ref={rootRef}
     >
       <ReactPptxViewer
         source={presentation}
@@ -199,17 +198,17 @@ export function PptxSlideView({
         showThumbnails={false}
         showToolbar={false}
         showSlideLabels={false}
-        onSlideChange={(index: number) => onNavigateSlide?.(index)}
-        // onSlideRendered, not onViewportReady: the latter fires once, when the container
-        // div is first mounted, which is before any slide has been drawn — its effect
-        // depends only on the callback identity, so it never runs again. The overlay was
-        // therefore applied to an empty container and never to the slide that replaced it,
-        // which is why highlights, script sizes and un-mirroring all worked on page 1 and
-        // silently did nothing elsewhere.
-        //
-        // onSlideRendered fires after each slide is rendered, including on every page
-        // change, so the tick advances whenever there is new DOM to correct.
-        onSlideRendered={() => setRenderTick((n) => n + 1)}
+        onSlideChange={(index: number) => {
+          // The viewer also reports initial and controlled renders; they are not link clicks.
+          if (index !== slide.index) onNavigateSlide?.(index)
+        }}
+        onSlideRendered={(index, element) => {
+          renderedSlide.current = { index, element }
+          // Apply before the first paint. A hyperlink can render a different page before
+          // the viewer notifies the host; keep it hidden until its own timing is active.
+          if (index === slide.index) applyOverlay(element)
+          else if (onNavigateSlide) element.style.visibility = 'hidden'
+        }}
         fonts={VIEWER_FONTS}
         // The size is stated here as well as in the stylesheet because this element is a
         // flex item: without it the viewer measures the slide's own 1280x720 as its
