@@ -11,6 +11,10 @@ name: build
 #
 # The tag is the only thing that publishes: a merge to main cannot ship by accident.
 
+concurrency:
+  group: luocast-${{ github.ref }}
+  cancel-in-progress: false
+
 on:
   push:
     branches: [main]
@@ -20,7 +24,7 @@ on:
   workflow_dispatch:
     inputs:
       publish:
-        description: 'Publish a release from this run (tag must match package.json)'
+        description: 'Allow publishing only when this run checks out the matching version tag'
         type: boolean
         default: false
 
@@ -29,8 +33,8 @@ env:
   NODE_VERSION: 24
 
 jobs:
-  # A tag that disagrees with package.json would publish installers whose version
-  # string contradicts the release name, so this is checked before anything is built.
+  # Keep every shipped version file in sync, and accept release tags only when they
+  # identify a package-version commit already present in main.
   version:
     name: check version
     runs-on: ubuntu-latest
@@ -40,6 +44,8 @@ jobs:
       publish: ${{ steps.check.outputs.publish }}
     steps:
       - uses: actions/checkout@v7.0.1
+        with:
+          fetch-depth: 0
 
       - name: Check the tag matches the app version
         id: check
@@ -49,6 +55,19 @@ jobs:
           EVENT: ${{ github.event_name }}
           INPUT_PUBLISH: ${{ inputs.publish }}
         run: |
+          node --input-type=module <<'EOF'
+          import { readFileSync } from 'node:fs'
+          const packageVersion = JSON.parse(readFileSync('package.json', 'utf8')).version
+          const cargoText = readFileSync('src-tauri/Cargo.toml', 'utf8')
+          const cargoVersion = /^version = "([^"]+)"/m.exec(cargoText)?.[1]
+          const tauriVersion = JSON.parse(readFileSync('src-tauri/tauri.conf.json', 'utf8')).version
+          const versions = { package: packageVersion, cargo: cargoVersion, tauri: tauriVersion }
+          if (!cargoVersion || new Set(Object.values(versions)).size !== 1) {
+            console.error('::error::version mismatch: ' + JSON.stringify(versions))
+            process.exit(1)
+          }
+          console.log('version files agree: ' + packageVersion)
+          EOF
           version=$(node -p "require('./package.json').version")
           tag="v$version"
           publish=false
@@ -57,9 +76,15 @@ jobs:
               echo "::error::tag $REF_NAME does not match package.json version $version"
               exit 1
             fi
+            git fetch origin main --no-tags
+            if ! git merge-base --is-ancestor "$GITHUB_SHA" FETCH_HEAD; then
+              echo "::error::tag $REF_NAME does not point to a commit contained in main"
+              exit 1
+            fi
             publish=true
           elif [ "$EVENT" = "workflow_dispatch" ] && [ "$INPUT_PUBLISH" = "true" ]; then
-            publish=true
+            echo "::error::manual publishing requires selecting the matching version tag"
+            exit 1
           fi
           echo "publish=$publish" >> "$GITHUB_OUTPUT"
           echo "tag=$tag" >> "$GITHUB_OUTPUT"
@@ -194,6 +219,7 @@ jobs:
           EOF
   package:
     name: package windows
+    needs: [version]
     # An installer build is slow, so pull requests run the config check above without
     # paying for it.
     if: github.event_name != 'pull_request'
@@ -202,10 +228,8 @@ jobs:
     steps:
       - uses: actions/checkout@v7.0.1
 
-      # This job does not depend on the version job, so needs.version is empty here and the
-      # artifact names came out as "LuoCast--x64-Setup.exe". The version comes from
-      # package.json instead: same value, and available without a dependency edge that would
-      # serialise two slow jobs.
+      # Use the package version for artifact names, after the version job has verified
+      # package.json, Cargo.toml, and Tauri configuration agree.
       - name: Read the app version
         id: ver
         shell: pwsh
@@ -343,12 +367,19 @@ jobs:
 
 
   # Publishing is the last step and the only one that writes outside the repository.
-  # It runs only for a version tag, or for a manual run that explicitly asks for it,
-  # so merging to main can never ship by accident.
+  # It runs only for a matching version tag whose commit is already on main, and only
+  # after every validation and packaging job has succeeded.
   publish:
     name: publish release
-    needs: [version, package]
-    if: needs.version.outputs.publish == 'true'
+    needs: [version, rust, frontend, config, package]
+    if: >-
+      always() &&
+      needs.version.result == 'success' &&
+      needs.rust.result == 'success' &&
+      needs.frontend.result == 'success' &&
+      needs.config.result == 'success' &&
+      needs.package.result == 'success' &&
+      needs.version.outputs.publish == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 15
     permissions:
@@ -374,6 +405,8 @@ jobs:
           name: 洛映 LuoCast ${{ needs.version.outputs.tag }}
           draft: false
           prerelease: false
+          overwrite_files: false
+          target_commitish: ${{ github.sha }}
           # Nothing here is conditional any more: one build produces one installer and one
           # portable, and a missing one is a failure worth seeing.
           fail_on_unmatched_files: true
