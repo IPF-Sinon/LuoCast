@@ -10,7 +10,7 @@ use std::sync::Mutex;
 use tauri::{AppHandle, Emitter, Manager, State};
 
 use crate::types::*;
-use crate::{deck_id, index_parse, ink, paths, settings, zip_vfs};
+use crate::{deck_id, index_parse, ink, open_progress, paths, settings, zip_vfs};
 
 /// The part that makes an archive a Word document rather than a deck.
 const WORD_MAIN_PART: &str = "word/document.xml";
