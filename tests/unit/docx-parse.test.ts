@@ -3,8 +3,14 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { join } from 'node:path'
 import { openZipVfs, type ZipVfs } from '../helpers/zip-vfs'
 import { parseDocument } from '../../src/renderer/src/lib/docx/parser'
-import { contentBox, paginateBlocks } from '../../src/renderer/src/lib/docx/layout'
-import type { DocxDocument, DocxParagraph, DocxRun, DocxTable } from '../../src/renderer/src/lib/docx/types'
+import { columnWidth, contentBox, paginateBlocks } from '../../src/renderer/src/lib/docx/layout'
+import type {
+  DocxBlock,
+  DocxDocument,
+  DocxParagraph,
+  DocxRun,
+  DocxTable
+} from '../../src/renderer/src/lib/docx/types'
 
 /**
  * The native Word renderer, against a document produced by a real writer.
@@ -264,6 +270,109 @@ describe('page breaks', () => {
 
   it('never leaves a document with zero pages', () => {
     expect(paginateBlocks([], [], 500)).toHaveLength(1)
+  })
+})
+
+describe('a run shaded by w:shd', () => {
+  // The 高考3500词汇 courseware labels its phrase entries with white text on a black
+  // fill: <w:rPr><w:color w:val="FFFFFF"/><w:shd w:fill="000000"/></w:rPr>. Only
+  // w:highlight was read, so the label drew as white-on-white and vanished.
+  it('paints the fill behind the run, not just w:highlight', async () => {
+    const shaded = await parseDocument({
+      deckId: 'shaded',
+      readText: async (partPath: string) => {
+        if (partPath === 'word/document.xml') {
+          return (
+            '<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main">' +
+            '<w:body><w:p><w:r><w:rPr><w:b/>' +
+            '<w:color w:val="FFFFFF"/><w:shd w:val="clear" w:color="auto" w:fill="000000"/>' +
+            '</w:rPr><w:t xml:space="preserve"> 短语 1 </w:t></w:r></w:p>' +
+            '<w:sectPr/></w:body></w:document>'
+          )
+        }
+        return null
+      },
+      pptxUrl: (id, part) => 'http://pptx.localhost/' + id + '/' + part
+    })
+    expect(shaded).not.toBeNull()
+    const runs = shaded?.blocks.flatMap((block) =>
+      block.type === 'paragraph' ? block.paragraph.runs : []
+    )
+    const label = runs?.find((run) => run.text.includes('短语'))
+    expect(label?.color).toBe('#ffffff')
+    // Without the fill the white label is invisible.
+    expect(label?.highlight).toBe('#000000')
+  })
+
+  it('still reads w:highlight when a run carries it', async () => {
+    const highlighted = await parseDocument({
+      deckId: 'highlight',
+      readText: async (partPath: string) => {
+        if (partPath === 'word/document.xml') {
+          return (
+            '<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main">' +
+            '<w:body><w:p><w:r><w:rPr><w:highlight w:val="yellow"/></w:rPr>' +
+            '<w:t>marked</w:t></w:r></w:p><w:sectPr/></w:body></w:document>'
+          )
+        }
+        return null
+      },
+      pptxUrl: (id, part) => 'http://pptx.localhost/' + id + '/' + part
+    })
+    const runs = highlighted?.blocks.flatMap((block) =>
+      block.type === 'paragraph' ? block.paragraph.runs : []
+    )
+    expect(runs?.find((run) => run.text === 'marked')?.highlight).toBeDefined()
+  })
+})
+
+describe('a two-column section', () => {
+  // The 高考3500词汇 courseware is a two-column A4 document: 7516 paragraphs that fill
+  // 109 pages in Word. Read as one column it reports 315 pages, which is what the
+  // reader saw.
+  // w:space is twips and the parser converts it: 425 twips is about 28 px.
+  const COLUMN_GAP_PX = (425 / 1440) * 96
+  const twoColumn = (count: number, space = COLUMN_GAP_PX): DocxDocument => ({
+    ...doc,
+    columns: { count, space }
+  })
+
+  it('measures blocks at one column, not the whole page', () => {
+    const single = columnWidth(twoColumn(1))
+    const two = columnWidth(twoColumn(2))
+    // A two-column page gives each column about half the width minus the gap.
+    expect(two).toBeLessThan(single / 2 + 1)
+    expect(two).toBeGreaterThan(single / 2 - 20)
+    expect(columnWidth(twoColumn(2, 0))).toBeCloseTo(single / 2, 5)
+  })
+
+  it('fits twice as much on a page', () => {
+    // Synthetic blocks with no authored breaks: the fixture document has one, and an
+    // authored break is honoured whatever the column count, so it would hide the
+    // capacity rule being tested here.
+    const blocks: DocxBlock[] = Array.from({ length: 20 }, () => ({
+      type: 'paragraph',
+      paragraph: { runs: [], align: 'left', size: 12 } as DocxParagraph
+    }))
+    const heights = blocks.map(() => 100)
+    const one = paginateBlocks(blocks, heights, 250, 1)
+    const two = paginateBlocks(blocks, heights, 250, 2)
+
+    // One column of 250 px holds two 100 px blocks (a third would exceed it); two
+    // columns of the same height hold five, so twenty blocks need ten pages in one
+    // column and four in two.
+    expect(one).toHaveLength(10)
+    expect(two).toHaveLength(4)
+    for (const page of two) {
+      const used = page.blocks.length * 100
+      expect(used).toBeLessThanOrEqual(500)
+    }
+  })
+
+  it('treats a missing or nonsensical column count as one column', () => {
+    expect(columnWidth({ ...doc, columns: undefined as never })).toBe(contentBox(doc).width)
+    expect(columnWidth(twoColumn(0))).toBe(contentBox(doc).width)
+    expect(columnWidth(twoColumn(-3))).toBe(contentBox(doc).width)
   })
 })
 

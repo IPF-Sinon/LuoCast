@@ -4,7 +4,7 @@ import { existsSync, readFileSync } from 'node:fs'
 import { unzipSync } from 'fflate'
 import { readSource } from '../helpers/source'
 import { initWasm } from '@extend-ai/react-pptx'
-import { loadWithReactPptx } from '../../src/renderer/src/lib/pptx/deck'
+import { loadWithReactPptx, parserInputLimit } from '../../src/renderer/src/lib/pptx/deck'
 import {
   applyTableFillReport,
   isBorderOnly,
@@ -328,7 +328,31 @@ describe('4. line spacing is reduced to what the stated row height allows', () =
   })
 })
 
-describe('5. an empty paragraph keeps its line', () => {
+describe('5. a deck larger than the parser default still opens', () => {
+  // The user's real deck is 277 MB of embedded video and fonts. The parser's flat 100 MB
+  // default refused it, and the app reported that as "the file could not be parsed",
+  // which sends the user to fix a file that is not broken.
+  it('leaves the parser default as a floor for small files', () => {
+    expect(parserInputLimit(2 * 1024 * 1024)).toBe(100 * 1024 * 1024)
+    expect(parserInputLimit(0)).toBe(100 * 1024 * 1024)
+    // A nonsense length must not produce a nonsense ceiling.
+    expect(parserInputLimit(Number.NaN)).toBe(100 * 1024 * 1024)
+    expect(parserInputLimit(-1)).toBe(100 * 1024 * 1024)
+  })
+
+  it('admits a real oversized courseware deck', () => {
+    const realDeck = 290_555_234
+    expect(parserInputLimit(realDeck)).toBeGreaterThan(realDeck)
+  })
+
+  it('scales with the file so a legitimate deck is never refused for its own size', () => {
+    for (const size of [120 * 1024 * 1024, 600 * 1024 * 1024, 2 * 1024 * 1024 * 1024]) {
+      expect(parserInputLimit(size)).toBeGreaterThan(size)
+    }
+  })
+})
+
+describe('6. an empty paragraph keeps its line', () => {
   // The 第三课时 courseware reserves space for two pictures with four empty paragraphs in
   // its text box. The library writes each paragraph as a div, and an empty div has no
   // line box, so the text below slid up over the pictures.
@@ -348,7 +372,7 @@ describe('5. an empty paragraph keeps its line', () => {
   })
 })
 
-describe('6. the real courseware, slide 35', () => {
+describe('7. the real courseware, slide 35', () => {
   let report: ReturnType<typeof tableFillReport> = null
   let xml = ''
 

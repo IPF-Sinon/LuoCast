@@ -16,7 +16,7 @@ import { createElement } from 'react'
 import { createRoot } from 'react-dom/client'
 import type { DocxBlock, DocxDocument, DocxPage } from './types'
 import { loadDocx, type DocxSource } from './load'
-import { contentBox, pageHeight, paginateBlocks } from './layout'
+import { columnLayout, contentBox, pageHeight, paginateBlocks } from './layout'
 import { DocxBlocks } from './blocks'
 
 /** A document that has been parsed, measured and split into pages. */
@@ -85,8 +85,12 @@ async function build(deckId: string, api: DocxSource): Promise<PreparedDocx | nu
   if (!doc) return null
 
   const box = contentBox(doc)
-  const heights = await measureBlocks(doc.blocks, box.width)
-  const pages = paginateBlocks(doc.blocks, heights, box.height)
+  const columns = columnLayout(doc)
+  // Blocks are measured at one column's width, not the page's: in a two-column
+  // section a paragraph wraps at roughly half the width, so measuring it wider would
+  // report it shorter than it draws and pack the page with content that overflows.
+  const heights = await measureBlocks(doc.blocks, columns.width)
+  const pages = paginateBlocks(doc.blocks, heights, box.height, columns.count)
 
   const byBlock = new Map<DocxBlock, number>()
   doc.blocks.forEach((block, index) => byBlock.set(block, heights[index] ?? 0))

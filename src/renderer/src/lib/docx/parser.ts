@@ -27,6 +27,7 @@ import type {
   DocxBlock,
   DocxBorder,
   DocxCellBorders,
+  DocxColumns,
   DocxDocument,
   DocxImage,
   DocxMargin,
@@ -114,6 +115,7 @@ export async function parseDocument(ctx: DocxLoadContext): Promise<DocxDocument 
     deckId: ctx.deckId,
     pageSize: readPageSize(body),
     margin: readMargin(body),
+    columns: readColumns(body),
     blocks,
     declaredPageCount,
     // Word documents hold no charts or SmartArt that the renderer would need to
@@ -168,6 +170,26 @@ function readPageSize(body: Element): { width: number; height: number } {
   // A landscape section states its size the other way round, so both numbers are
   // all that is needed; w:orient only repeats what they already say.
   return width > 0 && height > 0 ? { width: twips(width), height: twips(height) } : { ...DEFAULT_PAGE }
+}
+
+/**
+ * The body's column layout, from w:cols.
+ *
+ * w:num is the column count and w:space the gap between columns, in twips. Word
+ * writes w:num="1" (or omits the element) for an ordinary single-column section, and
+ * an unequal-column section states each column separately; those are left at one
+ * column rather than guessed at, because a wrong guess reflows the whole document.
+ */
+function readColumns(body: Element): DocxColumns {
+  const cols = child(lastSection(body), 'cols')
+  const count = Math.max(1, Math.floor(attrNum(cols, 'num', 1)))
+  const equal = attr(cols, 'equalWidth')
+  // Only equal-width columns are honoured: the per-column widths in an unequal
+  // section live in child elements this renderer does not lay out.
+  if (count < 2 || (equal !== null && equal !== '1' && equal !== 'true')) {
+    return { count: 1, space: 0 }
+  }
+  return { count, space: Math.max(0, twips(attrNum(cols, 'space', 425))) }
 }
 
 function readMargin(body: Element): DocxMargin {
@@ -500,7 +522,13 @@ function parseRun(
     return value === undefined ? undefined : { font: value }
   })
   const highlight = mergeChain(runChain, (level) => {
-    const value = colorValue(child(level.rPr, 'highlight'), state.theme)
+    // Two different things fill a run in Word. w:highlight is the review highlighter and
+    // carries a named colour; w:shd is shading and is what a deck-style label uses —
+    // white text on a black fill, for example. Only w:highlight was read, so such a label
+    // rendered as invisible white text on white paper.
+    const value =
+      colorValue(child(level.rPr, 'highlight'), state.theme) ??
+      shadingColor(child(level.rPr, 'shd'))
     return value === undefined ? undefined : { highlight: value }
   })
   const bold = mergeChain(runChain, (level) => {

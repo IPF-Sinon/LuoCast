@@ -12,6 +12,21 @@ resources/lo/
 src/renderer/public/
 tests/fixtures/
 
+# Real courseware and documents are user data: never committed, never published.
+# They land in the repository root when a file is opened from it during testing.
+*.pptx
+*.pptm
+*.ppsx
+*.ppsm
+*.potx
+*.ppt
+*.docx
+*.docm
+*.dotx
+*.xlsx
+*.xlsm
+*.xltx
+
 *.tsbuildinfo
 *.log
 .DS_Store

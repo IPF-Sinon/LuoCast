@@ -19,6 +19,34 @@ export function contentBox(document: DocxDocument): { width: number; height: num
 }
 
 /**
+ * The width of one column, in px.
+ *
+ * A two-column A4 section puts two of these side by side with the gap between them,
+ * so text wraps at roughly half the page width and twice as much fits on a page.
+ * Measuring a multi-column document at its full content width is what made the page
+ * count wrong: each block was measured too short, so too many of them were packed
+ * onto a page that could not hold them.
+ */
+export function columnWidth(document: DocxDocument): number {
+  const box = contentBox(document)
+  const count = Math.max(1, Math.floor(document.columns?.count ?? 1))
+  if (count === 1) return box.width
+  const gap = Math.max(0, document.columns?.space ?? 0)
+  const total = box.width - gap * (count - 1)
+  return Math.max(1, total / count)
+}
+
+/** How many columns fit on one page, and how much of a column is usable. */
+export function columnLayout(document: DocxDocument): { count: number; space: number; width: number } {
+  const count = Math.max(1, Math.floor(document.columns?.count ?? 1))
+  return {
+    count,
+    space: count === 1 ? 0 : Math.max(0, document.columns?.space ?? 0),
+    width: columnWidth(document)
+  }
+}
+
+/**
  * Split blocks into pages.
  *
  * Two rules, in order:
@@ -38,9 +66,15 @@ export function contentBox(document: DocxDocument): { width: number; height: num
 export function paginateBlocks(
   blocks: DocxBlock[],
   heights: number[],
-  contentHeight: number
+  contentHeight: number,
+  columnCount = 1
 ): DocxPage[] {
-  const measurable = contentHeight > 0 && heights.some((height) => height > 0)
+  // A page of n columns holds n times one column's height: Word fills the first
+  // column to the bottom, then the next. Ignoring this packed a page with a single
+  // column's worth of content, which tripled the page count of a two-column document.
+  const columns = Math.max(1, Math.floor(columnCount))
+  const capacity = contentHeight * columns
+  const measurable = capacity > 0 && heights.some((height) => height > 0)
 
   const pages: DocxPage[] = []
   let current: DocxBlock[] = []
@@ -58,7 +92,7 @@ export function paginateBlocks(
     const height = heights[index] ?? 0
 
     if (block.breakBefore) flush()
-    if (measurable && current.length > 0 && used + height > contentHeight) flush()
+    if (measurable && current.length > 0 && used + height > capacity) flush()
 
     current.push(block)
     used += height

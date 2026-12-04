@@ -151,11 +151,28 @@ export interface DocxLayout {
   contentHeight: number
 }
 
+/**
+ * A section's column layout, from w:cols.
+ *
+ * Word flows text down one column and then the next, which is how a vocabulary list
+ * fits two columns of entries on one A4 page. A renderer that ignores this lays the
+ * same content out as one tall column and reports roughly twice the pages, which is
+ * what made a 109-page document read as 315 pages.
+ */
+export interface DocxColumns {
+  /** Number of equal columns. 1 for an ordinary section. */
+  count: number
+  /** Space between adjacent columns, in px. */
+  space: number
+}
+
 export interface DocxDocument {
   deckId: string
   /** Page box in px, from w:pgSz. */
   pageSize: { width: number; height: number }
   margin: DocxMargin
+  /** Column layout of the body, from the final section. */
+  columns: DocxColumns
   /** The document's content in reading order. */
   blocks: DocxBlock[]
   /**

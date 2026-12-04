@@ -29,6 +29,8 @@ interface PageFrameProps {
   scale: number
   /** Padding inside the paper, from the document's margins. */
   inset: { top: number; right: number; bottom: number; left: number }
+  /** Column layout of the section this page belongs to. */
+  columns?: { count: number; space: number }
 }
 
 /**
@@ -38,12 +40,17 @@ interface PageFrameProps {
  * so a page scaled down still has its text at the same relative position as a page
  * drawn at 100%.
  */
-export function DocxPageFrame({ page, width, height, scale, inset }: PageFrameProps) {
+export function DocxPageFrame({ page, width, height, scale, inset, columns }: PageFrameProps) {
   // The text column is the paper minus its margins. It used to be the full page width, so
   // once scaled it was wider than the space between the margins and the right-hand text ran
   // past the paper edge and was clipped by overflow: hidden. A floor keeps a document with
   // absurd margins from producing a negative width and collapsing.
   const contentWidth = Math.max(120, width - inset.left - inset.right)
+  // A multi-column section flows down one column and then the next. CSS columns do
+  // exactly that, so the blocks are drawn as one flow with a column count rather than
+  // being split here: the browser balances them the way Word does, and text keeps
+  // wrapping at the column width the pager measured.
+  const columnCount = Math.max(1, Math.floor(columns?.count ?? 1))
   return (
     <div
       className="docx-page"
@@ -63,6 +70,16 @@ export function DocxPageFrame({ page, width, height, scale, inset }: PageFramePr
           // Laid out at its authored width and scaled, so line breaks land where Word put
           // them rather than where the box happens to be.
           width: contentWidth,
+          ...(columnCount > 1
+            ? {
+                columnCount: String(columnCount),
+                columnGap: (columns?.space ?? 0) + 'px',
+                columnFill: 'auto' as const,
+                // A page of columns is one page tall; the content must not spill into
+                // a phantom extra column beyond the page.
+                height: Math.max(1, height - inset.top - inset.bottom)
+              }
+            : {}),
           transform: scale === 1 ? undefined : 'scale(' + scale + ')',
           transformOrigin: 'top left'
         }}
@@ -143,6 +160,7 @@ export function DocxView({ deckId, pageIndex, fit = false, fixedScale, onDoubleC
             height={box.height}
             scale={scale}
             inset={prepared.document.margin}
+            columns={prepared.document.columns}
           />
         ) : null}
       </div>
@@ -181,6 +199,7 @@ export function DocxColumnPage({ deckId, pageIndex, box }: DocxColumnProps) {
         height={paper.height}
         scale={scale}
         inset={prepared.document.margin}
+        columns={prepared.document.columns}
       />
     </div>
   )

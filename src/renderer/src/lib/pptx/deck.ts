@@ -47,8 +47,9 @@ export interface LoadedReactPptxDeck {
   size: Size
   /** Per-slide timing, parsed from the library's own sourceXml. */
   timing: ReactPptxSlideTiming[]
-  /** The raw bytes, once read, so a second render does not re-fetch. */
-  bytes?: Uint8Array
+  // The raw archive is deliberately not retained. Nothing reads it after loading, and a
+  // real courseware deck can be 277 MB, so keeping a copy for the life of the tab would
+  // hold that memory for no benefit.
   warnings: string[]
 }
 
@@ -65,6 +66,31 @@ export type ReactPptxSource = () => Promise<Uint8Array | ArrayBuffer | Blob | nu
 
 /** EMU per CSS pixel: 914400 EMU per inch, 96 pixels per inch. */
 const EMU_PER_PX = 914400 / 96
+
+/**
+ * The parser's own default input cap, in bytes.
+ *
+ * Kept as a floor rather than replaced: a small deck should still be rejected if the
+ * read somehow returns far more than the file it came from.
+ */
+const DEFAULT_MAX_INPUT_BYTES = 100 * 1024 * 1024
+
+/**
+ * The input ceiling to give the parser for a deck of this size.
+ *
+ * The parser's own default is a flat 100 MB. That number is a guard against a runaway
+ * download, not a property of the format: a real 277 MB classroom deck (embedded video
+ * and three embedded font families) parses in about thirty seconds once the guard is
+ * lifted, because the archive is read and the media is never decoded for playback.
+ *
+ * The floor stays at the parser's default so a small file that somehow reads back as
+ * hundreds of megabytes is still refused, and the headroom is the file's own size so a
+ * legitimate deck is never rejected for being what it is.
+ */
+export function parserInputLimit(byteLength: number): number {
+  const size = Number.isFinite(byteLength) && byteLength > 0 ? byteLength : 0
+  return Math.max(DEFAULT_MAX_INPUT_BYTES, size * 2)
+}
 
 /** The theme parts a deck may carry, in the order worth trying. */
 function themePaths(): string[] {
@@ -159,7 +185,15 @@ export async function loadWithReactPptx(
   // session that never opens a deck should not pay for either.
   const { parsePresentation } = await import('@extend-ai/react-pptx')
 
-  const presentation = await parsePresentation(raw as Uint8Array)
+  const bytes0 =
+    raw instanceof Uint8Array ? raw : new Uint8Array(await new Blob([raw]).arrayBuffer())
+
+  // The parser's flat 100 MB default refused a real 277 MB classroom deck and reported it
+  // as unparseable, which reads as a broken file. parserInputLimit explains the sizing;
+  // here it is enough that the guard can no longer fire on a legitimate deck.
+  const presentation = await parsePresentation(bytes0, {
+    maxInputBytes: parserInputLimit(bytes0.byteLength)
+  })
   const slides = presentation.document.slides
   // The library reports the slide size in EMU; everything else in this app is in CSS
   // pixels at 96 DPI, so it is converted here rather than at each use.
@@ -175,8 +209,7 @@ export async function loadWithReactPptx(
     timingFromSourceXml(slide.transition?.sourceXml, slide.timing?.sourceXml, size)
   )
 
-  const bytes =
-    raw instanceof Uint8Array ? raw : new Uint8Array(await new Blob([raw]).arrayBuffer())
+  const bytes = bytes0
 
   // The library synthesises a themed band palette for a table that carries no style id,
   // and paints it. A deck that states only borders then renders as a solid block. The
@@ -189,7 +222,6 @@ export async function loadWithReactPptx(
     slideCount: slides.length,
     size,
     timing,
-    bytes,
     warnings: presentation.warnings.map((w) => w.message)
   }
 }
@@ -356,13 +388,19 @@ export async function loadReactPptxDeck(
   }
 
   if (!loaded) {
+    // A size refusal is not a broken file, and telling the user to re-save it would send
+    // them to fix something that is not wrong.
+    const oversize = /exceeds the \d+ MB input limit|resource limit exceeded/i.test(detail)
     return {
       deck: null,
       parseFailed: true,
-      error:
-        '该演示文稿无法解析，可能是文件已损坏、设置了密码，或使用了本版本暂不支持的格式。\n\n' +
-        '请用 PowerPoint 打开它，选择「文件 → 另存为」，存成一份新的 .pptx 后再试。' +
-        (detail ? '\n\n技术细节：' + detail : '')
+      error: oversize
+        ? '该演示文稿体积过大，超出了当前解析器的上限。\n\n' +
+          '可以先用 PowerPoint 打开，压缩内嵌的视频或图片后再试。' +
+          (detail ? '\n\n技术细节：' + detail : '')
+        : '该演示文稿无法解析，可能是文件已损坏、设置了密码，或使用了本版本暂不支持的格式。\n\n' +
+          '请用 PowerPoint 打开它，选择「文件 → 另存为」，存成一份新的 .pptx 后再试。' +
+          (detail ? '\n\n技术细节：' + detail : '')
     }
   }
 
