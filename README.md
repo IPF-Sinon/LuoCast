@@ -18,7 +18,7 @@ Windows 桌面应用，Tauri 2 + WebView2。单个 NSIS 安装包约 12.6 MB，�
 | `.pptx` `.pptm` `.ppsx` `.ppsm` `.potx` | react-pptx (WASM) | 不解压成文件、不转换，直接解析整个包 |
 | `.ppt` `.pps` `.pot` | react-pptx (WASM) | 旧版二进制包整体交给解析器 |
 | `.odp` `.otp` | react-pptx (WASM) | 实验性支持 |
-| `.docx` `.docm` `.dotx` | 洛映原生 | 段落样式、列表、表格合并、图片、分页 |
+| `.docx` `.docm` `.dotx` | 洛映原生 | 段落样式、列表、表格合并、图片、分页、分栏与底纹 |
 | `.xlsx` `.xlsm` `.xltx` `.xls` `.xlt` `.xla` `.csv` `.tsv` | calamine (Rust) | 合并单元格、列宽、多工作表、GBK 自动解码 |
 | `.pdf` | 原生 | pdf.js Range 流式渲染 |
 
@@ -131,6 +131,10 @@ src/
 完整示例见 `src/renderer/src/assets/example-home.html`。页面文件被移动或删除时自动回退内置首页。
 
 自定义首页的脚本是你自己选择的文件，因此会被执行；只加载你信任的页面。
+
+## 关于大文件
+
+解析器默认把超过 100 MB 的演示文稿判为无法打开，而课堂课件里嵌入视频后轻易超过这个数。洛映按文件自身的体积放宽上限：一份 277 MB 的课件（含视频与三套内嵌字体）约 30 秒打开，因为内嵌媒体不会被解码。
 
 ## 已知限制
 
