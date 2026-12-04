@@ -1,14 +1,15 @@
 # LuoCast (洛映)
 
+
+![Theme colour](https://img.shields.io/badge/theme%20colour-Tianyi%20Azure-66CCFF)
+
+[简体中文](README.md) | [English](README.en.md)
+
 An open-source classroom presentation player. PPTX, Word, Excel, CSV and PDF all open
 **natively** — no Office install, no network access.
 
 A Windows desktop app built on Tauri 2 and WebView2. One NSIS installer of about 12.6 MB,
 with no bundled conversion engine and nothing to download on first use.
-
-![Theme colour](https://img.shields.io/badge/theme%20colour-Tianyi%20Blue-66CCFF)
-
-[中文说明](README.md)
 
 ## Features
 
