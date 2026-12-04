@@ -2,7 +2,7 @@
 
 # 洛映 (LuoCast)
 
-[简体中文](./README.md) | [English](./README.en.md)
+[简体中文](README.md) | [English](README.en.md)
 
 面向课堂的开源课件放映器。PPTX、Word、Excel、CSV 与 PDF 全部**原生打开**，不装 Office，不联网。
 
@@ -10,7 +10,6 @@ Windows 桌面应用，Tauri 2 + WebView2。单个 NSIS 安装包约 12.6 MB，�
 
 ![主题色](https://img.shields.io/badge/主题色-天依蓝-66CCFF)
 
-[English README](README.en.md)
 
 ## 特性
 
