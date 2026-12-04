@@ -7,9 +7,18 @@ import { PptxSlideView } from '../../src/renderer/src/components/PptxSlideView'
 import { PptxTransition } from '../../src/renderer/src/components/PptxTransition'
 import type { SlideModel } from '../../src/renderer/src/lib/pptx/types'
 
-const { buildAdapter, drawSlide } = vi.hoisted(() => ({
+const { buildAdapter, drawSlide, viewerNodes, vendorNavigations } = vi.hoisted(() => ({
   buildAdapter: vi.fn(),
-  drawSlide: vi.fn()
+  drawSlide: vi.fn(),
+  /**
+   * Extra nodes the fake viewer draws, as {id} pairs.
+   *
+   * Null means "the default markup", so the older tests keep the DOM they assert on.
+   * When set, each entry becomes a shape carrying data-rpv-node-id and, like the real
+   * library, its own click listener that calls preventDefault() and navigates itself.
+   */
+  viewerNodes: { current: null as null | string[] },
+  vendorNavigations: { current: 0 }
 }))
 
 vi.mock('@extend-ai/react-pptx', () => ({
@@ -34,11 +43,22 @@ vi.mock('@extend-ai/react-pptx', () => ({
     useEffect(() => {
       drawSlide(slideIndex)
       const target = viewport.current!
-      target.innerHTML = '<div data-rpv-node-id="2"><span style="font-size: 20pt; vertical-align: super">15</span></div>' +
-        '<div data-rpv-node-id="3">Answer</div>'
+      target.innerHTML = viewerNodes.current
+        ? viewerNodes.current.map((id) => '<div data-rpv-node-id="' + id + '">link</div>').join('')
+        : '<div data-rpv-node-id="2"><span style="font-size: 20pt; vertical-align: super">15</span></div>' +
+          '<div data-rpv-node-id="3">Answer</div>'
+      // The real viewer binds its own listener on a linked shape and cancels the event
+      // there, which is why the host has to route the click in the capture phase.
+      for (const shape of Array.from(target.querySelectorAll<HTMLElement>('[data-rpv-node-id]'))) {
+        shape.addEventListener('click', (event) => {
+          event.preventDefault()
+          vendorNavigations.current += 1
+        })
+      }
       // Bound the old feedback loop so a regression fails an assertion instead of hanging.
       if (drawSlide.mock.calls.length < 5) rendered.current(slideIndex, target)
       changed.current(slideIndex)
+      if (viewerNodes.current) return
       const link = document.createElement('div')
       link.setAttribute('role', 'link')
       link.textContent = 'Back'
@@ -76,6 +96,48 @@ async function withRoot(test: (container: HTMLDivElement, root: ReturnType<typeo
   }
 }
 
+/** A parsed presentation whose slide 0 carries the four kinds of link a deck uses. */
+function linkedPresentation(): ParsedPresentation {
+  return {
+    document: {
+      slides: [
+        {
+          sourcePart: 'ppt/slides/slide1.xml',
+          nodes: [
+            {
+              id: '3',
+              clickAction: {
+                external: false,
+                target: 'ppt/slides/slide52.xml',
+                action: 'ppaction://hlinksldjump'
+              }
+            },
+            {
+              id: '4',
+              clickAction: {
+                external: false,
+                target: 'ppt/slides/slide54.xml',
+                action: 'ppaction://hlinksldjump'
+              }
+            },
+            {
+              id: '9',
+              clickAction: { external: true, target: 'https://example.com/lesson' },
+              hyperlink: 'https://example.com/lesson'
+            },
+            {
+              id: '10',
+              clickAction: { action: 'ppaction://hlinkshowjump?jump=nextslide' }
+            }
+          ]
+        },
+        { sourcePart: 'ppt/slides/slide52.xml', nodes: [] },
+        { sourcePart: 'ppt/slides/slide54.xml', nodes: [] }
+      ]
+    }
+  } as unknown as ParsedPresentation
+}
+
 describe('PPTX viewer integration', () => {
   it('updates the overlay on opening and changing slides without rebuilding the adapter', async () => {
     await withRoot(async (container, root) => {
@@ -95,6 +157,56 @@ describe('PPTX viewer integration', () => {
       expect(onNavigateSlide).toHaveBeenCalledExactlyOnceWith(2)
       expect(drawSlide.mock.calls).toEqual([[0], [56]])
       expect(buildAdapter).toHaveBeenCalledTimes(1)
+    })
+  })
+
+  it('routes a link click to the host before the viewer navigates itself', async () => {
+    await withRoot(async (container, root) => {
+      // Playback builds its SlideModel with an empty element list; the links live in the
+      // parsed deck. Reading slide.elements left every link inert.
+      viewerNodes.current = ['3', '4', '9', '10']
+      vendorNavigations.current = 0
+      const onNavigateSlide = vi.fn()
+      const onOpenUrl = vi.fn()
+      const onNavigateAction = vi.fn()
+      await act(() => root.render(createElement(PptxSlideView, {
+        slide: makeSlide(0),
+        presentation: linkedPresentation(),
+        step: 0,
+        onNavigateSlide,
+        onOpenUrl,
+        onNavigateAction
+      })))
+
+      const shape = (id: string) => container.querySelector<HTMLElement>('[data-rpv-node-id="' + id + '"]')!
+      shape('3').click()
+      shape('4').click()
+      shape('9').click()
+      shape('10').click()
+
+      // Slide 52 and 54 are indices 1 and 2 of the deck, not their file names.
+      expect(onNavigateSlide.mock.calls).toEqual([[1], [2]])
+      expect(onOpenUrl).toHaveBeenCalledExactlyOnceWith('https://example.com/lesson')
+      expect(onNavigateAction).toHaveBeenCalledExactlyOnceWith('next')
+      // The library's own listener must never run: it would move the slide without
+      // advancing the host's click steps.
+      expect(vendorNavigations.current).toBe(0)
+      viewerNodes.current = null
+    })
+  })
+
+  it('leaves a click alone while an ink tool owns the pointer', async () => {
+    await withRoot(async (container, root) => {
+      viewerNodes.current = ['3']
+      vendorNavigations.current = 0
+      const onNavigateSlide = vi.fn()
+      await act(() => root.render(createElement(PptxSlideView, {
+        slide: makeSlide(0), presentation: linkedPresentation(), step: 0, inkActive: true, onNavigateSlide
+      })))
+      container.querySelector<HTMLElement>('[data-rpv-node-id="3"]')?.click()
+      expect(onNavigateSlide).not.toHaveBeenCalled()
+      expect(vendorNavigations.current).toBe(1)
+      viewerNodes.current = null
     })
   })
 

@@ -1,4 +1,5 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import type { KeyboardEvent as ReactKeyboardEvent, MouseEvent as ReactMouseEvent } from 'react'
 import type {
   AnimationStep,
   HyperlinkAction,
@@ -98,6 +99,8 @@ export function PptxSlideView({
   onTrigger,
   inkActive = false,
   onNavigateSlide,
+  onNavigateAction,
+  onOpenUrl,
   onDoubleClick,
   presentation,
   timing,
@@ -125,6 +128,33 @@ export function PptxSlideView({
   const steps = timingForSlide?.steps ?? slide.steps
   const triggers = timingForSlide?.triggers ?? slide.triggers
   const triggerIds = useMemo(() => new Set(Object.keys(triggers)), [triggers])
+  /**
+   * Every link on this slide, resolved to something the host can act on.
+   *
+   * Read from the parsed deck rather than from slide.elements: Playback builds its
+   * SlideModel with an empty element list, so a map built from it was always empty and
+   * every link — the numbered tabs, the corner "back" button — fell through to the
+   * library, which navigates its own way and never tells the host.
+   */
+  const links = useMemo(() => {
+    const byId = new Map<string, SlideLink>()
+    const parsedSlides = presentation?.document?.slides
+    const nodes = parsedSlides?.[slide.index]?.nodes as ParsedNodeLike[] | undefined
+    if (!parsedSlides || !nodes) return byId
+
+    const indexOfPart = (part?: string): number =>
+      part ? parsedSlides.findIndex((entry) => entry.sourcePart === part) : -1
+
+    const visit = (list: ParsedNodeLike[]): void => {
+      for (const node of list) {
+        const link = resolveSlideLink(node, indexOfPart)
+        if (link && node.id) byId.set(node.id, link)
+        if (node.children) visit(node.children)
+      }
+    }
+    visit(nodes)
+    return byId
+  }, [presentation, slide.index])
   const visibilityTargets = useMemo(() => {
     const ids = new Set<string>()
     for (const sequence of [steps, ...Object.values(triggers).map((track) => track.steps)]) {
@@ -150,6 +180,43 @@ export function PptxSlideView({
     }
     return evaluateStep(steps, step, { triggers, triggerProgress })
   }, [steps, step, triggers, triggerProgress, showAll])
+
+  /**
+   * Route a click on a linked shape to the host instead of letting the viewer act.
+   *
+   * This runs in the capture phase on the stage: the library binds its own click listener
+   * directly on the shape element and calls preventDefault() there, so a bubble-phase
+   * handler on this container would never see the event. Capturing means the host decides
+   * first, and stopping propagation keeps the library's listener from navigating a second
+   * time — its navigation would jump the slide without advancing the host's click steps.
+   */
+  function routeLink(event: ReactMouseEvent<HTMLDivElement>): boolean {
+    if (inkActive || event.button !== 0) return false
+    if (!(event.target instanceof Element)) return false
+
+    const root = renderedSlide.current?.element
+    let node = event.target.closest<HTMLElement>('[data-rpv-node-id]')
+    while (node) {
+      if (root && !root.contains(node)) return false
+      const link = links.get(node.dataset.rpvNodeId ?? '')
+      if (link) {
+        event.preventDefault()
+        event.stopPropagation()
+        if (link.slideIndex !== undefined) onNavigateSlide?.(link.slideIndex)
+        else if (link.url) onOpenUrl?.(link.url)
+        else if (link.action) onNavigateAction?.(link.action)
+        return true
+      }
+      node = node.parentElement?.closest<HTMLElement>('[data-rpv-node-id]') ?? null
+    }
+    return false
+  }
+
+  /** Enter on a focused link is the same click, and PowerPoint decks rely on it. */
+  function routeLinkKey(event: ReactKeyboardEvent<HTMLDivElement>): void {
+    if (event.key !== 'Enter' || event.defaultPrevented) return
+    routeLink(event as unknown as ReactMouseEvent<HTMLDivElement>)
+  }
 
   function applyOverlay(root: HTMLElement) {
     syncOverlay({
@@ -189,6 +256,10 @@ export function PptxSlideView({
       className="pptx-stage pptx-rpv-stage"
       data-testid="pptx-slide-rpv"
       onDoubleClick={onDoubleClick}
+      // Capture phase, because the viewer binds its own click listener on the shape and
+      // calls preventDefault() there; a bubble-phase handler here never fires for a link.
+      onClickCapture={routeLink}
+      onKeyDownCapture={routeLinkKey}
     >
       <ReactPptxViewer
         source={presentation}
@@ -226,6 +297,68 @@ export function PptxSlideView({
       />
     </div>
   )
+}
+
+/** Where a click on one shape goes, in terms the host understands. */
+interface SlideLink {
+  /** Target slide, zero based in presentation order. */
+  slideIndex?: number
+  /** An external address to hand to the system browser. */
+  url?: string
+  /** A built-in jump that names no slide: next, previous, first, last. */
+  action?: HyperlinkAction
+}
+
+/** The fields of a parsed slide node this component reads for links. */
+interface ParsedNodeLike {
+  id?: string
+  /** Set by the parser for every a:hlinkClick, including built-in jumps. */
+  clickAction?: {
+    target?: string
+    external?: boolean
+    action?: string
+  }
+  /** The resolved target for a slide link, which is the part path. */
+  hyperlink?: string
+  children?: ParsedNodeLike[]
+}
+
+/**
+ * Turn one parsed node into a destination.
+ *
+ * The library reports a slide link as clickAction{external:false,target:part} and an
+ * outside link as a hyperlink string, which is why both are read here. A built-in jump
+ * arrives as an action URI; only the four that mean something without a target are
+ * mapped, because anything else would be guessed at.
+ */
+export function resolveSlideLink(
+  node: ParsedNodeLike,
+  indexOfPart: (part?: string) => number
+): SlideLink | null {
+  const action = node.clickAction
+  if (action) {
+    if (action.external === false && action.target) {
+      const index = indexOfPart(action.target)
+      if (index >= 0) return { slideIndex: index }
+    }
+    // A built-in jump names no slide, so it is matched as a whole string rather than by
+    // prefix: "hlinkshowjump?jump=nextslide" is the only form that means "next slide".
+    const jump = action.action?.startsWith('ppaction://hlinkshowjump?jump=')
+      ? action.action.slice('ppaction://hlinkshowjump?jump='.length)
+      : undefined
+    if (jump === 'firstslide') return { action: 'first' }
+    if (jump === 'lastslide') return { action: 'last' }
+    if (jump === 'nextslide') return { action: 'next' }
+    if (jump === 'previousslide') return { action: 'prev' }
+    if (action.action === 'ppaction://noaction') return null
+  }
+  if (node.hyperlink) {
+    const lower = node.hyperlink.toLowerCase()
+    if (lower.startsWith('http:') || lower.startsWith('https:') || lower.startsWith('mailto:') || lower.startsWith('tel:')) {
+      return { url: node.hyperlink }
+    }
+  }
+  return null
 }
 
 /** A colour with an alpha folded in, as CSS rgba(). */

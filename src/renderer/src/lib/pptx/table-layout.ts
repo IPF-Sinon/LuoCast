@@ -202,6 +202,8 @@ export interface TableCellLike {
   paragraph?: unknown
   paragraphs?: Array<Record<string, unknown>>
   textInsets?: Record<string, number>
+  /** Only the widths are read: they are subtracted from the space text can use. */
+  borders?: Partial<Record<'top' | 'right' | 'bottom' | 'left', { width?: number }>>
 }
 
 interface TableNodeLike {
@@ -287,14 +289,12 @@ function maxFontSizePt(cell: TableCellLike): number {
   return best
 }
 
-/** The characters a cell holds, which decide how many lines its text needs. */
-function textOf(cell: TableCellLike): string {
-  const parts: string[] = []
-  for (const paragraph of cell.paragraphs ?? []) {
-    const runs = (paragraph.runs ?? []) as Array<{ text?: string }>
-    for (const run of runs) parts.push(run.text ?? '')
-  }
-  return parts.join('')
+/** The text of one paragraph, which is the unit a line break is measured in. */
+function paragraphText(paragraph: Record<string, unknown>): string {
+  const runs = (paragraph.runs ?? []) as Array<{ text?: string }>
+  let text = ''
+  for (const run of runs) text += run.text ?? ''
+  return text
 }
 
 /** The line spacing multiplier a cell's paragraphs ask for, as a CSS line-height. */
@@ -310,7 +310,7 @@ function requestedLineHeight(cell: TableCellLike): number {
 }
 
 /**
- * Estimate how many lines a cell's text needs at a given column width.
+ * Estimate how many lines one paragraph needs at a given column width.
  *
  * A rough width model is enough here because the decision it feeds is coarse: whether the
  * text needs two lines or three. East Asian characters are taken as one em and everything
@@ -391,13 +391,24 @@ export function tightenRowSpacing(
       const columnPx = columnEmu && columnEmu > 0 ? columnEmu / EMU_PER_PX : 0
       const horizontal =
         ((insets.left ?? 0) + (insets.right ?? 0)) / EMU_PER_PX
-      const textWidthPx = columnPx > 0 ? columnPx - horizontal : 0
+      // The cell's own borders take width too. They are drawn inside the column because
+      // the library uses border-collapse, and on this deck they are the difference
+      // between the header's five characters fitting one line and wrapping to two.
+      const borders = cell.borders ?? {}
+      const borderPx = (borders.left?.width ?? 0) + (borders.right?.width ?? 0)
+      const textWidthPx = columnPx > 0 ? columnPx - horizontal - borderPx : 0
 
-      // How many lines the text needs at the column width it actually has. Without a
-      // column width the text is assumed to fit on one line, which is the conservative
-      // choice: it only ever tightens spacing that had room to be tightened.
+      // How many lines the text needs at the column width it actually has. Summed per
+      // paragraph, because a paragraph always starts a new line: joining the runs first
+      // measured "第一次有丝" + "分裂中期" as one 9-character string, predicted 2 lines
+      // where the cell really draws 3 (2 + 1), and so left the spacing that clipped it.
+      // Without a column width the text is assumed to fit on one line, which is the
+      // conservative choice: it only ever tightens spacing that had room to be tightened.
       const lines = textWidthPx > 0
-        ? estimatedLines(textOf(cell), fontPx, textWidthPx)
+        ? (cell.paragraphs ?? []).reduce(
+            (total, paragraph) => total + estimatedLines(paragraphText(paragraph), fontPx, textWidthPx),
+            0
+          ) || 1
         : 1
 
       // The largest multiplier at which those lines still fit the row.

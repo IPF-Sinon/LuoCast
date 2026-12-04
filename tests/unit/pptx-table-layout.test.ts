@@ -2,6 +2,7 @@
 import { describe, expect, it, beforeAll } from 'vitest'
 import { existsSync, readFileSync } from 'node:fs'
 import { unzipSync } from 'fflate'
+import { readSource } from '../helpers/source'
 import { initWasm } from '@extend-ai/react-pptx'
 import { loadWithReactPptx } from '../../src/renderer/src/lib/pptx/deck'
 import {
@@ -223,6 +224,42 @@ describe('4. line spacing is reduced to what the stated row height allows', () =
     expect(stored * 1.15).toBeGreaterThan(1.5)
   })
 
+  it('counts each paragraph as its own line, the way the cell draws them', () => {
+    // The real header is two paragraphs of five and four characters, not one string of
+    // nine. Joined, the width model predicted 2 lines where the cell draws 3, so no
+    // tightening happened and the third line was clipped by the row.
+    const twoParagraphs = () => ({
+      textInsets: { top: 0, right: 0, bottom: 0, left: 0 },
+      paragraphs: [
+        { lineSpacing: { value: 1.5, unit: 'percent' }, runs: [{ text: '第一次有丝', fontSizePt: 28 }] },
+        { lineSpacing: { value: 1.5, unit: 'percent' }, runs: [{ text: '分裂中期', fontSizePt: 28 }] }
+      ]
+    })
+    const table = { type: 'table', id: '3', rows: [[twoParagraphs()]] }
+    const changed = tightenRowSpacing(table, ROW, COLS)
+    expect(changed).toBe(1)
+    // Five 28pt characters need 186.7px against 188.3px of column, so each paragraph is
+    // one line and the cell is two — unless the borders are ignored, which is what made
+    // the real header wrap.
+    const stored = table.rows[0][0].paragraphs[0].lineSpacing.value
+    expect(stored * 1.15).toBeLessThan(1.725)
+  })
+
+  it('treats a wrapped paragraph as more than one line', () => {
+    // Nine characters cannot fit the 188px column at 28pt, so this cell draws two lines
+    // from a single paragraph and must be tightened the same way.
+    const wrapped = {
+      textInsets: { top: 0, right: 0, bottom: 0, left: 0 },
+      paragraphs: [
+        { lineSpacing: { value: 1.5, unit: 'percent' }, runs: [{ text: '第一次有丝分裂', fontSizePt: 28 }] }
+      ]
+    }
+    // Index 1 is the 188px header column; index 0 is the wide spacer cell.
+    const table = { type: 'table', id: '3', rows: [[{ paragraphs: [] }, wrapped]] }
+    expect(tightenRowSpacing(table, ROW, [3799542, 1793314])).toBe(1)
+    expect(table.rows[0][1].paragraphs[0].lineSpacing.value * 1.15).toBeLessThan(1.725)
+  })
+
   it('never leaves the text smaller than one natural line', () => {
     const table = { type: 'table', id: '3', rows: [[headerCell()]] }
     tightenRowSpacing(table, ROW, COLS)
@@ -291,7 +328,27 @@ describe('4. line spacing is reduced to what the stated row height allows', () =
   })
 })
 
-describe('5. the real courseware, slide 35', () => {
+describe('5. an empty paragraph keeps its line', () => {
+  // The 第三课时 courseware reserves space for two pictures with four empty paragraphs in
+  // its text box. The library writes each paragraph as a div, and an empty div has no
+  // line box, so the text below slid up over the pictures.
+  const css = readSource('src/renderer/src/styles/pptx.css')
+
+  it('gives an empty paragraph a line box without printing a glyph', () => {
+    const rule = /\[data-rpv-text-paragraph\]:empty::before\s*\{([^}]*)\}/.exec(css)
+    expect(rule).not.toBeNull()
+    // A zero-width space: it occupies a line but draws nothing.
+    expect(rule?.[1]).toMatch(/content:\s*'\\200B'/)
+  })
+
+  it('does not let the rule apply to a paragraph that has text', () => {
+    // :empty is what makes this safe: a paragraph with a run never matches, so real text
+    // is unaffected.
+    expect(css).toContain('[data-rpv-text-paragraph]:empty')
+  })
+})
+
+describe('6. the real courseware, slide 35', () => {
   let report: ReturnType<typeof tableFillReport> = null
   let xml = ''
 

@@ -122,6 +122,23 @@
   line-height: normal;
 }
 
+/* ------------------------------------------------------------------ empty lines */
+
+/*
+ * An empty paragraph still occupies one line in PowerPoint, and decks use that on
+ * purpose: the 第三课时 courseware puts four of them in a text box to reserve the space
+ * its two pictures sit in. react-pptx writes each paragraph as a div with no content,
+ * and an empty div has no line box at all — it collapses to zero height. The text below
+ * then slides up over the pictures, which reads as overlapping text.
+ *
+ * Giving the empty paragraph a zero-width space restores the line box without printing
+ * anything: the glyph is invisible, and the paragraph's own font size and line spacing
+ * decide the height, exactly as PowerPoint does.
+ */
+.pptx-rpv-stage div[data-rpv-text-paragraph]:empty::before {
+  content: '\200B';
+}
+
 /* ------------------------------------------------------------------ animations */
 /* The full set is declared once; the element picks one by name and the engine
    supplies duration, delay and direction. */
