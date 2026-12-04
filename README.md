@@ -1,5 +1,3 @@
-<div align="center">
-
 # 洛映 (LuoCast)
 
 [简体中文](README.md) | [English](README.en.md)
