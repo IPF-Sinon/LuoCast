@@ -186,6 +186,13 @@ export default function PreviewPage({ active = true }: { active?: boolean }) {
       })
       const unsubscribe = platform().onProgress((progress) => {
         if (token !== openToken.current) return
+        // The engine's own conversion events. This build has no engine, so anything that
+        // arrives here is a stage of the open path, and it must not wipe the measured
+        // fraction the transfer reader is reporting: that was why the bar sat still while
+        // a large archive was read. A real measurement therefore wins over a stage event
+        // that carries none.
+        const measured = typeof progress.ratio === 'number' && Number.isFinite(progress.ratio)
+        if (!measured && latestProgress?.measured !== null && latestProgress !== null) return
         const message =
           progress.stage === 'convert'
             ? zh.preview.stageConvert

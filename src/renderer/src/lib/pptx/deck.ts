@@ -172,6 +172,14 @@ export interface TransferProgress {
 }
 
 /**
+ * How much of the archive one Range request asks for.
+ *
+ * A compromise: small enough that the bar moves while a large deck is read, large enough
+ * that 277 MB is a few dozen requests rather than thousands of them.
+ */
+const CHUNK_BYTES = 8 * 1024 * 1024
+
+/**
  * Read the archive, reporting how much of it has arrived.
  *
  * A 277 MB courseware deck takes long enough to read that a still bar reads as a hang.
@@ -187,43 +195,90 @@ export async function readRawDeck(
   onProgress: ((progress: TransferProgress) => void) | null
 ): Promise<Uint8Array | null> {
   try {
-    const response = await fetch(rawDeckUrl(deckId))
-    if (!response.ok) return null
+    // A single GET with no progress is what the app used to do, and for a 277 MB deck it
+    // left the bar still for the whole read. Streaming the body would report real bytes,
+    // but a WebView2 custom-protocol response does not always expose ReadableStream, and
+    // when it does not the reader silently degrades to one read at the end.
+    //
+    // Range requests avoid both problems: the host already answers them (pdf.js needs
+    // them), each chunk is a separate bounded read with a known total, and the fraction
+    // is arithmetic rather than a guess.
+    if (!onProgress) return await readWhole(deckId)
 
-    const declared = Number(response.headers.get('content-length'))
-    const total = Number.isFinite(declared) && declared > 0 ? declared : 0
-    const body = response.body
-    if (!onProgress || !body || typeof body.getReader !== 'function') {
-      const buffer = await response.arrayBuffer()
+    // A bounded first window, not "bytes=0-": an open-ended range means "everything from
+    // here", which the host answers with the whole file in one response and no progress.
+    const first = await fetch(rawDeckUrl(deckId), {
+      headers: { Range: 'bytes=0-' + (CHUNK_BYTES - 1) }
+    })
+    if (!first.ok) return null
+
+    // A host that ignores Range answers 200 with the whole body, which is still correct:
+    // it just cannot report progress part way through.
+    if (first.status !== 206) {
+      const buffer = await first.arrayBuffer()
       if (buffer.byteLength === 0) return null
-      if (onProgress) onProgress({ received: buffer.byteLength, total: total || buffer.byteLength })
+      onProgress({ received: buffer.byteLength, total: buffer.byteLength })
       return new Uint8Array(buffer)
     }
 
-    const reader = body.getReader()
-    const chunks: Uint8Array[] = []
-    let received = 0
-    for (;;) {
-      const { done, value } = await reader.read()
-      if (done) break
-      if (value && value.byteLength > 0) {
-        chunks.push(value)
-        received += value.byteLength
-        onProgress({ received, total })
-      }
+    const total = totalFromContentRange(first.headers.get('content-range')) ?? 0
+    if (total <= 0) {
+      const buffer = await first.arrayBuffer()
+      if (buffer.byteLength === 0) return null
+      onProgress({ received: buffer.byteLength, total: buffer.byteLength })
+      return new Uint8Array(buffer)
     }
-    if (received === 0) return null
 
-    const out = new Uint8Array(received)
-    let offset = 0
-    for (const chunk of chunks) {
-      out.set(chunk, offset)
-      offset += chunk.byteLength
+    const out = new Uint8Array(total)
+    let received = 0
+    const firstBytes = new Uint8Array(await first.arrayBuffer())
+    out.set(firstBytes.subarray(0, total), 0)
+    received = Math.min(firstBytes.byteLength, total)
+    onProgress({ received, total })
+
+    // Read the rest in windows. The size is a compromise: small enough that the bar moves
+    // often, large enough that a 277 MB deck is a few dozen requests rather than thousands.
+    while (received < total) {
+      const end = Math.min(total - 1, received + CHUNK_BYTES - 1)
+      const response = await fetch(rawDeckUrl(deckId), {
+        headers: { Range: 'bytes=' + received + '-' + end }
+      })
+      if (response.status !== 206) break
+      const chunk = new Uint8Array(await response.arrayBuffer())
+      if (chunk.byteLength === 0) break
+      out.set(chunk.subarray(0, total - received), received)
+      received += Math.min(chunk.byteLength, total - received)
+      onProgress({ received, total })
     }
+    // A short read is not a parseable archive, so it is reported as a failure rather than
+    // handed on with zeros at the end.
+    if (received < total) return null
     return out
   } catch {
     return null
   }
+}
+
+/** Read the archive in one request, for callers that report no progress. */
+async function readWhole(deckId: string): Promise<Uint8Array | null> {
+  try {
+    const response = await fetch(rawDeckUrl(deckId))
+    if (!response.ok) return null
+    const buffer = await response.arrayBuffer()
+    if (buffer.byteLength === 0) return null
+    return new Uint8Array(buffer)
+  } catch {
+    return null
+  }
+}
+
+/** The total size from a Content-Range header, or null when it is absent or unusable. */
+function totalFromContentRange(value: string | null): number | null {
+  if (!value) return null
+  const slash = value.lastIndexOf('/')
+  if (slash < 0) return null
+  const total = Number(value.slice(slash + 1))
+  return Number.isFinite(total) && total > 0 ? total : null
 }
 
 /**

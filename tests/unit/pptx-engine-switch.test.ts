@@ -173,59 +173,92 @@ describe('4b. a large archive reports how much has arrived', () => {
     globalThis.fetch = originalFetch
   })
 
-  /** A response whose body streams the given chunks, like deck:// does for a big file. */
-  function streamingResponse(chunks: Uint8Array[], total: number): Response {
-    let index = 0
-    const stream = new ReadableStream<Uint8Array>({
-      pull(controller) {
-        if (index >= chunks.length) {
-          controller.close()
-          return
+  /**
+   * A host that answers Range requests the way protocol.rs does.
+   *
+   * The first request asks for bytes=0- and gets a 206 covering what it asked for; each
+   * later request gets its own window. This is the shape the reader relies on, because a
+   * WebView2 custom-protocol response does not reliably expose a ReadableStream.
+   */
+  function rangeHost(bytes: Uint8Array): { fetch: typeof fetch; requests: string[] } {
+    const requests: string[] = []
+    const impl = (async (_url: string, init?: RequestInit) => {
+      const header = new Headers(init?.headers).get('range') ?? ''
+      requests.push(header)
+      const match = /^bytes=(\d+)-(\d*)$/.exec(header)
+      if (!match) return new Response(bytes, { status: 200 })
+      const start = Number(match[1])
+      const end = match[2] === '' ? bytes.byteLength - 1 : Math.min(Number(match[2]), bytes.byteLength - 1)
+      const slice = bytes.slice(start, end + 1)
+      return new Response(slice, {
+        status: 206,
+        headers: {
+          'content-range': 'bytes ' + start + '-' + end + '/' + bytes.byteLength,
+          'content-length': String(slice.byteLength)
         }
-        controller.enqueue(chunks[index])
-        index += 1
-      }
-    })
-    return new Response(stream, { status: 200, headers: { 'content-length': String(total) } })
+      })
+    }) as unknown as typeof fetch
+    return { fetch: impl, requests }
   }
 
-  it('reports each chunk as it arrives, with the declared total', async () => {
-    // A 277 MB deck takes long enough that a still bar reads as a hang; the reader has
-    // to be able to show a real fraction.
-    globalThis.fetch = vi.fn(async () =>
-      streamingResponse([new Uint8Array([1, 2]), new Uint8Array([3]), new Uint8Array([4, 5])], 5)
-    ) as unknown as typeof fetch
+  it('reports a real fraction as the chunks arrive', async () => {
+    const bytes = new Uint8Array(20 * 1024 * 1024)
+    for (let i = 0; i < bytes.length; i += 1) bytes[i] = i % 251
+    const host = rangeHost(bytes)
+    globalThis.fetch = host.fetch
     const mod = await import('../../src/renderer/src/lib/pptx/deck')
     const seen: Array<{ received: number; total: number }> = []
-    const bytes = await mod.readRawDeck('abc', (progress) => seen.push(progress))
-    expect(Array.from(bytes!)).toEqual([1, 2, 3, 4, 5])
-    expect(seen).toEqual([
-      { received: 2, total: 5 },
-      { received: 3, total: 5 },
-      { received: 5, total: 5 }
-    ])
+    const result = await mod.readRawDeck('abc', (progress) => seen.push(progress))
+
+    expect(result?.byteLength).toBe(bytes.byteLength)
+    // The bytes are assembled in order, not just counted.
+    expect(result?.[0]).toBe(bytes[0])
+    expect(result?.[bytes.length - 1]).toBe(bytes[bytes.length - 1])
+    expect(seen[0]).toEqual({ received: 8 * 1024 * 1024, total: bytes.byteLength })
+    expect(seen.at(-1)).toEqual({ received: bytes.byteLength, total: bytes.byteLength })
+    // Progress is monotonic, so a bar never jumps backwards.
+    for (let i = 1; i < seen.length; i += 1) expect(seen[i].received).toBeGreaterThan(seen[i - 1].received)
+    expect(seen.length).toBeGreaterThan(1)
   })
 
-  it('still returns the bytes when the host exposes no stream', async () => {
+  it('reports one figure when the host ignores Range and answers 200', async () => {
     globalThis.fetch = vi.fn(async () =>
       new Response(new Uint8Array([7, 8]), { status: 200 })
     ) as unknown as typeof fetch
     const mod = await import('../../src/renderer/src/lib/pptx/deck')
-    const bytes = await mod.readRawDeck('abc', () => undefined)
+    const seen: Array<{ received: number; total: number }> = []
+    const bytes = await mod.readRawDeck('abc', (progress) => seen.push(progress))
     expect(Array.from(bytes!)).toEqual([7, 8])
+    expect(seen).toEqual([{ received: 2, total: 2 }])
   })
 
-  it('reports zero for an unknown total rather than inventing one', async () => {
+  it('reads without any progress reporting when the caller passes none', async () => {
     globalThis.fetch = vi.fn(async () =>
-      new Response(new Uint8Array([9, 9, 9]), { status: 200 })
+      new Response(new Uint8Array([1, 2, 3]), { status: 200 })
     ) as unknown as typeof fetch
     const mod = await import('../../src/renderer/src/lib/pptx/deck')
-    const seen: Array<{ received: number; total: number }> = []
-    await mod.readRawDeck('abc', (progress) => seen.push(progress))
-    // The byte count is real; the total is not known, so it stays 0 and the caller shows
-    // an indeterminate bar instead of a fabricated fraction.
-    expect(seen.length).toBeGreaterThan(0)
-    expect(seen.at(-1)).toEqual({ received: 3, total: 0 })
+    const bytes = await mod.readRawDeck('abc', null)
+    expect(Array.from(bytes!)).toEqual([1, 2, 3])
+  })
+
+  it('refuses a short read rather than handing on a truncated archive', async () => {
+    const bytes = new Uint8Array(20 * 1024 * 1024)
+    let calls = 0
+    globalThis.fetch = (async (_url: string, init?: RequestInit) => {
+      calls += 1
+      const header = new Headers(init?.headers).get('range') ?? ''
+      if (calls === 1) {
+        return new Response(bytes.slice(0, 8 * 1024 * 1024), {
+          status: 206,
+          headers: { 'content-range': 'bytes 0-8388607/' + bytes.byteLength }
+        })
+      }
+      // Every later window fails, so the archive never completes.
+      void header
+      return new Response(null, { status: 500 })
+    }) as unknown as typeof fetch
+    const mod = await import('../../src/renderer/src/lib/pptx/deck')
+    expect(await mod.readRawDeck('abc', () => undefined)).toBeNull()
   })
 })
 
