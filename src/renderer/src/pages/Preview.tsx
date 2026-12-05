@@ -4,7 +4,7 @@ import { categoryOf, formatLabel } from '@shared/formats'
 import { samePath, useAppStore } from '../store'
 import { loadPdf, preloadPdfjs, readFirstPageSize, readPageSizes } from '../lib/pdf'
 import { RenderQueue } from '../lib/render'
-import { fetchRawDeck, loadReactPptxDeck } from '../lib/pptx/deck'
+import { loadReactPptxDeck, readRawDeck } from '../lib/pptx/deck'
 import { advanceProgress, nextStage, openProgress, progressMatches, type OpenProgress } from '../lib/open-progress'
 import type { SlideModel } from '../lib/pptx/types'
 import { forgetDocx, prepareDocx } from '../lib/docx/registry'
@@ -258,9 +258,36 @@ export default function PreviewPage({ active = true }: { active?: boolean }) {
             // natively. Fall through to the engine rather than show a blank stage.
           } else {
             report(openProgress(filePath, 'transfer'))
+            // A large archive is read with a real byte count, and the parser that follows
+            // cannot report a fraction: it is one WASM call that returns when it is done.
+            // Both are announced, so a 277 MB deck does not look like a hang.
+            let announcedParse = false
+            const announceParse = (): void => {
+              if (announcedParse) return
+              announcedParse = true
+              report(openProgress(filePath, 'parse'))
+            }
             const loaded = await loadReactPptxDeck(native.deckId, native.slideSize, platform(), async () => {
-              const raw = await fetchRawDeck(native.deckId)
-              if (raw) report(openProgress(filePath, 'parse'))
+              const raw = await readRawDeck(native.deckId, (progress) => {
+                if (token !== openToken.current) return
+                const received = (progress.received / (1024 * 1024)).toFixed(1)
+                const total = progress.total > 0 ? (progress.total / (1024 * 1024)).toFixed(1) : null
+                update(tabId, {
+                  progressMessage: zh.preview.stageReading(
+                    total ? received + ' / ' + total + ' MB' : received + ' MB'
+                  ),
+                  progressRatio: progress.total > 0 ? Math.min(1, progress.received / progress.total) : null
+                })
+              })
+              if (raw) {
+                announceParse()
+                // The parser runs synchronously inside one call, so the only honest thing
+                // to say is that it is working and how big the deck is.
+                update(tabId, {
+                  progressMessage: zh.preview.stageParsingLarge,
+                  progressRatio: null
+                })
+              }
               return raw
             })
             if (token !== openToken.current) return

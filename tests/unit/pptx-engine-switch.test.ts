@@ -162,6 +162,73 @@ describe('4. the raw deck is fetched safely', () => {
   })
 })
 
+describe('4b. a large archive reports how much has arrived', () => {
+  const originalFetch = globalThis.fetch
+
+  beforeEach(() => {
+    vi.resetModules()
+  })
+
+  afterEach(() => {
+    globalThis.fetch = originalFetch
+  })
+
+  /** A response whose body streams the given chunks, like deck:// does for a big file. */
+  function streamingResponse(chunks: Uint8Array[], total: number): Response {
+    let index = 0
+    const stream = new ReadableStream<Uint8Array>({
+      pull(controller) {
+        if (index >= chunks.length) {
+          controller.close()
+          return
+        }
+        controller.enqueue(chunks[index])
+        index += 1
+      }
+    })
+    return new Response(stream, { status: 200, headers: { 'content-length': String(total) } })
+  }
+
+  it('reports each chunk as it arrives, with the declared total', async () => {
+    // A 277 MB deck takes long enough that a still bar reads as a hang; the reader has
+    // to be able to show a real fraction.
+    globalThis.fetch = vi.fn(async () =>
+      streamingResponse([new Uint8Array([1, 2]), new Uint8Array([3]), new Uint8Array([4, 5])], 5)
+    ) as unknown as typeof fetch
+    const mod = await import('../../src/renderer/src/lib/pptx/deck')
+    const seen: Array<{ received: number; total: number }> = []
+    const bytes = await mod.readRawDeck('abc', (progress) => seen.push(progress))
+    expect(Array.from(bytes!)).toEqual([1, 2, 3, 4, 5])
+    expect(seen).toEqual([
+      { received: 2, total: 5 },
+      { received: 3, total: 5 },
+      { received: 5, total: 5 }
+    ])
+  })
+
+  it('still returns the bytes when the host exposes no stream', async () => {
+    globalThis.fetch = vi.fn(async () =>
+      new Response(new Uint8Array([7, 8]), { status: 200 })
+    ) as unknown as typeof fetch
+    const mod = await import('../../src/renderer/src/lib/pptx/deck')
+    const bytes = await mod.readRawDeck('abc', () => undefined)
+    expect(Array.from(bytes!)).toEqual([7, 8])
+  })
+
+  it('reports zero for an unknown total rather than inventing one', async () => {
+    globalThis.fetch = vi.fn(async () =>
+      new Response(new Uint8Array([9, 9, 9]), { status: 200 })
+    ) as unknown as typeof fetch
+    const mod = await import('../../src/renderer/src/lib/pptx/deck')
+    const seen: Array<{ received: number; total: number }> = []
+    await mod.readRawDeck('abc', (progress) => seen.push(progress))
+    // The byte count is real; the total is not known, so it stays 0 and the caller shows
+    // an indeterminate bar instead of a fabricated fraction.
+    expect(seen.length).toBeGreaterThan(0)
+    expect(seen.at(-1)).toEqual({ received: 3, total: 0 })
+  })
+})
+
 describe('5. every call site uses the one engine', () => {
   const sites = [
     'src/renderer/src/pages/Playback.tsx',

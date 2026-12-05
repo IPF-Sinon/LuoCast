@@ -156,12 +156,71 @@ export function rawDeckUrl(deckId: string): string {
  * to any more.
  */
 export async function fetchRawDeck(deckId: string): Promise<Uint8Array | null> {
+  return readRawDeck(deckId, null)
+}
+
+/**
+ * How far the archive has arrived, in bytes.
+ *
+ * Reported from the response stream rather than as a percentage: the total is known from
+ * Content-Length for a local file, so the reader can show a real fraction instead of a
+ * bar that guesses. `total` is 0 when the length is not declared.
+ */
+export interface TransferProgress {
+  received: number
+  total: number
+}
+
+/**
+ * Read the archive, reporting how much of it has arrived.
+ *
+ * A 277 MB courseware deck takes long enough to read that a still bar reads as a hang.
+ * Reading the body as a stream is what makes a real progress figure possible; the old
+ * arrayBuffer() call could only report before and after.
+ *
+ * The stream is optional on purpose: a response without a body (or a host that does not
+ * expose one) falls back to reading it whole, which is what every smaller deck does
+ * anyway.
+ */
+export async function readRawDeck(
+  deckId: string,
+  onProgress: ((progress: TransferProgress) => void) | null
+): Promise<Uint8Array | null> {
   try {
     const response = await fetch(rawDeckUrl(deckId))
     if (!response.ok) return null
-    const buffer = await response.arrayBuffer()
-    if (buffer.byteLength === 0) return null
-    return new Uint8Array(buffer)
+
+    const declared = Number(response.headers.get('content-length'))
+    const total = Number.isFinite(declared) && declared > 0 ? declared : 0
+    const body = response.body
+    if (!onProgress || !body || typeof body.getReader !== 'function') {
+      const buffer = await response.arrayBuffer()
+      if (buffer.byteLength === 0) return null
+      if (onProgress) onProgress({ received: buffer.byteLength, total: total || buffer.byteLength })
+      return new Uint8Array(buffer)
+    }
+
+    const reader = body.getReader()
+    const chunks: Uint8Array[] = []
+    let received = 0
+    for (;;) {
+      const { done, value } = await reader.read()
+      if (done) break
+      if (value && value.byteLength > 0) {
+        chunks.push(value)
+        received += value.byteLength
+        onProgress({ received, total })
+      }
+    }
+    if (received === 0) return null
+
+    const out = new Uint8Array(received)
+    let offset = 0
+    for (const chunk of chunks) {
+      out.set(chunk, offset)
+      offset += chunk.byteLength
+    }
+    return out
   } catch {
     return null
   }

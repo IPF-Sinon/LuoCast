@@ -219,11 +219,20 @@
   display: flex;
   align-items: center;
   justify-content: center;
-  pointer-events: none;
 }
 
+/*
+ * Only the outgoing layer is inert.
+ *
+ * Both layers used to be pointer-events: none, which meant nothing inside the slide
+ * could ever receive a click. That silently disabled every link in the deck — the
+ * numbered tabs and the corner "back" button did nothing — and it disabled click
+ * triggers with them. The outgoing layer is the one that must not react: it is a
+ * frozen copy of the previous slide sitting on top while it animates away.
+ */
 .transition-out {
   z-index: 1;
+  pointer-events: none;
 }
 
 .transition-in {

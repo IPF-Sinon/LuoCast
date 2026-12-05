@@ -26,6 +26,10 @@ export const zh = {
     stageConvert: '正在转换',
     stageParse: '正在解析页面',
     stageDone: '完成',
+    /** Shown while a large archive is being read, with real byte counts appended. */
+    stageReading: (mb: string) => `正在读取文件 ${mb}`,
+    /** Shown while the parser works through a large deck; it cannot report a fraction. */
+    stageParsingLarge: '正在解析演示文稿，大文件需要一些时间…',
     cancel: '取消',
     cancelled: '已取消转换',
     mixedAspect: '包含不同比例的页面',

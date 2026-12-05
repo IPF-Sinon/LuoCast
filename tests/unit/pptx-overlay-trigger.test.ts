@@ -6,6 +6,7 @@ import type { ParsedPresentation } from '@extend-ai/react-pptx'
 import { PptxSlideView } from '../../src/renderer/src/components/PptxSlideView'
 import { PptxTransition } from '../../src/renderer/src/components/PptxTransition'
 import type { SlideModel } from '../../src/renderer/src/lib/pptx/types'
+import { readSource } from '../helpers/source'
 
 const { buildAdapter, drawSlide, viewerNodes, vendorNavigations } = vi.hoisted(() => ({
   buildAdapter: vi.fn(),
@@ -236,5 +237,31 @@ describe('PPTX viewer integration', () => {
       expect(answer?.style.animationName).toBe('pptx-fade')
       expect(buildAdapter).toHaveBeenCalledExactlyOnceWith(presentation)
     })
+  })
+})
+
+describe('the slide can be clicked in the presentation stage', () => {
+  // Both transition layers were pointer-events: none, so nothing inside the slide ever
+  // received a click. Every in-deck link — the numbered tabs, the corner "back" button —
+  // and every click trigger was silently dead, and no event routing could fix it because
+  // the event never reached the document.
+  const css = readSource('src/renderer/src/styles/pptx.css')
+
+  /** The declarations of the rule whose selector is exactly `selector`. */
+  function ruleBody(selector: string): string {
+    const at = css.indexOf(selector + ' {')
+    if (at < 0) throw new Error('selector not found: ' + selector)
+    const open = css.indexOf('{', at)
+    const close = css.indexOf('}', open)
+    return css.slice(open + 1, close)
+  }
+
+  it('does not make the layer holding the live slide inert', () => {
+    expect(ruleBody('.transition-layer')).not.toMatch(/pointer-events\s*:\s*none/)
+    expect(ruleBody('.transition-in')).not.toMatch(/pointer-events\s*:\s*none/)
+  })
+
+  it('keeps the outgoing copy inert, because it sits on top while it animates', () => {
+    expect(ruleBody('.transition-out')).toMatch(/pointer-events\s*:\s*none/)
   })
 })
