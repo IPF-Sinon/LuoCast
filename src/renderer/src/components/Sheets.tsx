@@ -525,6 +525,28 @@ export function SettingsSheet({ open, onClose, onSaved }: SettingsSheetProps) {
           </div>
           <div className="sheet-row" data-section="appearance">
             <div>
+              <label htmlFor="toolbar-opacity">悬浮栏透明度</label>
+              <p className="sheet-hint">
+                {settings?.toolbarOpacity ?? 82}%，越低越透，投影仪上建议调高
+              </p>
+            </div>
+            <div className="sheet-actions">
+              <input
+                id="toolbar-opacity"
+                type="range"
+                className="sheet-range"
+                data-testid="toolbar-opacity"
+                min={30}
+                max={100}
+                step={2}
+                value={settings?.toolbarOpacity ?? 82}
+                disabled={busy || !settings}
+                onChange={(e) => void patch({ toolbarOpacity: Number(e.target.value) })}
+              />
+            </div>
+          </div>
+          <div className="sheet-row" data-section="appearance">
+            <div>
               <label htmlFor="reader-bg">阅读区背景</label>
               <p className="sheet-hint">文档纸面背后的底色</p>
             </div>

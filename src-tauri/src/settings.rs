@@ -77,6 +77,12 @@ pub fn apply_patch(current: &mut AppSettings, patch: SettingsPatch) {
             current.toolbar_theme_color = v;
         }
     }
+    if let Some(v) = patch.toolbar_opacity {
+        // Clamped, not rejected: a value outside the range is a slider that went wrong,
+        // and the honest repair is the nearest usable opacity rather than no change.
+        current.toolbar_opacity =
+            v.clamp(crate::types::MIN_TOOLBAR_OPACITY, 100);
+    }
     if let Some(v) = patch.palm_threshold {
         // Clamped rather than rejected: a slider that can produce 0 would turn every touch
         // into a palm, and one that can produce 400 would never fire. The range is the one the
@@ -176,6 +182,9 @@ pub fn parse_settings(value: &serde_json::Value) -> AppSettings {
     }
     if let Some(v) = value.get("palmThreshold").and_then(|v| v.as_u64()) {
         out.palm_threshold = (v as u32).clamp(16, 80);
+    }
+    if let Some(v) = value.get("toolbarOpacity").and_then(|v| v.as_u64()) {
+        out.toolbar_opacity = (v as u32).clamp(crate::types::MIN_TOOLBAR_OPACITY, 100);
     }
     if let Some(v) = value.get("uiFontSize").and_then(|v| v.as_str()) {
         // An unrecognised value keeps the default rather than failing the whole file, the
@@ -562,6 +571,41 @@ mod tests {
         assert_eq!(settings.side_nav_auto_hide.seconds, crate::types::AUTO_HIDE_MIN_SECONDS);
         // The other config is untouched by a patch that does not carry it.
         assert_eq!(settings.toolbar_auto_hide.mode, crate::types::AutoHideMode::Delay);
+    }
+
+    #[test]
+    fn toolbar_opacity_is_clamped_into_the_offered_range() {
+        // A slider cannot produce 0 or 200, so neither can the file: 0 would make the bar
+        // invisible, and past 100 there is nothing left to be opaque.
+        let low = parse_settings(&serde_json::json!({ "toolbarOpacity": 0 }));
+        assert_eq!(low.toolbar_opacity, crate::types::MIN_TOOLBAR_OPACITY);
+
+        let high = parse_settings(&serde_json::json!({ "toolbarOpacity": 500 }));
+        assert_eq!(high.toolbar_opacity, 100);
+
+        let kept = parse_settings(&serde_json::json!({ "toolbarOpacity": 60 }));
+        assert_eq!(kept.toolbar_opacity, 60);
+    }
+
+    #[test]
+    fn an_older_settings_file_keeps_the_default_opacity() {
+        // A file written before this field existed must not come back with an invisible
+        // or fully opaque toolbar.
+        let settings = parse_settings(&serde_json::json!({ "cacheBudgetMb": 512 }));
+        assert_eq!(settings.toolbar_opacity, crate::types::DEFAULT_TOOLBAR_OPACITY);
+    }
+
+    #[test]
+    fn a_patch_clamps_the_opacity_it_carries() {
+        let mut settings = AppSettings::default();
+        apply_patch(
+            &mut settings,
+            SettingsPatch {
+                toolbar_opacity: Some(1),
+                ..Default::default()
+            },
+        );
+        assert_eq!(settings.toolbar_opacity, crate::types::MIN_TOOLBAR_OPACITY);
     }
 
     #[test]

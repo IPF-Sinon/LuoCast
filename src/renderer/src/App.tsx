@@ -59,6 +59,7 @@ export default function App() {
       readerBackground: string
       readerBackgroundCustom: string
       toolbarThemeColor: string
+      toolbarOpacity: number
       uiFontSize: UiFontSize
     }): void => {
       if (settings.themeColor) {
@@ -76,6 +77,12 @@ export default function App() {
       } else {
         document.documentElement.style.removeProperty('--toolbar-accent-base')
       }
+      // How opaque the floating chrome is. Written as a 0..1 alpha because that is what
+      // the stylesheet's color-mix expressions multiply, and clamped here so a bad stored
+      // value cannot make the bar invisible.
+      const opacity = Number(settings.toolbarOpacity)
+      const alpha = Number.isFinite(opacity) ? Math.min(1, Math.max(0.3, opacity / 100)) : 0.82
+      document.documentElement.style.setProperty('--toolbar-alpha', String(alpha))
       // The base size every text rule in the stylesheet is derived from. Written as a
       // px value because that is what those rules expect to multiply and add to; an
       // unknown value leaves the stylesheet default standing rather than guessing.

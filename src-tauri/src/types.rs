@@ -122,6 +122,12 @@ pub struct AppSettings {
     pub reader_background_custom: String,
     /// A colour for the floating ball alone. Empty means it follows the theme.
     pub toolbar_theme_color: String,
+    /// How opaque the floating toolbar and side bar are, 30..100 as a percentage.
+    ///
+    /// Configurable because a projector washes out a translucent bar and a whiteboard
+    /// behind one makes it hard to read: the same 82% that reads well on a laptop is
+    /// nearly invisible on a classroom projector.
+    pub toolbar_opacity: u32,
     /// Contact size, in CSS pixels, at which a touch counts as a palm rather than a finger.
     ///
     /// Configurable because "a hand resting on the screen" is a different size on a 55-inch
@@ -276,6 +282,18 @@ impl Default for HomeConfig {
 
 /// 天依蓝. The default accent, and what the reset button restores.
 pub const DEFAULT_THEME_COLOR: &str = "#66CCFF";
+
+/// Default opacity of the floating toolbar, as a percentage.
+///
+/// 82% is the value the stylesheet used before it was adjustable: opaque enough to read
+/// against a slide, translucent enough that the deck still shows through.
+pub const DEFAULT_TOOLBAR_OPACITY: u32 = 82;
+
+/// Lowest opacity the settings accept.
+///
+/// Below this the bar stops being readable against a bright slide, which is worse than
+/// not offering the setting at all.
+pub const MIN_TOOLBAR_OPACITY: u32 = 30;
 
 /// What a file is for the purpose of choosing a view.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -462,6 +480,7 @@ impl Default for AppSettings {
             reader_background_custom: String::new(),
             palm_threshold: 28,
             toolbar_theme_color: String::new(),
+            toolbar_opacity: DEFAULT_TOOLBAR_OPACITY,
             ui_font_size: UiFontSize::default(),
             // A bar across the bottom of the frame is what a projector shows worst, so
             // the toolbar fades on its own after a few idle seconds. The side paging
@@ -614,6 +633,7 @@ pub struct SettingsPatch {
     pub reader_background_custom: Option<String>,
     pub palm_threshold: Option<u32>,
     pub toolbar_theme_color: Option<String>,
+    pub toolbar_opacity: Option<u32>,
     pub ui_font_size: Option<UiFontSize>,
     pub toolbar_auto_hide: Option<AutoHideConfig>,
     pub side_nav_auto_hide: Option<AutoHideConfig>,

@@ -86,6 +86,8 @@ export interface AppSettings {
   readerBackgroundCustom: string
   /** A colour for the floating ball alone. Empty means it follows the theme. */
   toolbarThemeColor: string
+  /** How opaque the floating toolbar is, 30..100 as a percentage. */
+  toolbarOpacity: number
   /** Contact size, in CSS pixels, at which a touch counts as a palm. */
   palmThreshold: number
   /** How large the interface text is. */
