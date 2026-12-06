@@ -132,3 +132,40 @@ describe('the ball and its fan follow the theme', () => {
     expect(body).toMatch(/background:\s*var\(--toolbar-accent\)\s*;/)
   })
 })
+
+describe('the settings panel does not cover the ball it belongs to', () => {
+  it('opens beside the ball, not above it', () => {
+    // The panel used to sit at bottom: calc(100% + 10px), which is exactly where the arc
+    // of tool buttons is. Opening the pen settings hid the ball and the buttons it was
+    // opened from, so the control the reader had just pressed vanished under its own
+    // settings.
+    const popover = ruleBody(readerCss, '.fab-root .ink-popover')
+    expect(popover).not.toMatch(/bottom:\s*calc\(100%/)
+    expect(popover).toMatch(/top:\s*50%/)
+  })
+
+  it('is pushed clear of the arc on either side', () => {
+    const left = ruleBody(readerCss, ".fab-root[data-side='left'] .ink-popover")
+    const right = ruleBody(readerCss, ".fab-root[data-side='right'] .ink-popover")
+    // The arc radius is 90px, so the panel must clear more than that from the ball.
+    expect(left).toMatch(/left:\s*calc\(100% \+ \d+px\)/)
+    expect(right).toMatch(/right:\s*calc\(100% \+ \d+px\)/)
+  })
+
+  it('cannot run off the window', () => {
+    const popover = ruleBody(readerCss, '.fab-root .ink-popover')
+    expect(popover).toMatch(/max-width:\s*min\(\d+px,\s*calc\(100vw/)
+  })
+})
+
+describe('the floating ball offers fullscreen instead of ending the show', () => {
+  it('toggles fullscreen and says which way it will go', () => {
+    const toolbar = readCode('src/renderer/src/components/FloatingBallToolbar.tsx')
+    const start = toolbar.indexOf("id: 'end'")
+    const action = toolbar.slice(start, toolbar.indexOf('    }', start))
+    expect(action).toMatch(/fullscreen \? '退出全屏' : '全屏'/)
+    expect(action).toMatch(/onToggleFullscreen/)
+    // Ending the show outright was the one action that could not be undone.
+    expect(action).not.toMatch(/props\.onEnd\)/)
+  })
+})

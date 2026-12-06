@@ -750,6 +750,35 @@ export default function PlaybackPage() {
     leaveNow()
   }, [inkDirty, inkOnExit, persistInk, leaveNow])
 
+  /**
+   * Whether the window is fullscreen.
+   *
+   * Tracked here because the floating ball shows a fullscreen toggle: a presenter who
+   * opened the show windowed had no way back to fullscreen without leaving it, and the
+   * "end show" button was the only thing in that spot.
+   */
+  const [fullscreen, setFullscreen] = useState(false)
+
+  useEffect(() => {
+    let cancelled = false
+    void platform()
+      .isFullscreen()
+      .then((on) => {
+        if (!cancelled) setFullscreen(on)
+      })
+      .catch(() => undefined)
+    return () => {
+      cancelled = true
+    }
+  }, [])
+
+  const toggleFullscreen = useCallback((): void => {
+    void platform()
+      .setFullscreen(!fullscreen)
+      .then((actual) => setFullscreen(actual))
+      .catch(() => undefined)
+  }, [fullscreen])
+
   const exitShow = useCallback((): void => {
     if (!inkDirty || inkOnExit === 'keep') {
       leaveNow()
@@ -1270,6 +1299,8 @@ export default function PlaybackPage() {
             pokeChrome()
           }}
           onEnd={exitShow}
+          fullscreen={fullscreen}
+          onToggleFullscreen={toggleFullscreen}
         />
       ) : (
         <PlayToolbar

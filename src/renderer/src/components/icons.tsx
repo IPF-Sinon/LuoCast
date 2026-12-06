@@ -80,6 +80,18 @@ export const EndShow = svg(
     <path d="M9 7.5l6 5M15 7.5l-6 5" />
   </>
 )
+/** Four corner brackets: the usual "go fullscreen" mark. */
+export const EnterFullscreen = svg(
+  <>
+    <path d="M9 4H4v5M15 4h5v5M15 20h5v-5M9 20H4v-5" />
+  </>
+)
+/** The same brackets pointing inward: "leave fullscreen". */
+export const ExitFullscreen = svg(
+  <>
+    <path d="M4 9h5V4M20 9h-5V4M20 15h-5v5M4 15h5v5" />
+  </>
+)
 export const Folder = svg(
   <path d="M3.5 7.5A1.5 1.5 0 015 6h4l1.8 2H19a1.5 1.5 0 011.5 1.5v8A1.5 1.5 0 0119 19H5a1.5 1.5 0 01-1.5-1.5z" />
 )

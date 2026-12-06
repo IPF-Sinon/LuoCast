@@ -1,4 +1,4 @@
-import { useCallback, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import type { ReactNode } from 'react'
 import { categoryOf } from '@shared/formats'
 import type { CategoryBinding, InkStroke } from '@shared/types'
@@ -59,6 +59,26 @@ export function InlineReader({
   const [fabPosition, setFabPosition] = useState<FabPosition | null>(null)
   /** The whiteboard is a scratch surface over the document, not part of it. */
   const [boardOpen, setBoardOpen] = useState(false)
+  /**
+   * Whether the window is fullscreen.
+   *
+   * The reader does not own the window, so it asks the host and follows what comes back
+   * rather than assuming the toggle succeeded.
+   */
+  const [fullscreen, setFullscreen] = useState(false)
+
+  useEffect(() => {
+    let cancelled = false
+    void platform()
+      .isFullscreen()
+      .then((on) => {
+        if (!cancelled) setFullscreen(on)
+      })
+      .catch(() => undefined)
+    return () => {
+      cancelled = true
+    }
+  }, [])
   const [boardStrokes, setBoardStrokes] = useState<InkStroke[]>([])
   const columnRef = useRef<SingleColumnController | null>(null)
   // One queue per reader, so a fast scroll cannot ask for more concurrent renders than the
@@ -233,6 +253,17 @@ export function InlineReader({
           setExpanded(false)
         }}
         onEnd={onToggleFullscreen}
+        fullscreen={fullscreen}
+        onToggleFullscreen={() => {
+          onToggleFullscreen()
+          // The host owns the window, so the state is re-read rather than assumed.
+          window.setTimeout(() => {
+            void platform()
+              .isFullscreen()
+              .then(setFullscreen)
+              .catch(() => undefined)
+          }, 120)
+        }}
       />
     </div>
   )

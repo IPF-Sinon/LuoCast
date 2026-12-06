@@ -1041,22 +1041,36 @@
   left: calc(100% + 10px);
 }
 
-/* The pen and eraser panels anchor to the ball, not to the bar. */
+/*
+ * The pen and eraser panels open BESIDE the ball, not above it.
+ *
+ * Above was where they used to go, and the arc of tool buttons lives there: the panel
+ * covered the ball and the buttons it was opened from, so the control the reader had just
+ * pressed disappeared under its own settings. The arc has a 90px radius, so the panel is
+ * pushed past that on whichever side has room, and it is anchored to its own vertical
+ * centre so it reads as coming out of the ball rather than out of a corner.
+ */
 .fab-root .ink-popover {
   position: absolute;
-  bottom: calc(100% + 10px);
+  bottom: auto;
+  top: 50%;
+  transform: translateY(-50%);
+  /* Never wider than the window, however far the ball is dragged to an edge. */
+  max-width: min(320px, calc(100vw - 32px));
 }
 
 .fab-root[data-side='left'] .ink-popover {
-  left: 0;
-  transform: none;
+  left: calc(100% + 16px);
+  right: auto;
+  transform: translateY(-50%);
 }
 
 .fab-root[data-side='right'] .ink-popover {
-  right: 0;
+  right: calc(100% + 16px);
   left: auto;
-  transform: none;
+  transform: translateY(-50%);
 }
+
 
 /* The app's own mark on the ball, so a floating circle says which program it belongs to.
    Held at 72% so it reads as a control rather than as content, and brought to full opacity

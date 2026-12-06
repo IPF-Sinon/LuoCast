@@ -1,6 +1,15 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import type { PointerEvent as ReactPointerEvent, ReactNode } from 'react'
-import { Board, EndShow, Eraser, Pen, Pointer, Trash, Undo } from './icons'
+import {
+  Board,
+  EnterFullscreen,
+  Eraser,
+  ExitFullscreen,
+  Pen,
+  Pointer,
+  Trash,
+  Undo
+} from './icons'
 import appIcon from '../assets/app-icon.png'
 import { arcPositions } from '../lib/fab-arc'
 import { EraserPopover, PenPopover } from './InkPopover'
@@ -56,6 +65,10 @@ export interface FloatingBallToolbarProps {
   onClear: () => void
   onToggleBoard: () => void
   onEnd: () => void
+  /** True while the window is fullscreen, so the action can read as a toggle. */
+  fullscreen: boolean
+  /** Enter or leave fullscreen. */
+  onToggleFullscreen: () => void
 }
 
 function clamp(value: number, low: number, high: number): number {
@@ -115,7 +128,8 @@ export function FloatingBallToolbar(props: FloatingBallToolbarProps) {
     eraserSize,
     visible,
     expanded,
-    popover
+    popover,
+    fullscreen
   } = props
 
   const rootRef = useRef<HTMLDivElement | null>(null)
@@ -266,11 +280,14 @@ export function FloatingBallToolbar(props: FloatingBallToolbarProps) {
       onClick: props.onToggleBoard
     },
     {
+      // A toggle rather than "end show": in a floating-ball layout the presenter is
+      // usually already where they want to be, and dropping out of the show entirely was
+      // the one action that could not be undone without reopening the file.
       id: 'end',
-      label: '结束放映',
-      icon: <EndShow size={18} />,
-      testId: 'fab-end',
-      onClick: props.onEnd
+      label: fullscreen ? '退出全屏' : '全屏',
+      icon: fullscreen ? <ExitFullscreen size={18} /> : <EnterFullscreen size={18} />,
+      testId: 'fab-fullscreen',
+      onClick: () => props.onToggleFullscreen()
     }
   ]
 

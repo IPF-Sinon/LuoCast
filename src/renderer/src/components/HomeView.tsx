@@ -5,6 +5,7 @@ import type { HomeCategory } from '../platform/api'
 import { Info, Settings } from './icons'
 import idleImage from '../assets/mascot-idle.png'
 import dragImage from '../assets/mascot-drag.png'
+import bunImage from '../assets/mascot-bun.png'
 
 export interface HomeViewProps {
   /** What the page says. Empty fields fall back to the built-in wording. */
@@ -152,26 +153,23 @@ function recentCategory(path: string): HomeCategory {
   return 'ppt'
 }
 
-/** A steamed bun in a basket, for the "feed me a file" hint while a drag is over the page. */
+/**
+ * The steamed bun that rides with the cursor and sits in the drag hint.
+ *
+ * It is the drawn illustration, not a line icon: a 24px outline of a basket read as a
+ * generic "upload" glyph, which is what the artwork is there to avoid.
+ */
 function BunIcon({ size = 22 }: { size?: number }): React.JSX.Element {
   return (
-    <svg
+    <img
+      src={bunImage}
       width={size}
       height={size}
-      viewBox="0 0 24 24"
-      fill="none"
-      stroke="currentColor"
-      strokeWidth="1.6"
-      strokeLinecap="round"
-      strokeLinejoin="round"
+      alt=""
+      draggable={false}
       aria-hidden="true"
-    >
-      {/* The basket. */}
-      <path d="M3.5 15h17l-1.2 4.2a1 1 0 0 1-1 .8H5.7a1 1 0 0 1-1-.8L3.5 15z" />
-      {/* The bun sitting in it, with the pleats on top. */}
-      <path d="M7 15a5 5 0 0 1 10 0" />
-      <path d="M12 10.2v-1.4M9.6 10.8l-.8-1.2M14.4 10.8l.8-1.2" />
-    </svg>
+      style={{ objectFit: 'contain' }}
+    />
   )
 }
 
