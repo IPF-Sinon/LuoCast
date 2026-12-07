@@ -8,7 +8,9 @@ import { Close } from './icons'
 // URL, which is also what survives the relative base the Tauri build uses. The mascot is the
 // mark the brand ships in the renderer's own assets; src-tauri/icons is outside this bundle
 // and cannot be imported from here.
-import brandMark from '../assets/mascot-idle.png'
+// The application's own icon, not the mascot: "about" answers "what program is this",
+// and the mark that identifies it is the one the installer and the task bar show.
+import brandMark from '../assets/app-icon.png'
 
 const GITHUB_URL = 'https://github.com/IPF-Sinon/LuoCast'
 

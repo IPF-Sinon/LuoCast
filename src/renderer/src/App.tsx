@@ -81,14 +81,24 @@ export default function App() {
       // How opaque the floating chrome is. Written as a 0..1 alpha because that is what
       // the stylesheet's color-mix expressions multiply, and clamped here so a bad stored
       // value cannot make the bar invisible.
+      // The setting is a percentage of opacity, but it cannot map straight onto the alpha
+      // of the tinted surface: at 30% a bar drawn at 0.3 alpha over a slide is unreadable,
+      // and "0%" would erase the control entirely. The surface therefore walks a range that
+      // keeps text legible at the low end and reaches fully opaque at the high end.
       const opacity = Number(settings.toolbarOpacity)
-      const alpha = Number.isFinite(opacity) ? Math.min(1, Math.max(0.3, opacity / 100)) : 0.82
-      document.documentElement.style.setProperty('--toolbar-alpha', String(alpha))
+      const percent = Number.isFinite(opacity) ? Math.min(100, Math.max(30, opacity)) : 60
+      // 30% maps to a surface that is still readable (0.45) and 100% to fully opaque, so
+      // the whole slider does something instead of bottoming out at a legibility floor.
+      const surface = 0.45 + ((percent - 30) / 70) * 0.55
+      document.documentElement.style.setProperty('--toolbar-surface', String(surface))
       // The side rail keeps its own value so it can be lighter than the ball; the same
       // clamp applies so a bad stored number cannot make it disappear.
       const sideRaw = Number(settings.sideNavOpacity)
-      const sideAlpha = Number.isFinite(sideRaw) ? Math.min(1, Math.max(0.3, sideRaw / 100)) : alpha
-      document.documentElement.style.setProperty('--side-nav-alpha', String(sideAlpha))
+      const sidePercent = Number.isFinite(sideRaw) ? Math.min(100, Math.max(30, sideRaw)) : 60
+      document.documentElement.style.setProperty(
+        '--side-nav-surface',
+        String(0.45 + ((sidePercent - 30) / 70) * 0.55)
+      )
       // The base size every text rule in the stylesheet is derived from. Written as a
       // px value because that is what those rules expect to multiply and add to; an
       // unknown value leaves the stylesheet default standing rather than guessing.

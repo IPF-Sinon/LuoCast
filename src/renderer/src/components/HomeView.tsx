@@ -3,7 +3,7 @@ import { createPortal } from 'react-dom'
 import type { CSSProperties } from 'react'
 import { platform } from '../platform/api'
 import type { HomeCategory } from '../platform/api'
-import { Info, Settings } from './icons'
+import { Info } from './icons'
 import idleImage from '../assets/mascot-idle.png'
 import dragImage from '../assets/mascot-drag.png'
 import bunImage from '../assets/mascot-bun.png'
@@ -353,16 +353,6 @@ export function HomeView({
           onClick={onOpenAbout}
         >
           <Info size={17} />
-        </button>
-        <button
-          type="button"
-          className="home-icon-button"
-          title="设置"
-          aria-label="设置"
-          data-testid="home-settings"
-          onClick={onOpenSettings}
-        >
-          <Settings size={17} />
         </button>
       </div>
 

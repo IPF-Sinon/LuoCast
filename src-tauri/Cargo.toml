@@ -1,6 +1,6 @@
 [package]
 name = "ppt-player"
-version = "2.4.2"
+version = "2.4.3"
 description = "PPT player with native OOXML rendering"
 edition = "2021"
 rust-version = "1.77"

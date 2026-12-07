@@ -101,14 +101,17 @@ jobs:
         with:
           components: clippy
 
-      - uses: actions/cache@v5
+      # rust-cache rather than a hand-rolled actions/cache entry. The hand-rolled one
+      # uploaded the whole target directory after every run, which made the post-job step
+      # sit for ten minutes with nothing to show: the next push invalidated the same key
+      # anyway. This caches the registry and the build artefacts it knows are reusable,
+      # and only WRITES a cache for a release tag — a check build restores, never saves.
+      - uses: Swatinem/rust-cache@v2
         with:
-          path: |
-            ~/.cargo/registry
-            ~/.cargo/git
-            src-tauri/target
-          key: tauri-rust-${{ hashFiles('src-tauri/Cargo.toml', 'src-tauri/build.rs') }}
-          restore-keys: tauri-rust-
+          workspaces: src-tauri -> target
+          save-if: ${{ github.ref_type == 'tag' }}
+          # One key per job: two jobs sharing a cache entry evict each other on every tag.
+          key: cargo-test
 
       - name: Frontend placeholder
         shell: pwsh
@@ -249,14 +252,11 @@ jobs:
 
       - uses: dtolnay/rust-toolchain@stable
 
-      - uses: actions/cache@v5
+      - uses: Swatinem/rust-cache@v2
         with:
-          path: |
-            ~/.cargo/registry
-            ~/.cargo/git
-            src-tauri/target
-          key: tauri-package-${{ hashFiles('src-tauri/Cargo.toml', 'src-tauri/build.rs') }}
-          restore-keys: tauri-package-
+          workspaces: src-tauri -> target
+          save-if: ${{ github.ref_type == 'tag' }}
+          key: cargo-package
 
       - run: pnpm install --frozen-lockfile
 
