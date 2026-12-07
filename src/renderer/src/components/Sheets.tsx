@@ -646,6 +646,43 @@ export function SettingsSheet({ open, onClose, onSaved }: SettingsSheetProps) {
           </div>
           <div className="sheet-row" data-section="general">
             <div>
+              <label>WPS 程序位置</label>
+              <p className="sheet-hint">
+                {settings?.wpsPath
+                  ? settings.wpsPath
+                  : '留空则自动探测；找不到时可手动指定 wpp.exe'}
+              </p>
+            </div>
+            <div className="sheet-actions">
+              <button
+                type="button"
+                className="btn"
+                data-testid="pick-wps"
+                disabled={busy}
+                onClick={() =>
+                  void platform()
+                    .pickWpsExecutable()
+                    .then((picked) => {
+                      if (picked) setSettings((prev) => (prev ? { ...prev, wpsPath: picked } : prev))
+                    })
+                    .catch(() => undefined)
+                }
+              >
+                选择程序
+              </button>
+              <button
+                type="button"
+                className="btn"
+                data-testid="clear-wps"
+                disabled={busy || !settings?.wpsPath}
+                onClick={() => void patch({ wpsPath: '' })}
+              >
+                自动
+              </button>
+            </div>
+          </div>
+          <div className="sheet-row" data-section="general">
+            <div>
               <label htmlFor="remember-window">记住窗口大小</label>
               <p className="sheet-hint">关闭后每次以默认大小打开</p>
             </div>

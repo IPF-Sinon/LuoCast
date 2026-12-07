@@ -96,6 +96,8 @@ export interface AppSettings {
   showStartMode: ShowStartMode
   /** Whether the preview shows a button that opens the file in another program. */
   showOpenExternal: boolean
+  /** The WPS executable to use, or empty to detect it. */
+  wpsPath: string
   /** Whether a launch quietly asks whether a newer release exists. */
   updateAutoCheck: boolean
   /** An HTTPS base URL that proxies the release API, or empty for GitHub itself. */
@@ -121,6 +123,15 @@ export interface AppSettings {
  * - start-only   only "from the beginning"
  */
 export type ShowStartMode = 'prefer-here' | 'prefer-start' | 'here-only' | 'start-only'
+
+/** What happened when a document was handed to WPS Office. */
+export interface WpsLaunch {
+  launched: boolean
+  /** Why it did not start, empty when it did. */
+  error: string
+  /** The executable used, for the settings hint. */
+  program: string
+}
 
 /** What an update check found, as the settings sheet shows it. */
 export interface UpdateStatus {

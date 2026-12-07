@@ -136,6 +136,8 @@ pub struct AppSettings {
     /// Off by default: most readers never want it, and it is a second way to leave the app
     /// sitting next to the one that matters.
     pub show_open_external: bool,
+    /// The WPS Office executable to use, or empty to detect it.
+    pub wps_path: String,
     /// Whether a launch quietly asks whether a newer release exists.
     pub update_auto_check: bool,
     /// An HTTPS base URL that proxies the GitHub release API, or empty for GitHub itself.
@@ -304,10 +306,30 @@ impl Default for HomeConfig {
 /// 天依蓝. The default accent, and what the reset button restores.
 pub const DEFAULT_THEME_COLOR: &str = "#66CCFF";
 
-/// Default opacity of the floating toolbar, as a percentage.
-///
-/// 82% is the value the stylesheet used before it was adjustable: opaque enough to read
-/// against a slide, translucent enough that the deck still shows through.
+/// What kind of document a file is, for choosing how to open it elsewhere.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum DocumentKind {
+    Presentation,
+    Document,
+    Sheet,
+    Pdf,
+}
+
+impl DocumentKind {
+    /// Classify by extension. An unknown extension is treated as a presentation, which is
+    /// what this application exists for and what its own file associations cover.
+    pub fn from_path(path: &str) -> Self {
+        let ext = path.rsplit('.').next().unwrap_or("").to_ascii_lowercase();
+        match ext.as_str() {
+            "docx" | "docm" | "dotx" | "doc" | "dot" => Self::Document,
+            "xlsx" | "xlsm" | "xltx" | "xls" | "xlt" | "xla" | "csv" | "tsv" => Self::Sheet,
+            "pdf" => Self::Pdf,
+            _ => Self::Presentation,
+        }
+    }
+}
+
 /// What the preview offers when a show is about to start.
 ///
 /// A presenter either always starts where they are — checking one page before class — or
@@ -533,6 +555,7 @@ impl Default for AppSettings {
             side_nav_opacity: DEFAULT_SIDE_NAV_OPACITY,
             show_start_mode: ShowStartMode::default(),
             show_open_external: false,
+            wps_path: String::new(),
             update_auto_check: true,
             update_mirror: String::new(),
             ui_font_size: UiFontSize::default(),
@@ -704,6 +727,7 @@ pub struct SettingsPatch {
     pub side_nav_opacity: Option<u32>,
     pub update_auto_check: Option<bool>,
     pub show_open_external: Option<bool>,
+    pub wps_path: Option<String>,
     pub show_start_mode: Option<ShowStartMode>,
     pub update_mirror: Option<String>,
     pub ui_font_size: Option<UiFontSize>,

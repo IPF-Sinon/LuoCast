@@ -34,7 +34,8 @@ import type {
   NativeOpenResult,
   OpenResult,
   ProbeResult,
-  UpdateStatus
+  UpdateStatus,
+  WpsLaunch
 } from '@shared/types'
 import { getVersion } from '@tauri-apps/api/app'
 import type { SheetRequest, SpreadsheetModel } from '../lib/sheet/types'
@@ -170,6 +171,17 @@ export interface PlatformApi {
 
   /** Open a file with whatever program the system associates with it. */
   openPathExternally(path: string): Promise<void>
+
+  /**
+   * Open a document in WPS Office.
+   *
+   * Returns a result rather than throwing: "WPS is not installed" is a thing the UI must
+   * say, not an exception to swallow.
+   */
+  openInWps(path: string): Promise<WpsLaunch>
+
+  /** Ask the user for their WPS executable. Returns the chosen path, or null. */
+  pickWpsExecutable(): Promise<string | null>
 
   /**
    * Note that a file opened, for the home page's history.
@@ -461,6 +473,8 @@ const tauriApi: PlatformApi = {
 
   resetWindowLayout: () => call<void>('reset_window_layout'),
   openPathExternally: (path) => call<void>('open_path_externally', { path }),
+  openInWps: (path) => call<WpsLaunch>('open_in_wps', { path }),
+  pickWpsExecutable: () => call<string | null>('pick_wps_executable'),
   recordRecentFile: (path) => call<string[]>('record_recent_file', { path }),
   getUpdateStatus: () => call<UpdateStatus>('get_update_status'),
   checkForUpdates: () => call<UpdateStatus>('check_for_updates'),

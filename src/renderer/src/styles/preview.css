@@ -742,3 +742,34 @@
 
 
 
+
+/* A short, self-clearing message over the footer: something the user asked for did not
+   happen, and a silent button is worse than a sentence. */
+.preview-notice {
+  position: fixed;
+  left: 50%;
+  bottom: 84px;
+  transform: translateX(-50%);
+  z-index: 40;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  max-width: min(560px, calc(100vw - 48px));
+  padding: 10px 12px 10px 14px;
+  border-radius: 10px;
+  background: rgba(24, 28, 36, 0.94);
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  color: #f1f5f9;
+  font-size: calc(var(--ui-font-size) * 0.857);
+  box-shadow: 0 10px 26px rgba(0, 0, 0, 0.35);
+}
+
+.preview-notice button {
+  border: 0;
+  background: none;
+  color: #cbd5e1;
+  font-size: 16px;
+  line-height: 1;
+  cursor: pointer;
+  padding: 0 2px;
+}

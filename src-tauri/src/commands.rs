@@ -666,6 +666,44 @@ pub fn record_recent_file(app: AppHandle, path: String) -> Vec<String> {
     saved.recent_files
 }
 
+/// Open a document in WPS Office.
+///
+/// The program is found by WPS itself (see `wps`), never by the shell's association: an
+/// association that points back at LuoCast reopened LuoCast, and a launch failure used to
+/// be swallowed so the button did nothing. A failure is a value, so the UI can say what
+/// went wrong.
+#[tauri::command]
+pub fn open_in_wps(app: AppHandle, path: String) -> crate::wps::WpsLaunch {
+    let configured = settings::load(&app).wps_path;
+    let kind = crate::types::DocumentKind::from_path(&path);
+    crate::wps::launch(std::path::Path::new(&path), kind, &configured)
+}
+
+/// Let the user point at their WPS executable, for an install the probe cannot find.
+#[tauri::command]
+pub async fn pick_wps_executable(app: AppHandle) -> Option<String> {
+    let picked = tauri::async_runtime::spawn_blocking(move || {
+        rfd::FileDialog::new()
+            .add_filter("WPS 程序", &["exe"])
+            .pick_file()
+            .map(|p| p.to_string_lossy().to_string())
+    })
+    .await
+    .ok()
+    .flatten();
+    if let Some(chosen) = picked.clone() {
+        let saved = settings::save(
+            &app,
+            SettingsPatch {
+                wps_path: Some(chosen),
+                ..Default::default()
+            },
+        );
+        let _ = app.emit("settings:changed", &saved);
+    }
+    picked
+}
+
 /// The result of the last update check, without running a new one.
 #[tauri::command]
 pub fn get_update_status() -> crate::updater::UpdateStatus {

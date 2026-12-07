@@ -43,6 +43,8 @@ export default function PreviewPage({ active = true }: { active?: boolean }) {
   const [stagePan, setStagePan] = useState({ x: 0, y: 0 })
   const panDrag = useRef<{ id: number; startX: number; startY: number; baseX: number; baseY: number } | null>(null)
   const [showExternal, setShowExternal] = useState(false)
+  /** A short message shown over the footer, dismissed on its own. */
+  const [notice, setNotice] = useState<string | null>(null)
   const [aboutOpen, setAboutOpen] = useState(false)
   /**
    * A tab waiting on the "keep these annotations?" question.
@@ -1007,8 +1009,13 @@ export default function PreviewPage({ active = true }: { active?: boolean }) {
               onClick={() => {
                 if (!tab) return
                 void platform()
-                  .openPathExternally(tab.filePath)
-                  .catch(() => undefined)
+                  .openInWps(tab.filePath)
+                  .then((result) => {
+                    // A launch that did not happen must say so: the old button swallowed
+                    // the failure and looked broken.
+                    if (!result.launched) setNotice(result.error || '无法启动 WPS')
+                  })
+                  .catch(() => setNotice('无法启动 WPS'))
               }}
             >
               使用 WPS 打开
@@ -1065,6 +1072,15 @@ export default function PreviewPage({ active = true }: { active?: boolean }) {
           })()
         }}
       />
+
+      {notice ? (
+        <div className="preview-notice" role="status" data-testid="preview-notice">
+          <span>{notice}</span>
+          <button type="button" onClick={() => setNotice(null)} aria-label="关闭提示">
+            ×
+          </button>
+        </div>
+      ) : null}
 
       <AboutModal open={aboutOpen} onClose={() => setAboutOpen(false)} />
 

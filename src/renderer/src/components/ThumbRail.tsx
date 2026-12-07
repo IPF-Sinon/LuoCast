@@ -1,4 +1,4 @@
-import { useEffect, useRef } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import type { PdfDocumentProxyLike } from '../lib/pdf'
 import { renderPageToCanvas, type RenderQueue } from '../lib/render'
 import type { TabItem } from '../lib/tabs'
@@ -215,9 +215,25 @@ interface ThumbRailProps {
   onSelect: (pageIndex: number) => void
 }
 
+/** Width of one thumbnail, in CSS pixels. Shared with the items below. */
+const RAIL_ITEM_MARGIN = 12
+const RAIL_PADDING = 38
+
+/**
+ * How many thumbnails are mounted at once.
+ *
+ * Every thumbnail is a full renderer instance, and each one prepares the deck's fonts for
+ * itself, so mounting all N of them made a 100-slide deck do a hundred font passes and made
+ * returning to a tab cost seconds. Only what is on screen, plus a small overscan, is
+ * mounted; the rest are empty boxes that keep the scrollbar honest.
+ */
+const OVERSCAN = 2
+
 export function ThumbRail({ tab, queue, onSelect }: ThumbRailProps) {
   const isNative = tab?.engineMode === 'native-pptx'
   const parsed = tab?.pptxParsed ?? null
+  const railRef = useRef<HTMLElement | null>(null)
+  const [scroll, setScroll] = useState({ top: 0, height: 900 })
 
   if (!tab || tab.status !== 'ready') {
     return (
@@ -227,10 +243,46 @@ export function ThumbRail({ tab, queue, onSelect }: ThumbRailProps) {
     )
   }
 
+  // One row's height: the thumbnail itself plus its margin. The first page's aspect ratio
+  // stands in for the deck, which is right for every deck whose pages share a size and
+  // only affects where the placeholder boxes fall for one whose pages do not.
+  const firstSize = tab.pageSizes[0] ?? { width: 1280, height: 720 }
+  const ratio = firstSize.width > 0 ? firstSize.height / firstSize.width : 9 / 16
+  const itemHeight = Math.round(THUMB_WIDTH * ratio) + RAIL_ITEM_MARGIN
+  const viewTop = Math.max(0, scroll.top - RAIL_PADDING)
+  const firstVisible = Math.max(0, Math.floor(viewTop / itemHeight) - OVERSCAN)
+  const lastVisible = Math.min(
+    tab.pageCount - 1,
+    Math.ceil((viewTop + scroll.height) / itemHeight) + OVERSCAN
+  )
+  const inWindow = (index: number): boolean => index >= firstVisible && index <= lastVisible
+
+  // Follow the reader: opening a tab, or turning a page, brings that thumbnail into view
+  // instead of leaving the rail parked where the previous document left it.
+  useEffect(() => {
+    const element = railRef.current
+    if (!element) return
+    setScroll({ top: element.scrollTop, height: element.clientHeight })
+    const page = tab?.currentPage ?? 0
+    const top = RAIL_PADDING + page * itemHeight - RAIL_ITEM_MARGIN
+    const bottom = top + itemHeight
+    if (top < element.scrollTop || bottom > element.scrollTop + element.clientHeight) {
+      element.scrollTop = Math.max(0, top - element.clientHeight / 2 + itemHeight / 2)
+    }
+  }, [tab?.tabId, tab?.currentPage, itemHeight])
+
   if (isNative && parsed) {
     return (
-      <aside className="rail" data-testid="thumb-rail">
-        {Array.from({ length: tab.pageCount }, (_, i) => (
+      <aside
+        className="rail"
+        data-testid="thumb-rail"
+        ref={railRef}
+        onScroll={(event) => {
+          const element = event.currentTarget
+          setScroll({ top: element.scrollTop, height: element.clientHeight })
+        }}
+      >
+        {Array.from({ length: tab.pageCount }, (_, i) => inWindow(i) ? (
           <NativeThumb
             key={tab.tabId + '-' + i}
             deckId={tab.deckId}
@@ -243,6 +295,10 @@ export function ThumbRail({ tab, queue, onSelect }: ThumbRailProps) {
             highlights={tab.pptxHighlights ?? undefined}
             size={tab.pageSizes[i]}
           />
+        ) : (
+          // A spacer of exactly one row keeps the scrollbar and every later position
+          // where they would be if the thumbnail were mounted.
+          <div key={tab.tabId + '-' + i} style={{ height: itemHeight }} aria-hidden="true" />
         ))}
       </aside>
     )

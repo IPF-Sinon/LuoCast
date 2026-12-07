@@ -34,6 +34,7 @@ pub mod settings;
 pub mod spreadsheet;
 pub mod types;
 pub mod updater;
+pub mod wps;
 pub mod window_state;
 pub mod xls_geometry;
 
@@ -155,6 +156,8 @@ pub fn run() {
             commands::clear_cache,
             commands::open_url,
             commands::open_path_externally,
+            commands::open_in_wps,
+            commands::pick_wps_executable,
             commands::report_ready,
             commands::get_autostart,
             commands::set_autostart,
