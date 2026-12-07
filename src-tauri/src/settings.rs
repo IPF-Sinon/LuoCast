@@ -6,7 +6,17 @@
 //! parsing falls back per field rather than failing the whole load.
 
 use std::path::PathBuf;
+use std::sync::Mutex;
+
 use tauri::AppHandle;
+
+/// Serialises the read-modify-write of the settings file.
+///
+/// Every save is "load the whole file, change one field, write it back". Two of those
+/// running at once — a window drag saving geometry while a slider saves a preference —
+/// each wrote a file based on what it read before the other finished, so one of the two
+/// changes vanished. The lock makes the pair atomic.
+static WRITE_LOCK: Mutex<()> = Mutex::new(());
 
 use crate::types::{AppSettings, SettingsPatch};
 
@@ -28,6 +38,7 @@ pub fn load(app: &AppHandle) -> AppSettings {
 
 /// Apply a partial update and persist it.
 pub fn save(app: &AppHandle, patch: SettingsPatch) -> AppSettings {
+    let _guard = WRITE_LOCK.lock();
     let mut current = load(app);
     apply_patch(&mut current, patch);
     let path = settings_path(app);
@@ -76,6 +87,12 @@ pub fn apply_patch(current: &mut AppSettings, patch: SettingsPatch) {
         if v.is_empty() || is_css_colour(&v) {
             current.toolbar_theme_color = v;
         }
+    }
+    if let Some(v) = patch.side_nav_opacity {
+        current.side_nav_opacity = v.clamp(crate::types::MIN_TOOLBAR_OPACITY, 100);
+    }
+    if let Some(v) = patch.remember_window_size {
+        current.remember_window_size = v;
     }
     if let Some(v) = patch.toolbar_opacity {
         // Clamped, not rejected: a value outside the range is a slider that went wrong,
@@ -182,6 +199,12 @@ pub fn parse_settings(value: &serde_json::Value) -> AppSettings {
     }
     if let Some(v) = value.get("palmThreshold").and_then(|v| v.as_u64()) {
         out.palm_threshold = (v as u32).clamp(16, 80);
+    }
+    if let Some(v) = value.get("sideNavOpacity").and_then(|v| v.as_u64()) {
+        out.side_nav_opacity = (v as u32).clamp(crate::types::MIN_TOOLBAR_OPACITY, 100);
+    }
+    if let Some(v) = value.get("rememberWindowSize").and_then(|v| v.as_bool()) {
+        out.remember_window_size = v;
     }
     if let Some(v) = value.get("toolbarOpacity").and_then(|v| v.as_u64()) {
         out.toolbar_opacity = (v as u32).clamp(crate::types::MIN_TOOLBAR_OPACITY, 100);

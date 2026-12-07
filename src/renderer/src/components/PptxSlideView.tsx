@@ -8,6 +8,7 @@ import type {
   TriggerTrack
 } from '../lib/pptx/types'
 import { evaluateStep } from '../lib/pptx/animations'
+import { adaptMedia, pauseMedia } from '../lib/pptx/media-adapter'
 import { syncOverlay, unmirrorText } from '../lib/pptx/rpv-overlay'
 import type { HighlightScanner, HighlightRun } from '../lib/pptx/highlight-scan'
 import { ReactPptxViewer, type ParsedPresentation } from '@extend-ai/react-pptx'
@@ -194,6 +195,16 @@ export function PptxSlideView({
     if (inkActive || event.button !== 0) return false
     if (!(event.target instanceof Element)) return false
 
+    // A media control is not a slide link. The host's own start button and the panel's
+    // buttons stop propagation themselves, but this runs first: capture sees the event
+    // before the button does.
+    if (
+      event.target instanceof Element &&
+      event.target.closest('video, audio, button, input, .luocast-media-veil, .luocast-audio-panel')
+    ) {
+      return false
+    }
+
     const root = renderedSlide.current?.element
     let node = event.target.closest<HTMLElement>('[data-rpv-node-id]')
     while (node) {
@@ -218,6 +229,14 @@ export function PptxSlideView({
     routeLink(event as unknown as ReactMouseEvent<HTMLDivElement>)
   }
 
+  // A slide that is replaced must not keep playing: the same element is reused for the
+  // next slide, so a video left running would be heard over a different page.
+  useEffect(() => {
+    return () => {
+      pauseMedia(renderedSlide.current?.element ?? null)
+    }
+  }, [slide.index])
+
   function applyOverlay(root: HTMLElement) {
     syncOverlay({
       root,
@@ -230,6 +249,9 @@ export function PptxSlideView({
       highlights: runHighlights
     })
     unmirrorText(root)
+    // Media shapes get a host-drawn start control instead of the library's plain
+    // controls, and an audio shape keeps its authored icon.
+    adaptMedia(root)
   }
 
   // An animation step can change without the viewer replacing the slide DOM.

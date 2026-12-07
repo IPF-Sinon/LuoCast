@@ -77,6 +77,15 @@ export interface SingleColumnViewProps {
   onVisiblePage: (pageIndex: number) => void
   /** A press landed on a page, so the floating toolbar should get out of the way. */
   onStrokeStart: () => void
+  /**
+   * The page draws its own annotation layer.
+   *
+   * A spreadsheet grid scrolls inside its own box and keeps its ink in cell coordinates,
+   * so the column's page-sized overlay would draw the same stroke a second time in a
+   * different coordinate space — and, worse, capture the writing itself while the grid
+   * scrolled underneath it.
+   */
+  selfAnnotating?: boolean
   controllerRef?: { current: SingleColumnController | null }
 }
 
@@ -129,6 +138,7 @@ export function SingleColumnView(props: SingleColumnViewProps) {
     initialPage,
     onVisiblePage,
     onStrokeStart,
+    selfAnnotating,
     controllerRef
   } = props
 
@@ -462,7 +472,7 @@ export function SingleColumnView(props: SingleColumnViewProps) {
       >
         <div className="sc-page-inner">
           {isMounted ? renderPage(index, { width: trackWidth, height, zoom }) : null}
-          {isMounted ? (
+          {isMounted && !selfAnnotating ? (
             <InkLayer
               boxWidth={trackWidth}
               boxHeight={height}

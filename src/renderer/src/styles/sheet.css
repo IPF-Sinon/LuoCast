@@ -1,0 +1,288 @@
+/*
+ * The spreadsheet grid.
+ *
+ * These rules used to live at the end of playback.css, which is only parsed when the
+ * playback page is loaded — and that page is lazy. A sheet opened in the preview or the
+ * reading column therefore rendered without any of this: no flex columns, no fixed row
+ * height, no frozen header. It worked only after a visit to a show had pulled the
+ * stylesheet in, which made the bug look intermittent.
+ *
+ * The component imports this file itself, so the grid is styled wherever it is drawn.
+ */
+
+.xls-sheet-view {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  min-height: 0;
+  background: var(--bg-panel);
+  font-family: var(--font-ui);
+  user-select: none;
+}
+
+.xls-sheet-grid-wrap {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-height: 0;
+  overflow: hidden;
+}
+
+/* The frozen column header. */
+.xls-sheet-header {
+  display: flex;
+  flex: none;
+  background: var(--bg-panel-soft);
+  border-bottom: 1px solid #d4d8de;
+}
+
+.xls-sheet-header-corner {
+  flex: none;
+  border-right: 1px solid #d4d8de;
+}
+
+.xls-sheet-header-cells {
+  display: flex;
+  overflow: hidden;
+}
+
+.xls-sheet-header-cell {
+  flex: none;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--text-muted);
+  border-right: 1px solid #e3e6ea;
+  box-sizing: border-box;
+}
+
+/* The frozen row-number gutter and the grid scroll independently, which is what
+   makes both frozen axes stay put while the body moves in either direction. */
+.xls-sheet-body {
+  display: flex;
+  flex: 1;
+  min-height: 0;
+  overflow: hidden;
+}
+
+.xls-sheet-gutter {
+  flex: none;
+  overflow: hidden;
+  background: var(--bg-panel-soft);
+  border-right: 1px solid #d4d8de;
+}
+
+.xls-sheet-gutter-cell {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 12px;
+  color: var(--text-faint);
+  border-bottom: 1px solid #eef0f3;
+  box-sizing: border-box;
+}
+
+.xls-sheet-scroller {
+  position: relative;
+  flex: 1;
+  min-width: 0;
+  overflow: auto;
+}
+
+.xls-sheet-grid {
+  position: relative;
+}
+
+.xls-sheet-row {
+  display: flex;
+  /* Zebra striping: alternate rows get a tint so a wide row of numbers can be
+     followed across the screen without losing the line. */
+}
+
+.xls-sheet-row:nth-child(even) {
+  background: #fafbfc;
+}
+
+.xls-sheet-cell {
+  flex: none;
+  display: flex;
+  align-items: center;
+  padding: 0 8px;
+  font-size: 13px;
+  color: var(--text);
+  border-right: 1px solid #e8eaee;
+  border-bottom: 1px solid #e8eaee;
+  box-sizing: border-box;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+/* A number is right-aligned and a date is centred, which is how a spreadsheet
+   reads: digits line up on their last place, dates read as labels. */
+.xls-sheet-cell-number {
+  justify-content: flex-end;
+  font-variant-numeric: tabular-nums;
+}
+
+.xls-sheet-cell-date {
+  justify-content: center;
+  color: var(--text-muted);
+}
+
+.xls-sheet-cell-bool {
+  justify-content: center;
+  font-weight: 600;
+}
+
+.xls-sheet-cell-text {
+  justify-content: flex-start;
+}
+
+/* A merged cell is drawn once, at its top-left, and spans the block. */
+.xls-sheet-merged {
+  position: relative;
+  align-items: center;
+  background: inherit;
+}
+
+/* The annotation layer covers the grid's own content box, so a stroke stays on the
+   cell it was drawn on while the grid scrolls and zooms under it. */
+.xls-sheet-ink {
+  position: absolute;
+  top: 0;
+  left: 0;
+  pointer-events: none;
+}
+
+.xls-sheet-tabs {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  flex: none;
+  padding: 4px 8px;
+  background: var(--bg-panel-soft);
+  border-top: 1px solid #d4d8de;
+  overflow-x: auto;
+}
+
+.xls-sheet-tab {
+  flex: none;
+  padding: 4px 12px;
+  font-size: 12px;
+  color: var(--text-muted);
+  background: transparent;
+  border: 1px solid transparent;
+  border-radius: 4px;
+  cursor: pointer;
+}
+
+.xls-sheet-tab:hover {
+  background: #eef0f3;
+}
+
+.xls-sheet-tab-active {
+  color: var(--text-strong);
+  font-weight: 600;
+  background: var(--bg-panel);
+  border-color: #d4d8de;
+}
+
+.xls-sheet-status {
+  margin-left: auto;
+  flex: none;
+  font-size: 11px;
+  color: var(--text-faint);
+}
+
+.xls-sheet-loading {
+  height: 100%;
+}
+
+.xls-sheet-error {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  height: 100%;
+  padding: 24px;
+  font-size: 13px;
+  color: var(--text-muted);
+  text-align: center;
+}
+
+/* Inside the reading column the grid fills its slot rather than the window. This wrapper is
+   rendered by Playback.tsx and InlineReader.tsx, and it is what gives the grid a definite
+   height to fill. */
+.xls-sheet-column-page {
+  height: 100%;
+  overflow: hidden;
+}
+/* ---------------------------------------------------------------- positioned grid */
+
+/*
+ * Cells are placed, not flowed.
+ *
+ * The IPC payload is sparse: an empty cell and an entirely empty row are omitted. Laying
+ * the returned rows out as consecutive flex items therefore collapsed every gap — a
+ * blank row vanished, and a row whose values begin at column D drew them under column A.
+ * Everything inside the grid is absolutely positioned from the column-width prefix sums
+ * and the absolute row index instead.
+ */
+.xls-sheet-scaled {
+  position: relative;
+}
+
+.xls-sheet-band {
+  position: absolute;
+  left: 0;
+  background: transparent;
+  border-bottom: 1px solid #eef0f3;
+}
+
+.xls-sheet-band[data-even='true'] {
+  background: #fafbfc;
+}
+
+.xls-sheet-col-rule {
+  position: absolute;
+  top: 0;
+  border-right: 1px solid #e8eaee;
+  pointer-events: none;
+}
+
+.xls-sheet-cell-placed,
+.xls-sheet-merged {
+  position: absolute;
+  display: flex;
+  align-items: center;
+  padding: 0 8px;
+  font-size: 13px;
+  color: var(--text);
+  box-sizing: border-box;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  justify-content: flex-start;
+}
+
+.xls-sheet-merged {
+  z-index: 1;
+  background: inherit;
+}
+
+/* A clip for the header's scrolled contents: the cells translate under it so the
+   letters stay above their columns without the header itself scrolling away. */
+.xls-sheet-header-clip {
+  overflow: hidden;
+}
+
+.xls-sheet-header-cells {
+  display: flex;
+  will-change: transform;
+}
+
+.xls-sheet-gutter > div {
+  will-change: transform;
+}

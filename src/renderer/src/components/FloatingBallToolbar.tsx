@@ -34,7 +34,7 @@ const DRAG_THRESHOLD = 4
  * At 74px that chord is 38.3px — touching, and overlapping the moment the arc shortens near a
  * window edge. At 90 it is 46.6px, which still leaves the whole cluster inside a short window.
  */
-const ARC_RADIUS = 90
+const ARC_RADIUS = 64
 /** Clearance kept between the outermost arc button and the window edge. */
 const ARC_EDGE_PAD = 28
 /** How long the click that ends a drag is swallowed for. */
@@ -91,21 +91,22 @@ function defaultPosition(): FabPosition {
 }
 
 /**
- * Keep the ball on screen and snap it to the nearer side edge.
+ * Keep the ball inside the window, and let the reader put it where they want.
  *
- * Only the horizontal axis snaps. The reader scrolls a column vertically, so a ball
- * that also jumped up and down would move out from under the pointer between
- * strokes; and it is kept out of the middle of the window, which is where the text
- * is, so at rest it never sits over a line of a document.
+ * It used to snap to the nearer side edge on load, on every drag release and on every
+ * window resize, so a ball dragged to the middle of the slide jumped to the edge the
+ * moment it was let go. Where the ball sits is a preference, and a preference that
+ * undoes itself is not one. Only the position is clamped now: it cannot be dragged out
+ * of reach, and it is pulled back in when the window shrinks.
  */
-function snapToEdge(position: FabPosition): FabPosition {
+function clampToWindow(position: FabPosition): FabPosition {
   if (typeof window === 'undefined') return position
-  const maxY = window.innerHeight - BALL - EDGE_GAP
-  const y = clamp(position.y, EDGE_GAP, maxY)
-  const fromLeft = position.x
-  const fromRight = window.innerWidth - position.x - BALL
-  const x = fromLeft <= fromRight ? EDGE_GAP : window.innerWidth - BALL - EDGE_GAP
-  return { x, y }
+  const maxX = Math.max(EDGE_GAP, window.innerWidth - BALL - EDGE_GAP)
+  const maxY = Math.max(EDGE_GAP, window.innerHeight - BALL - EDGE_GAP)
+  return {
+    x: clamp(position.x, EDGE_GAP, maxX),
+    y: clamp(position.y, EDGE_GAP, maxY)
+  }
 }
 
 /**
@@ -133,7 +134,7 @@ export function FloatingBallToolbar(props: FloatingBallToolbarProps) {
   } = props
 
   const rootRef = useRef<HTMLDivElement | null>(null)
-  const [position, setPosition] = useState<FabPosition>(() => snapToEdge(props.position ?? defaultPosition()))
+  const [position, setPosition] = useState<FabPosition>(() => clampToWindow(props.position ?? defaultPosition()))
   const positionRef = useRef(position)
   const [dragging, setDragging] = useState(false)
   const dragRef = useRef<{ dx: number; dy: number; moved: boolean } | null>(null)
@@ -149,12 +150,12 @@ export function FloatingBallToolbar(props: FloatingBallToolbarProps) {
   // Follow the saved position whenever the settings layer hands a new one over.
   const saved = props.position
   useEffect(() => {
-    moveTo(snapToEdge(saved ?? defaultPosition()))
+    moveTo(clampToWindow(saved ?? defaultPosition()))
   }, [saved, moveTo])
 
   // Keep the ball inside the window when the window is resized.
   useEffect(() => {
-    const onResize = (): void => moveTo(snapToEdge(positionRef.current))
+    const onResize = (): void => moveTo(clampToWindow(positionRef.current))
     window.addEventListener('resize', onResize)
     return () => window.removeEventListener('resize', onResize)
   }, [moveTo])
@@ -199,9 +200,9 @@ export function FloatingBallToolbar(props: FloatingBallToolbarProps) {
       suppressClick.current = false
       suppressTimer.current = null
     }, DRAG_CLICK_MS)
-    const snapped = snapToEdge(positionRef.current)
-    moveTo(snapped)
-    props.onPosition(snapped)
+    const settled = clampToWindow(positionRef.current)
+    moveTo(settled)
+    props.onPosition(settled)
   }
 
   /**
@@ -327,7 +328,10 @@ export function FloatingBallToolbar(props: FloatingBallToolbarProps) {
       data-dragging={dragging}
       style={{ left: position.x, top: position.y }}
     >
-      {expanded ? (
+      {/* The arc is hidden while a settings panel is open. The panel lives beside the
+          ball, and the arc's buttons live there too: leaving both up put the panel on
+          top of the buttons it was opened from. */}
+      {expanded && !popover ? (
         <div className="fab-menu" data-testid="fab-menu" role="menu">
           {actions.map((item, index) => {
             const { x, y } = arc[index]

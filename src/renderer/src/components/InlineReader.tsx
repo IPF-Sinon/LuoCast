@@ -75,8 +75,10 @@ export function InlineReader({
         if (!cancelled) setFullscreen(on)
       })
       .catch(() => undefined)
+    const off = platform().onWindowState((state) => setFullscreen(state.fullscreen))
     return () => {
       cancelled = true
+      off()
     }
   }, [])
   const [boardStrokes, setBoardStrokes] = useState<InkStroke[]>([])
@@ -185,6 +187,8 @@ export function InlineReader({
         initialPage={tab.currentPage}
         onVisiblePage={(page) => useAppStore.getState().setPage(tab.tabId, page)}
         onStrokeStart={() => setExpanded(false)}
+        // A sheet owns its ink; without this the same stroke was drawn twice.
+        selfAnnotating={category === 'xls'}
         controllerRef={columnRef}
       />
 
@@ -254,16 +258,9 @@ export function InlineReader({
         }}
         onEnd={onToggleFullscreen}
         fullscreen={fullscreen}
-        onToggleFullscreen={() => {
-          onToggleFullscreen()
-          // The host owns the window, so the state is re-read rather than assumed.
-          window.setTimeout(() => {
-            void platform()
-              .isFullscreen()
-              .then(setFullscreen)
-              .catch(() => undefined)
-          }, 120)
-        }}
+        // The host reports the resulting state through window:state, so the toggle does
+        // not have to guess when the transition finished.
+        onToggleFullscreen={onToggleFullscreen}
       />
     </div>
   )

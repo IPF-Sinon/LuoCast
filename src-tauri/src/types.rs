@@ -122,6 +122,13 @@ pub struct AppSettings {
     pub reader_background_custom: String,
     /// A colour for the floating ball alone. Empty means it follows the theme.
     pub toolbar_theme_color: String,
+    /// Whether the window reopens at the size it was last closed at.
+    ///
+    /// Off means every launch opens at the default size, which is what someone wants when
+    /// they move the window around for reasons unrelated to how they like the app.
+    pub remember_window_size: bool,
+    /// How opaque the side paging rail is, 30..100 as a percentage.
+    pub side_nav_opacity: u32,
     /// How opaque the floating toolbar and side bar are, 30..100 as a percentage.
     ///
     /// Configurable because a projector washes out a translucent bar and a whiteboard
@@ -287,7 +294,14 @@ pub const DEFAULT_THEME_COLOR: &str = "#66CCFF";
 ///
 /// 82% is the value the stylesheet used before it was adjustable: opaque enough to read
 /// against a slide, translucent enough that the deck still shows through.
-pub const DEFAULT_TOOLBAR_OPACITY: u32 = 82;
+pub const DEFAULT_TOOLBAR_OPACITY: u32 = 60;
+
+/// Default opacity of the side paging rail, as a percentage.
+///
+/// Lighter than the toolbar used to be on purpose: the rail is two small tiles at the
+/// edge of the screen, and a translucent rail over a slide reads as part of the room
+/// rather than as a control panel dropped on it.
+pub const DEFAULT_SIDE_NAV_OPACITY: u32 = 60;
 
 /// Lowest opacity the settings accept.
 ///
@@ -480,7 +494,9 @@ impl Default for AppSettings {
             reader_background_custom: String::new(),
             palm_threshold: 28,
             toolbar_theme_color: String::new(),
+            remember_window_size: true,
             toolbar_opacity: DEFAULT_TOOLBAR_OPACITY,
+            side_nav_opacity: DEFAULT_SIDE_NAV_OPACITY,
             ui_font_size: UiFontSize::default(),
             // A bar across the bottom of the frame is what a projector shows worst, so
             // the toolbar fades on its own after a few idle seconds. The side paging
@@ -615,6 +631,18 @@ pub struct PlayState {
     pub active: bool,
 }
 
+/// How the window is behaving, reported apart from whether a show is running.
+///
+/// A fullscreen window is not a show: the reader can go fullscreen to read a document,
+/// and a show can be left while the window stays fullscreen. The renderer needs both
+/// facts and they are not the same fact.
+#[derive(Debug, Clone, Copy, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct WindowStateEvent {
+    pub fullscreen: bool,
+    pub maximized: bool,
+}
+
 /// The settings patch the renderer sends. Every field is optional, so a partial
 /// update cannot reset values the UI did not touch.
 #[derive(Debug, Clone, Default, Deserialize)]
@@ -634,6 +662,8 @@ pub struct SettingsPatch {
     pub palm_threshold: Option<u32>,
     pub toolbar_theme_color: Option<String>,
     pub toolbar_opacity: Option<u32>,
+    pub remember_window_size: Option<bool>,
+    pub side_nav_opacity: Option<u32>,
     pub ui_font_size: Option<UiFontSize>,
     pub toolbar_auto_hide: Option<AutoHideConfig>,
     pub side_nav_auto_hide: Option<AutoHideConfig>,

@@ -527,7 +527,7 @@ export function SettingsSheet({ open, onClose, onSaved }: SettingsSheetProps) {
             <div>
               <label htmlFor="toolbar-opacity">悬浮栏透明度</label>
               <p className="sheet-hint">
-                {settings?.toolbarOpacity ?? 82}%，越低越透，投影仪上建议调高
+                {settings?.toolbarOpacity ?? 60}%，越低越透，投影仪上建议调高
               </p>
             </div>
             <div className="sheet-actions">
@@ -539,10 +539,67 @@ export function SettingsSheet({ open, onClose, onSaved }: SettingsSheetProps) {
                 min={30}
                 max={100}
                 step={2}
-                value={settings?.toolbarOpacity ?? 82}
+                value={settings?.toolbarOpacity ?? 60}
                 disabled={busy || !settings}
                 onChange={(e) => void patch({ toolbarOpacity: Number(e.target.value) })}
               />
+            </div>
+          </div>
+          <div className="sheet-row" data-section="appearance">
+            <div>
+              <label htmlFor="side-nav-opacity">侧栏透明度</label>
+              <p className="sheet-hint">{settings?.sideNavOpacity ?? 60}%，翻页按钮所在侧栏</p>
+            </div>
+            <div className="sheet-actions">
+              <input
+                id="side-nav-opacity"
+                type="range"
+                className="sheet-range"
+                data-testid="side-nav-opacity"
+                min={30}
+                max={100}
+                step={2}
+                value={settings?.sideNavOpacity ?? 60}
+                disabled={busy || !settings}
+                onChange={(e) => void patch({ sideNavOpacity: Number(e.target.value) })}
+              />
+            </div>
+          </div>
+          <div className="sheet-row" data-section="general">
+            <div>
+              <label htmlFor="remember-window">记住窗口大小</label>
+              <p className="sheet-hint">关闭后每次以默认大小打开</p>
+            </div>
+            <div className="sheet-actions">
+              <input
+                id="remember-window"
+                type="checkbox"
+                data-testid="remember-window"
+                checked={settings?.rememberWindowSize ?? true}
+                disabled={busy || !settings}
+                onChange={(e) => void patch({ rememberWindowSize: e.target.checked })}
+              />
+            </div>
+          </div>
+          <div className="sheet-row" data-section="general">
+            <div>
+              <label>窗口位置与大小</label>
+              <p className="sheet-hint">还原到默认大小并居中，用于窗口被拖到奇怪位置时</p>
+            </div>
+            <div className="sheet-actions">
+              <button
+                type="button"
+                className="btn"
+                data-testid="reset-window"
+                disabled={busy}
+                onClick={() => {
+                  void platform().resetWindowLayout().catch(() => {
+                    // Refused while fullscreen; the hint above says so.
+                  })
+                }}
+              >
+                还原窗口
+              </button>
             </div>
           </div>
           <div className="sheet-row" data-section="appearance">

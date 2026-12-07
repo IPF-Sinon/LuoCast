@@ -541,7 +541,13 @@ export default function PlaybackPage() {
           return
         case 'd':
         case 'D':
-          setBoardOpen((v) => !v)
+          // The board takes the screen, so the lens goes with it. Leaving it open meant a
+          // rectangular window onto the slide floating over the board, showing content
+          // that was no longer on screen and intercepting clicks meant for the board.
+          setBoardOpen((v) => {
+            if (!v) state.setMagnifierOn(false)
+            return !v
+          })
           return
         case 'b':
         case 'B':
@@ -555,7 +561,10 @@ export default function PlaybackPage() {
         case 'l':
         case 'L':
           // The lens is a toggle, not a mode: it does not disturb whichever pen is in
-          // the presenter's hand.
+          // the presenter's hand. It is refused while the whiteboard is down, because
+          // the magnifier samples the slide underneath and would show — and hit-test —
+          // content the board is covering.
+          if (state.boardOpen) return
           state.setMagnifierOn((on) => !on)
           return
         case 'u':
@@ -767,8 +776,12 @@ export default function PlaybackPage() {
         if (!cancelled) setFullscreen(on)
       })
       .catch(() => undefined)
+    // The host reports the window state as it changes, so the button label and the icon
+    // follow the real window instead of guessing how long a transition takes.
+    const off = platform().onWindowState((state) => setFullscreen(state.fullscreen))
     return () => {
       cancelled = true
+      off()
     }
   }, [])
 
@@ -991,7 +1004,16 @@ export default function PlaybackPage() {
 
   const onStageClick = (event: ReactMouseEvent<HTMLDivElement>): void => {
     if (tool !== 'pointer' || boardOpen || event.defaultPrevented) return
-    if (event.target instanceof Element && event.target.closest('a, [role="link"]')) return
+    // Anything interactive owns its click: a slide link, a video's controls, the audio
+    // panel's scrubber. Without the media cases, pressing play also advanced the page.
+    if (
+      event.target instanceof Element &&
+      event.target.closest(
+        'a, [role="link"], video, audio, button, input, [data-luocast-media], .luocast-audio-panel'
+      )
+    ) {
+      return
+    }
     const rect = event.currentTarget.getBoundingClientRect()
     const position = (event.clientX - rect.left) / rect.width
     if (position > 0.66) next()
@@ -1097,6 +1119,8 @@ export default function PlaybackPage() {
           initialPage={pageIndex}
           onVisiblePage={onColumnPage}
           onStrokeStart={collapseBall}
+          // A sheet draws and owns its own ink; the column must not add a second layer.
+          selfAnnotating={isSheet}
           controllerRef={columnRef}
         />
       ) : (
@@ -1212,7 +1236,8 @@ export default function PlaybackPage() {
         </div>
       )}
 
-      {magnifierOn ? (
+      {/* Never over the whiteboard: the lens samples the slide, and the board covers it. */}
+      {magnifierOn && !boardOpen ? (
         <MagnifierOverlay
           canvasRef={canvasRef}
           frameRef={frameRef}
@@ -1293,7 +1318,10 @@ export default function PlaybackPage() {
           onUndo={boardOpen ? undoBoardStroke : undoStroke}
           onClear={boardOpen ? clearBoard : clearInk}
           onToggleBoard={() => {
-            setBoardOpen((v) => !v)
+            setBoardOpen((v) => {
+              if (!v) setMagnifierOn(false)
+              return !v
+            })
             setPopover(null)
             setBallOpen(false)
             pokeChrome()
@@ -1343,7 +1371,10 @@ export default function PlaybackPage() {
           onPrev={prev}
           onNext={next}
           onToggleBoard={() => {
-            setBoardOpen((v) => !v)
+            setBoardOpen((v) => {
+              if (!v) setMagnifierOn(false)
+              return !v
+            })
             setPopover(null)
             pokeChrome()
           }}

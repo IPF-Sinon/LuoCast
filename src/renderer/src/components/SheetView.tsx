@@ -4,6 +4,7 @@ import type { InkStroke } from '@shared/types'
 import { InkLayer } from './InkLayer'
 import { loadSheet, cachedSheet } from '../lib/sheet/registry'
 import type { MergedRegion, SheetSource, SpreadsheetModel } from '../lib/sheet/types'
+import '../styles/sheet.css'
 
 /** Default row height and column width, in CSS pixels. */
 const ROW_HEIGHT = 28
@@ -24,17 +25,19 @@ const WINDOW_ROWS = 500
  * A spreadsheet, drawn as a real grid.
  *
  * The grid is HTML rather than a canvas so the text stays sharp and selectable at any
- * zoom, which is the same reason DocxView draws pages as HTML. Two things are
- * deliberately unlike a plain table:
+ * zoom, which is the same reason DocxView draws pages as HTML.
  *
- * - The header row and the row-number gutter are frozen by position: they are separate
- *   elements pinned to the scroller's edges rather than cells with position:sticky,
- *   because a merged cell spanning the frozen columns cannot be expressed as a sticky
- *   cell without fighting the merge.
- * - The ink layer is a sibling of the scroller, not a child of it. That is what keeps a
- *   stroke locked to the table while it scrolls or zooms: the canvas is positioned in
- *   the same coordinate space as the content, so a stroke drawn on a cell stays on that
- *   cell when the grid moves.
+ * Two things are deliberately unlike a plain table:
+ *
+ * - Cells are POSITIONED, not flowed. The IPC payload is sparse — an empty cell and an
+ *   empty row are omitted — so laying the returned rows out as consecutive flex items
+ *   collapsed every gap. A sheet with a blank row 6 drew row 7 directly under row 5,
+ *   and a row whose values start at column D drew them under column A. Position comes
+ *   from the column-width prefix sums and the absolute row index instead.
+ * - The header, the row numbers and the grid scroll together. They are separate
+ *   elements rather than sticky cells, because a merged cell spanning the frozen
+ *   columns cannot be expressed as a sticky cell, but they are driven from one scroll
+ *   position so the letters stay over their columns.
  */
 export interface SheetViewProps {
   deckId: string
@@ -71,9 +74,7 @@ export function columnName(index: number): string {
 /**
  * Which columns a row draws, given the merges that start on it.
  *
- * A merged cell is drawn once, at its top-left, and the columns it covers are skipped.
- * Doing this per row rather than by hiding cells keeps the DOM small and means a merge
- * cannot leave a stray border inside itself.
+ * Kept exported because the merge rules are what the geometry tests pin.
  */
 export function coveredBy(merges: MergedRegion[], row: number, col: number): MergedRegion | null {
   for (const region of merges) {
@@ -96,6 +97,8 @@ export function SheetView(props: SheetViewProps) {
   const [error, setError] = useState('')
   const [zoom, setZoom] = useState(1)
   const scrollerRef = useRef<HTMLDivElement | null>(null)
+  const headerCellsRef = useRef<HTMLDivElement | null>(null)
+  const gutterCellsRef = useRef<HTMLDivElement | null>(null)
 
   // The sheet a page index selects. A workbook is one document with several sheets, so
   // the page the reader is on picks the tab rather than a page within one sheet.
@@ -123,8 +126,6 @@ export function SheetView(props: SheetViewProps) {
     }
   }, [props.deckId, props.api, props.path, sheetName])
 
-  // Narrowed together with the sheet: the tab bar and the status line both read the
-  // model, and a null check on sheet alone leaves model possibly null below.
   const book = model
   const sheet = book?.sheet ?? null
 
@@ -140,19 +141,34 @@ export function SheetView(props: SheetViewProps) {
     [widths]
   )
 
-  // Ctrl+wheel zooms, matching the pinch gesture the reading column offers. It is
-  // attached natively rather than through React's onWheel because a passive listener
-  // cannot preventDefault, and without that the browser zooms the whole window.
+  /**
+   * Ctrl+wheel zooms, matching the pinch gesture the reading column offers.
+   *
+   * Attached to the scroller itself rather than to the window, and guarded so the
+   * reading column's own handler does not also act on the gesture: two zooms per wheel
+   * tick made the grid jump.
+   */
   useEffect(() => {
     const scroller = scrollerRef.current
     if (!scroller) return
     const onWheel = (event: WheelEvent): void => {
       if (!event.ctrlKey) return
       event.preventDefault()
+      event.stopPropagation()
       setZoom((current) => Math.min(3, Math.max(0.5, current - event.deltaY * 0.001)))
     }
     scroller.addEventListener('wheel', onWheel, { passive: false })
     return () => scroller.removeEventListener('wheel', onWheel)
+  }, [sheet, error])
+
+  /** Keep the frozen header and gutter over the columns and rows they belong to. */
+  const syncScroll = useCallback((): void => {
+    const scroller = scrollerRef.current
+    if (!scroller) return
+    const header = headerCellsRef.current
+    const gutter = gutterCellsRef.current
+    if (header) header.style.transform = 'translateX(' + -scroller.scrollLeft + 'px)'
+    if (gutter) gutter.style.transform = 'translateY(' + -scroller.scrollTop + 'px)'
   }, [])
 
   if (error) {
@@ -172,13 +188,48 @@ export function SheetView(props: SheetViewProps) {
   // the drawn columns are the range the window actually covers.
   const firstCol = sheet.firstCol
   const drawnCols = Array.from({ length: cols }, (_, offset) => firstCol + offset)
-  // The total drawn width, so the header and every row agree on it.
-  const totalWidth = drawnCols.reduce((sum, col) => sum + widthOf(col), 0)
+
+  /**
+   * Left edge of each drawn column: the prefix sum of the widths before it.
+   *
+   * A map rather than an array because the keys are absolute column indices, and a
+   * sheet whose data starts at column C has no entry for A or B.
+   */
+  const colLeft = new Map<number, number>()
+  let acc = 0
+  for (const col of drawnCols) {
+    colLeft.set(col, acc)
+    acc += widthOf(col)
+  }
+  const totalWidth = acc
+
+  const firstRow = sheet.firstRow
+  const gridHeight = Math.max(ROW_HEIGHT, (sheet.rowCount - firstRow) * ROW_HEIGHT)
+
+  /** Rows that carry data, keyed by absolute index. */
+  const rowsByIndex = new Map<number, Map<number, string>>()
+  let lastRowWithData = firstRow - 1
+  for (const row of sheet.rows) {
+    const cells = new Map<number, string>()
+    for (const cell of row.cells) cells.set(cell.col, cell.text)
+    rowsByIndex.set(row.row, cells)
+    if (row.row > lastRowWithData) lastRowWithData = row.row
+  }
+
+  const rowTop = (row: number): number => (row - firstRow) * ROW_HEIGHT
+  // Blank rows are kept: a sheet with row 6 empty must still leave row 6's space, and
+  // zebra striping only lines up if every row is accounted for.
+  const drawnRows = Array.from(
+    { length: Math.max(0, lastRowWithData - firstRow + 1) },
+    (_, offset) => firstRow + offset
+  )
 
   const gridStyle: CSSProperties = {
-    // Zoom scales the grid rather than the wrapper, so the scroll area keeps up with
-    // the content and the reader can still reach the last column.
-    width: totalWidth * zoom,
+    width: totalWidth,
+    height: gridHeight,
+    // Zoom scales the content once. The scroll extent comes from the wrapper, which is
+    // sized to the scaled value: multiplying the width here as well made the scrollbar
+    // twice as long as the grid.
     transform: zoom === 1 ? undefined : 'scale(' + zoom + ')',
     transformOrigin: 'top left'
   }
@@ -186,103 +237,137 @@ export function SheetView(props: SheetViewProps) {
   return (
     <div className="xls-sheet-view" data-testid="sheet-view" onDoubleClick={props.onDoubleClick}>
       <div className="xls-sheet-grid-wrap">
-        {/* The frozen header: column letters, pinned above the scroller. */}
         <div className="xls-sheet-header" style={{ height: HEADER_HEIGHT }}>
           <div className="xls-sheet-header-corner" style={{ width: GUTTER, minWidth: GUTTER }} />
-          <div className="xls-sheet-header-cells" style={{ width: totalWidth * zoom }}>
-            {drawnCols.map((col) => (
-              <div
-                key={col}
-                className="xls-sheet-header-cell"
-                style={{ width: widthOf(col) * zoom, minWidth: widthOf(col) * zoom }}
-              >
-                {columnName(col)}
-              </div>
-            ))}
+          <div className="xls-sheet-header-clip" style={{ flex: 1, minWidth: 0, overflow: 'hidden' }}>
+            <div
+              className="xls-sheet-header-cells"
+              ref={headerCellsRef}
+              style={{ width: totalWidth * zoom }}
+            >
+              {drawnCols.map((col) => (
+                <div
+                  key={col}
+                  className="xls-sheet-header-cell"
+                  style={{ width: widthOf(col) * zoom, minWidth: widthOf(col) * zoom }}
+                >
+                  {columnName(col)}
+                </div>
+              ))}
+            </div>
           </div>
         </div>
 
         <div className="xls-sheet-body">
-          {/* The frozen gutter: row numbers, pinned left of the scroller. */}
           <div className="xls-sheet-gutter" style={{ width: GUTTER, minWidth: GUTTER }}>
-            {sheet.rows.map((row) => (
-              <div key={row.row} className="xls-sheet-gutter-cell" style={{ height: ROW_HEIGHT }}>
-                {row.row + 1}
-              </div>
-            ))}
+            <div ref={gutterCellsRef} style={{ willChange: 'transform' }}>
+              {drawnRows.map((row) => (
+                <div
+                  key={row}
+                  className="xls-sheet-gutter-cell"
+                  style={{ height: ROW_HEIGHT * zoom }}
+                >
+                  {row + 1}
+                </div>
+              ))}
+            </div>
           </div>
 
-          <div className="xls-sheet-scroller" ref={scrollerRef}>
-            <div className="xls-sheet-grid" style={gridStyle} data-testid="sheet-grid">
-              {sheet.rows.map((row) => {
-                // A merge whose top-left is above the window still covers cells that
-                // are IN the window. Its content belongs to the row that is not being
-                // drawn, so the covered cells are skipped and the span is not drawn:
-                // rendering them as ordinary cells would draw the same value several
-                // times, and skipping them without the span would delete the row.
-                const openAbove = new Set<number>()
-                for (const region of merges) {
-                  if (region.firstRow < row.row && region.lastRow >= row.row) {
-                    for (let col = region.firstCol; col <= region.lastCol; col++) openAbove.add(col)
-                  }
-                }
-                return (
-                  <div className="xls-sheet-row" key={row.row} style={{ height: ROW_HEIGHT }}>
-                    {row.cells.map((cell) => {
-                      if (openAbove.has(cell.col)) return null
-                      const region = coveredBy(merges, row.row, cell.col)
-                      // A cell inside a merge that is not the merge's top-left is
-                      // drawn by that top-left cell instead.
-                      if (region && (region.firstRow !== row.row || region.firstCol !== cell.col)) {
-                        return null
-                      }
-                      const span = region
-                        ? drawnCols
-                            .filter((col) => col >= region.firstCol && col <= region.lastCol)
-                            .reduce((sum, col) => sum + widthOf(col), 0)
-                        : widthOf(cell.col)
-                      const rowSpan = region ? region.lastRow - region.firstRow + 1 : 1
-                      return (
-                        <div
-                          key={cell.col}
-                          className={'xls-sheet-cell xls-sheet-cell-' + cell.kind + (region ? ' xls-sheet-merged' : '')}
-                          style={{
-                            width: span,
-                            minWidth: span,
-                            height: ROW_HEIGHT * rowSpan,
-                            zIndex: region ? 1 : undefined
-                          }}
-                          title={cell.text}
-                        >
-                          {cell.text}
-                        </div>
-                      )
-                    })}
-                  </div>
-                )
-              })}
-            </div>
-
-            {/* The annotation layer is sized to the CONTENT, not to the viewport, and
-                sits inside the scroller. That is what locks a stroke to its cell: the
-                canvas scrolls with the grid and is scaled with it, so the same
-                normalised point keeps pointing at the same cell when the reader
-                scrolls or zooms. A viewport-sized canvas would slide against the grid
-                the moment either happened. */}
+          <div className="xls-sheet-scroller" ref={scrollerRef} onScroll={syncScroll}>
             <div
-              className="xls-sheet-ink"
-              style={{ width: totalWidth * zoom, height: sheet.rows.length * ROW_HEIGHT }}
+              className="xls-sheet-scaled"
+              style={{ width: totalWidth * zoom, height: gridHeight * zoom }}
             >
-              <InkLayer
-                boxWidth={totalWidth * zoom}
-                boxHeight={sheet.rows.length * ROW_HEIGHT}
-                strokes={props.strokes}
-                drawing={props.drawing}
-                tool={props.tool}
-                color={props.color}
-                widthPx={props.widthPx}
-                onCommit={props.onCommitStroke}
-              />
+              <div className="xls-sheet-grid" style={gridStyle} data-testid="sheet-grid">
+                {/* Row bands. Drawn per row so the stripe and the horizontal rules stay
+                    under the sparse cells without needing a placeholder cell for every
+                    empty position. */}
+                {drawnRows.map((row) => (
+                  <div
+                    key={'band' + row}
+                    className="xls-sheet-band"
+                    data-even={row % 2 === 0}
+                    style={{ top: rowTop(row), height: ROW_HEIGHT, width: totalWidth }}
+                  />
+                ))}
+                {/* Vertical rules, one per drawn column. */}
+                {drawnCols.map((col) => (
+                  <div
+                    key={'rule' + col}
+                    className="xls-sheet-col-rule"
+                    style={{ left: colLeft.get(col) ?? 0, width: widthOf(col), height: gridHeight }}
+                  />
+                ))}
+
+                {/* Values. A cell inside a merge is skipped: the merge draws it, once,
+                    at its top-left, so the value cannot appear twice. */}
+                {drawnRows.map((row) => {
+                  const cells = rowsByIndex.get(row)
+                  if (!cells) return null
+                  return Array.from(cells.entries()).map(([col, text]) => {
+                    if (coveredBy(merges, row, col)) return null
+                    const left = colLeft.get(col)
+                    // A value outside the drawn column range belongs to a column this
+                    // window does not cover; skipping is better than drawing it at 0.
+                    if (left === undefined) return null
+                    const width = widthOf(col)
+                    return (
+                      <div
+                        key={row + ':' + col}
+                        className="xls-sheet-cell xls-sheet-cell-placed"
+                        style={{ left, top: rowTop(row), width, height: ROW_HEIGHT }}
+                        title={text}
+                      >
+                        {text}
+                      </div>
+                    )
+                  })
+                })}
+
+                {/* Merged blocks, drawn last so they sit over the bands. */}
+                {merges.map((region) => {
+                  const anchorRow = Math.max(region.firstRow, firstRow)
+                  const anchorCol = Math.max(region.firstCol, firstCol)
+                  const lastCol = Math.min(region.lastCol, firstCol + cols - 1)
+                  if (lastCol < firstCol || anchorRow > region.lastRow) return null
+                  const left = colLeft.get(anchorCol)
+                  if (left === undefined) return null
+                  let width = 0
+                  for (let col = anchorCol; col <= lastCol; col += 1) width += widthOf(col)
+                  const height = (region.lastRow - anchorRow + 1) * ROW_HEIGHT
+                  const text = rowsByIndex.get(region.firstRow)?.get(region.firstCol) ?? ''
+                  return (
+                    <div
+                      key={'merge' + region.firstRow + ':' + region.firstCol}
+                      className="xls-sheet-cell xls-sheet-merged"
+                      style={{ left, top: rowTop(anchorRow), width, height }}
+                      title={text}
+                    >
+                      {text}
+                    </div>
+                  )
+                })}
+
+                {/* The annotation layer is sized to the CONTENT and lives inside the
+                    scaled grid, so a stroke stays on its cell through scrolling and
+                    zooming. It is the only ink layer for a sheet: the reading column
+                    does not add a second one. */}
+                <div
+                  className="xls-sheet-ink"
+                  style={{ width: totalWidth, height: gridHeight }}
+                >
+                  <InkLayer
+                    boxWidth={totalWidth}
+                    boxHeight={gridHeight}
+                    strokes={props.strokes}
+                    drawing={props.drawing}
+                    tool={props.tool}
+                    color={props.color}
+                    widthPx={props.widthPx}
+                    onCommit={props.onCommitStroke}
+                  />
+                </div>
+              </div>
             </div>
           </div>
         </div>

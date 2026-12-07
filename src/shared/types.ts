@@ -88,6 +88,10 @@ export interface AppSettings {
   toolbarThemeColor: string
   /** How opaque the floating toolbar is, 30..100 as a percentage. */
   toolbarOpacity: number
+  /** Whether the window reopens at the size it was last closed at. */
+  rememberWindowSize: boolean
+  /** How opaque the side paging rail is, 30..100 as a percentage. */
+  sideNavOpacity: number
   /** Contact size, in CSS pixels, at which a touch counts as a palm. */
   palmThreshold: number
   /** How large the interface text is. */

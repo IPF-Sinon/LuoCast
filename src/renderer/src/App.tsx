@@ -60,6 +60,7 @@ export default function App() {
       readerBackgroundCustom: string
       toolbarThemeColor: string
       toolbarOpacity: number
+      sideNavOpacity: number
       uiFontSize: UiFontSize
     }): void => {
       if (settings.themeColor) {
@@ -83,6 +84,11 @@ export default function App() {
       const opacity = Number(settings.toolbarOpacity)
       const alpha = Number.isFinite(opacity) ? Math.min(1, Math.max(0.3, opacity / 100)) : 0.82
       document.documentElement.style.setProperty('--toolbar-alpha', String(alpha))
+      // The side rail keeps its own value so it can be lighter than the ball; the same
+      // clamp applies so a bad stored number cannot make it disappear.
+      const sideRaw = Number(settings.sideNavOpacity)
+      const sideAlpha = Number.isFinite(sideRaw) ? Math.min(1, Math.max(0.3, sideRaw / 100)) : alpha
+      document.documentElement.style.setProperty('--side-nav-alpha', String(sideAlpha))
       // The base size every text rule in the stylesheet is derived from. Written as a
       // px value because that is what those rules expect to multiply and add to; an
       // unknown value leaves the stylesheet default standing rather than guessing.

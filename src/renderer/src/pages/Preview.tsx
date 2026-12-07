@@ -171,6 +171,22 @@ export default function PreviewPage({ active = true }: { active?: boolean }) {
         deckId: ''
       })
 
+      /**
+       * Note a file in the home page's history.
+       *
+       * Only called once the document is actually on screen: a file that failed to parse
+       * is not something to offer back. The host owns the de-duplication and the cap, so
+       * every format lands in one list.
+       */
+      const noteOpened = (opened: string): void => {
+        void platform()
+          .recordRecentFile(opened)
+          .then((list) => {
+            if (token === openToken.current) setRecent(list)
+          })
+          .catch(() => undefined)
+      }
+
       let latestProgress: OpenProgress | null = null
       const report = (progress: OpenProgress) => {
         if (token !== openToken.current) return
@@ -229,6 +245,7 @@ export default function PreviewPage({ active = true }: { active?: boolean }) {
           const ink = await platform().loadInk(book.deckId)
           update(tabId, { ink })
           document.title = zh.windowTitle(existing?.title ?? '')
+          noteOpened(filePath)
           return
         }
 
@@ -259,6 +276,7 @@ export default function PreviewPage({ active = true }: { active?: boolean }) {
               const ink = await platform().loadInk(native.deckId)
               update(tabId, { ink })
               document.title = zh.windowTitle(existing?.title ?? '')
+              noteOpened(filePath)
               return
             }
             // The archive held no word/document.xml, so there is nothing to draw
@@ -323,6 +341,7 @@ export default function PreviewPage({ active = true }: { active?: boolean }) {
             const ink = await platform().loadInk(native.deckId)
             update(tabId, { ink })
             document.title = zh.windowTitle(existing?.title ?? '')
+            noteOpened(filePath)
             return
           }
         }
@@ -345,6 +364,7 @@ export default function PreviewPage({ active = true }: { active?: boolean }) {
         const ink = await platform().loadInk(info.deckId)
         update(tabId, { ink })
         document.title = zh.windowTitle(existing?.title ?? '')
+        noteOpened(filePath)
       } catch (err) {
         update(tabId, { status: 'error', error: { message: '无法打开该文件', detail: String(err) } })
       } finally {
@@ -508,6 +528,9 @@ export default function PreviewPage({ active = true }: { active?: boolean }) {
         useAppStore.getState().openHomeTab()
       }
     })()
+    // The window can leave fullscreen without the UI asking: F11, the system menu, a
+    // projector being unplugged. Following the host keeps the toggle honest.
+    const offWindowState = platform().onWindowState((state) => setFullscreen(state.fullscreen))
     const off = platform().onExternalOpen((path) => {
       void openFile(path)
     })
@@ -515,6 +538,7 @@ export default function PreviewPage({ active = true }: { active?: boolean }) {
     return () => {
       cancelled = true
       off()
+      offWindowState()
     }
     // openFile is stable; re-running this would re-open the launch file.
   }, [openFile])
@@ -685,6 +709,8 @@ export default function PreviewPage({ active = true }: { active?: boolean }) {
             void platform()
               .setFullscreen(next)
               .then((actual) => setFullscreen(actual))
+              // The host also announces it; both agree because the host reports what
+              // actually took, and the announcement keeps other surfaces in step.
               .catch(() => {
                 // The shell refused; leave the flag alone rather than lying about it.
               })

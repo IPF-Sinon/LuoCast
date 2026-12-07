@@ -5,12 +5,53 @@
 //! Every command here maps one to one onto a method the React app already calls on
 //! window.api, so the frontend keeps working without being rewritten.
 
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Mutex;
+use std::time::Duration;
 
 use tauri::{AppHandle, Emitter, Manager, State};
 
 use crate::types::*;
-use crate::{deck_id, index_parse, ink, open_progress, paths, settings, zip_vfs};
+use crate::{deck_id, index_parse, ink, open_progress, paths, settings, window_state, zip_vfs};
+
+/// Whether a show is running.
+///
+/// Deliberately NOT the same question as "is the window fullscreen". The two used to be
+/// one flag, so the UI switched into presentation mode on any focus or resize event while
+/// fullscreen, and leaving fullscreen ended the show. A presenter who only wants a bigger
+/// window is not presenting.
+static PRESENTING: AtomicBool = AtomicBool::new(false);
+
+/// Whether a show is running, for the window event handler.
+pub fn presentation_active() -> bool {
+    PRESENTING.load(Ordering::SeqCst)
+}
+
+/// How long to wait for the window to settle on its post-transition size.
+///
+/// A fullscreen transition reports several sizes on the way in and out. Recording the
+/// first one after the transition is how the fullscreen size got written down as the
+/// window's normal size.
+const SETTLE_DELAY: Duration = Duration::from_millis(350);
+
+/// Resume geometry recording once the window is back at a size the user chose.
+fn settle_geometry(app: &AppHandle) {
+    let handle = app.clone();
+    std::thread::spawn(move || {
+        std::thread::sleep(SETTLE_DELAY);
+        let Some(window) = handle.get_webview_window("main") else {
+            return;
+        };
+        // Still fullscreen, or still showing: every size the window reports is transient,
+        // so recording stays off until it is not.
+        if presentation_active() || window.is_fullscreen().unwrap_or(false) {
+            return;
+        }
+        window_state::resume();
+        window_state::remember(&window);
+        window_state::schedule_save(&handle);
+    });
+}
 
 /// The part that makes an archive a Word document rather than a deck.
 const WORD_MAIN_PART: &str = "word/document.xml";
@@ -512,7 +553,12 @@ pub fn enter_playback(app: AppHandle, _deck_id: String, _page_index: u32) -> Res
     let Some(window) = app.get_webview_window("main") else {
         return Err("no window".into());
     };
+    // The size the window has now is the one to come back to. Captured before the
+    // transition, because after it starts there is no way to recover it.
+    window_state::capture_normal(&window);
+    window_state::suspend();
     window.set_fullscreen(true).map_err(|e| e.to_string())?;
+    PRESENTING.store(true, Ordering::SeqCst);
     emit_play_state(&app);
     Ok(())
 }
@@ -522,8 +568,12 @@ pub fn exit_playback(app: AppHandle) -> Result<(), String> {
     let Some(window) = app.get_webview_window("main") else {
         return Err("no window".into());
     };
+    // The show is over before the window changes size, so a resize during the transition
+    // cannot be mistaken for the presenter choosing a new window size.
+    PRESENTING.store(false, Ordering::SeqCst);
     window.set_fullscreen(false).map_err(|e| e.to_string())?;
     emit_play_state(&app);
+    settle_geometry(&app);
     Ok(())
 }
 
@@ -552,7 +602,15 @@ pub fn set_fullscreen(app: AppHandle, on: bool) -> Result<bool, String> {
     let Some(window) = app.get_webview_window("main") else {
         return Err("no window".into());
     };
+    if on {
+        window_state::capture_normal(&window);
+        window_state::suspend();
+    }
     window.set_fullscreen(on).map_err(|e| e.to_string())?;
+    if !on {
+        settle_geometry(&app);
+    }
+    emit_window_state(&app);
     window.is_fullscreen().map_err(|e| e.to_string())
 }
 
@@ -564,13 +622,78 @@ pub fn is_fullscreen(app: AppHandle) -> bool {
         .unwrap_or(false)
 }
 
+/// Put the window back to the default size and remember that.
+///
+/// The renderer calls this from the settings sheet when a window has been left somewhere
+/// unusable. Refused while fullscreen, where the size on screen is not the size being reset.
+#[tauri::command]
+pub fn reset_window_layout(app: AppHandle) -> Result<(), String> {
+    let Some(window) = app.get_webview_window("main") else {
+        return Err("no window".into());
+    };
+    window_state::reset(&window)?;
+    window_state::resume();
+    window_state::schedule_save(&app);
+    Ok(())
+}
+
+/// Note that a file was opened, for the home page's history.
+///
+/// Recorded here rather than by the renderer patching settings, because the file is only
+/// worth remembering once it actually opened, and this keeps the de-duplication and the
+/// cap in one place instead of in whichever page happened to finish last.
+#[tauri::command]
+pub fn record_recent_file(app: AppHandle, path: String) -> Vec<String> {
+    let normalise = |value: &str| value.replace('\\', "/").to_lowercase();
+    let wanted = normalise(&path);
+    let current = settings::load(&app);
+    let mut list: Vec<String> = current
+        .recent_files
+        .into_iter()
+        .filter(|entry| normalise(entry) != wanted)
+        .collect();
+    list.insert(0, path);
+    // Twenty is more than the home page shows and still a short list to rewrite.
+    list.truncate(20);
+    let saved = settings::save(
+        &app,
+        SettingsPatch {
+            recent_files: Some(list),
+            ..Default::default()
+        },
+    );
+    let _ = app.emit("settings:changed", &saved);
+    saved.recent_files
+}
+
 /// Tell the UI whether a show is active.
 pub fn emit_play_state(app: &AppHandle) {
-    let active = app
-        .get_webview_window("main")
-        .and_then(|w| w.is_fullscreen().ok())
-        .unwrap_or(false);
-    let _ = app.emit("play:state", PlayState { active });
+    // A show is what the presenter started, not what the window happens to be doing.
+    let _ = app.emit(
+        "play:state",
+        PlayState {
+            active: presentation_active(),
+        },
+    );
+    emit_window_state(app);
+}
+
+/// Tell the UI how the window is behaving, separately from whether a show is running.
+///
+/// The floating ball's fullscreen button needs the window state; the app's mode switch
+/// needs the presentation state. Reporting one as the other is what made leaving
+/// fullscreen end a show.
+pub fn emit_window_state(app: &AppHandle) {
+    let Some(window) = app.get_webview_window("main") else {
+        return;
+    };
+    let _ = app.emit(
+        "window:state",
+        WindowStateEvent {
+            fullscreen: window.is_fullscreen().unwrap_or(false),
+            maximized: window.is_maximized().unwrap_or(false),
+        },
+    );
 }
 
 // ------------------------------------------------------------------ ink

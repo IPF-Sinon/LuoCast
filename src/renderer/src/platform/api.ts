@@ -123,6 +123,13 @@ export interface PlatformApi {
   enterPlayback(deckId: string, pageIndex: number): Promise<void>
   exitPlayback(): Promise<void>
   onPlayState(cb: (state: { active: boolean }) => void): () => void
+  /**
+   * Subscribe to how the window is behaving, apart from whether a show is running.
+   *
+   * The floating ball's fullscreen button reads this. Polling `isFullscreen()` after a
+   * click guessed at how long the transition would take; the host now says.
+   */
+  onWindowState(cb: (state: { fullscreen: boolean; maximized: boolean }) => void): () => void
   onProgress(cb: (progress: ConvertProgress) => void): () => void
   /**
    * Staged progress while a document opens.
@@ -156,6 +163,16 @@ export interface PlatformApi {
 
   /** Finish the exit the shell asked about. Only meaningful after onCloseRequest. */
   exitApp(): Promise<void>
+
+  /** Restore the window to the default size. Refused while fullscreen. */
+  resetWindowLayout(): Promise<void>
+
+  /**
+   * Note that a file opened, for the home page's history.
+   *
+   * Returns the list as stored, so the caller can render it without another round trip.
+   */
+  recordRecentFile(path: string): Promise<string[]>
 
   // ---- annotations
   loadInk(deckId: string): Promise<InkPage[]>
@@ -194,6 +211,7 @@ export interface PlatformApi {
 /** Event names, identical to the channel names the host emits. */
 const EVENTS = {
   playState: 'play:state',
+  windowState: 'window:state',
   progress: 'deck:progress',
   // Matches OPEN_PROGRESS_EVENT in src-tauri/src/open_progress.rs.
   openProgress: 'deck:open-progress',
@@ -421,6 +439,7 @@ const tauriApi: PlatformApi = {
     call<void>('enter_playback', { deckId, pageIndex }),
   exitPlayback: () => call<void>('exit_playback'),
   onPlayState: (cb) => subscribe<{ active: boolean }>(EVENTS.playState, cb),
+  onWindowState: (cb) => subscribe<{ fullscreen: boolean; maximized: boolean }>(EVENTS.windowState, cb),
   onProgress: (cb) => subscribe<ConvertProgress>(EVENTS.progress, cb),
   onOpenProgress: (cb) => channel<OpenProgress>(EVENTS.openProgress, cb).unsubscribe,
   openProgressChannel: (cb) => channel<OpenProgress>(EVENTS.openProgress, cb),
@@ -428,6 +447,9 @@ const tauriApi: PlatformApi = {
 
   loadInk: (deckId) => call<InkPage[]>('load_ink', { deckId }),
   saveInk: (deckId, pages) => call<void>('save_ink', { deckId, pages }),
+
+  resetWindowLayout: () => call<void>('reset_window_layout'),
+  recordRecentFile: (path) => call<string[]>('record_recent_file', { path }),
 
   getSettings: () => call<AppSettings>('get_settings'),
   setSettings: (patch) => call<AppSettings>('set_settings', { patch }),

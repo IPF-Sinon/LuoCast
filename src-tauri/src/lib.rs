@@ -42,6 +42,8 @@ use tauri::menu::{CheckMenuItem, Menu, MenuItem, PredefinedMenuItem};
 use tauri::tray::{MouseButton, TrayIconBuilder, TrayIconEvent};
 use tauri::{AppHandle, Emitter, Manager, Wry};
 
+use crate::types::WindowState;
+
 /// Whether the tray icon exists.
 ///
 /// Closing the window only hides it when there is a tray to bring it back from. Without
@@ -146,6 +148,8 @@ pub fn run() {
             commands::report_ready,
             commands::get_autostart,
             commands::set_autostart,
+            commands::reset_window_layout,
+            commands::record_recent_file,
             commands::exit_app,
         ])
         .setup(move |app| {
@@ -169,7 +173,15 @@ pub fn run() {
             // hidden until the geometry is settled makes the first visible frame the correct
             // one. The show happens at the end of setup, where the silent-launch decision
             // already lived.
-            let saved = settings::load(app.handle()).window;
+            // A launch is only restored at the remembered size when the user keeps that
+            // preference on. Turning it off is how someone gets a predictable window after
+            // the remembered one became inconvenient.
+            let loaded = settings::load(app.handle());
+            let saved = if loaded.remember_window_size {
+                loaded.window
+            } else {
+                WindowState::default()
+            };
             window_state::restore(&window, &saved);
 
             let handle = app.handle().clone();
@@ -221,10 +233,12 @@ pub fn run() {
                     api.prevent_close();
                     let _ = handle.emit("app:close-request", ());
                 }
-                // Leaving fullscreen by any route must put the UI back into preview,
-                // otherwise the chrome stays hidden over a normal window.
+                // The window changing size or focus is a window fact, not a show fact.
+                // Reporting it as a show change is what made leaving fullscreen end a
+                // presentation, and what made a show start because the window happened to
+                // be fullscreen when focus moved.
                 tauri::WindowEvent::Resized(_) | tauri::WindowEvent::Focused(_) => {
-                    commands::emit_play_state(&handle);
+                    commands::emit_window_state(&handle);
                     // The geometry is recorded here as well as on Moved, because resizing
                     // from a corner emits Resized without Moved.
                     if let Some(w) = geometry_handle.get_webview_window("main") {
