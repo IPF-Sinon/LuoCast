@@ -226,6 +226,14 @@ fn deck_id_for(path: &Path) -> String {
     })
 }
 
+/// Whether an extension is the legacy binary workbook format.
+///
+/// .xls and its template/workspace siblings are all one BIFF container; .xlsb is a ZIP of
+/// its own and is not this.
+pub fn is_legacy_xls_ext(ext: &str) -> bool {
+    matches!(ext, "xls" | "xlt" | "xla")
+}
+
 /// Whether an extension names a delimited text table rather than a workbook container.
 pub fn is_delimited_ext(ext: &str) -> bool {
     // Only the two extensions that unambiguously mean "a delimited table". Plain .txt
@@ -303,6 +311,16 @@ fn open_binary(
     // limitation is stated in the report rather than hidden.
     let geometry = if is_ooxml_ext(ext) {
         read_ooxml_geometry(path, &active)
+    } else if is_legacy_xls_ext(ext) {
+        // A .xls keeps its merges and column widths in the binary Workbook stream rather
+        // than in XML parts, so they are read by a small dedicated scanner. Without this
+        // a merged header drew as separate cells and every column came out at the default
+        // width, which is what made real courseware look wrong even with correct values.
+        let found = crate::xls_geometry::read(path, &active);
+        Geometry {
+            merges: found.merges,
+            widths: found.widths,
+        }
     } else {
         Geometry::default()
     };

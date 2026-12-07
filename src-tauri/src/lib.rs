@@ -35,6 +35,7 @@ pub mod spreadsheet;
 pub mod types;
 pub mod updater;
 pub mod window_state;
+pub mod xls_geometry;
 
 /// The version this build reports, from Cargo.toml.
 ///
