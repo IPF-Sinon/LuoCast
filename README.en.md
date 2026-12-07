@@ -21,7 +21,7 @@ with no bundled conversion engine and nothing to download on first use.
 | `.ppt` `.pps` `.pot` | react-pptx (WASM) | The legacy binary package is handed to the parser whole |
 | `.odp` `.otp` | react-pptx (WASM) | Experimental |
 | `.docx` `.docm` `.dotx` | LuoCast native | Paragraph styles, lists, merged table cells, images, pagination, columns and shading |
-| `.xlsx` `.xlsm` `.xltx` `.xls` `.xlt` `.xla` `.csv` `.tsv` | calamine (Rust) | Merged cells, column widths, multiple sheets, automatic GBK decoding |
+| `.xlsx` `.xlsm` `.xltx` `.xls` `.xlt` `.xla` `.csv` `.tsv` | calamine, plus a geometry reader | Merged cells, column widths, multiple sheets, automatic GBK decoding; a legacy `.xls` keeps its merges and widths, read from the binary stream |
 | `.pdf` | Native | Streaming render through pdf.js with Range requests |
 
 The format is decided by **what the file contains**, with the extension used only as a
@@ -161,6 +161,17 @@ The parser refuses presentations over 100 MB by default, and a classroom deck wi
 embedded video passes that easily. LuoCast raises the ceiling to the file's own size: a
 277 MB deck (video plus three embedded font families) opens in about thirty seconds,
 because the embedded media is never decoded.
+
+## Updates
+
+Settings → Updates checks on demand, or at launch if you leave that on. It tells you whether a
+newer release exists and where to download it. It does **not** replace the running program:
+that needs a signed manifest and a replacement helper, and an updater that is wrong cannot
+fix itself with a later release. That path stays off until it has been exercised on Windows
+with a provisioned signing key.
+
+An update mirror may be configured. It replaces the request address only; it does not change
+which repository the answer describes.
 
 ## Known limitations
 
