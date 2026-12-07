@@ -316,12 +316,16 @@ export function HomeView({
                 // logical ones. Without this division the badge drifts away from the cursor
                 // by exactly the display scale — barely on a 100% screen, wildly on a 150%
                 // laptop, which is what made it look like it was pointing at nothing.
+                // Centred on the pointer: translate3d puts the element's top-left corner
+                // at the cursor, and the second translate pulls the badge back by half its
+                // own size so the bun itself is under the point. Without it the art hangs
+                // down and to the right, which reads as the badge lagging the cursor.
                 transform:
                   'translate3d(' +
                   pointer.x / (window.devicePixelRatio || 1) +
                   'px, ' +
                   pointer.y / (window.devicePixelRatio || 1) +
-                  'px, 0)'
+                  'px, 0) translate(-50%, -50%)'
               }}
             >
               {badge ? (
