@@ -596,6 +596,29 @@
   height: 100%;
 }
 
+/* Wheel zoom. Every stage child is scaled from its centre, so zooming keeps the middle of
+   the page where the reader was looking instead of pushing it off the edge. */
+.stage-wrap > * {
+  transform: scale(var(--stage-zoom, 1));
+  transform-origin: center center;
+}
+
+/* The pill reports the zoom and resets it, so it must not be scaled with the page. */
+.stage-wrap > .stage-zoom-pill {
+  position: absolute;
+  right: 16px;
+  bottom: 16px;
+  z-index: 3;
+  transform: none;
+  padding: 4px 10px;
+  font-size: calc(var(--ui-font-size) * 0.786);
+  color: var(--text-muted);
+  background: var(--bg-panel);
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  cursor: pointer;
+}
+
 /* Scale a native slide down to fit the stage without changing its layout. */
 .stage-wrap .pptx-slide {
   max-width: 100%;

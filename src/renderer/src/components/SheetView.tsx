@@ -239,7 +239,15 @@ export function SheetView(props: SheetViewProps) {
       <div className="xls-sheet-grid-wrap">
         <div className="xls-sheet-header" style={{ height: HEADER_HEIGHT }}>
           <div className="xls-sheet-header-corner" style={{ width: GUTTER, minWidth: GUTTER }} />
-          <div className="xls-sheet-header-clip" style={{ flex: 1, minWidth: 0, overflow: 'hidden' }}>
+          {/* Fills the strip to the right of the last column, so a sheet narrower than
+              the window does not leave the frozen band stopping halfway across. */}
+          <div className="xls-sheet-header-filler" aria-hidden="true" />
+          <div
+            className="xls-sheet-header-clip"
+            // Ordered after the filler in the flex line: the filler sits at the end of the
+            // strip even though it is declared before it.
+            style={{ flex: '0 0 auto', minWidth: 0, overflow: 'hidden', order: 2 }}
+          >
             <div
               className="xls-sheet-header-cells"
               ref={headerCellsRef}
@@ -271,6 +279,8 @@ export function SheetView(props: SheetViewProps) {
                 </div>
               ))}
             </div>
+            {/* Outside the translated strip, so it stays put while the numbers scroll. */}
+            <div className="xls-sheet-gutter-filler" aria-hidden="true" />
           </div>
 
           <div className="xls-sheet-scroller" ref={scrollerRef} onScroll={syncScroll}>

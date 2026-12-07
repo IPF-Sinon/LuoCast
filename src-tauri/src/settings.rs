@@ -88,6 +88,12 @@ pub fn apply_patch(current: &mut AppSettings, patch: SettingsPatch) {
             current.toolbar_theme_color = v;
         }
     }
+    if let Some(v) = patch.show_start_mode {
+        current.show_start_mode = v;
+    }
+    if let Some(v) = patch.show_open_external {
+        current.show_open_external = v;
+    }
     if let Some(v) = patch.update_auto_check {
         current.update_auto_check = v;
     }
@@ -213,6 +219,19 @@ pub fn parse_settings(value: &serde_json::Value) -> AppSettings {
     }
     if let Some(v) = value.get("palmThreshold").and_then(|v| v.as_u64()) {
         out.palm_threshold = (v as u32).clamp(16, 80);
+    }
+    if let Some(v) = value.get("showStartMode").and_then(|v| v.as_str()) {
+        out.show_start_mode = match v {
+            "prefer-start" => crate::types::ShowStartMode::PreferStart,
+            "here-only" => crate::types::ShowStartMode::HereOnly,
+            "start-only" => crate::types::ShowStartMode::StartOnly,
+            "prefer-here" => crate::types::ShowStartMode::PreferHere,
+            // An unknown value keeps the default rather than failing the whole file.
+            _ => out.show_start_mode,
+        };
+    }
+    if let Some(v) = value.get("showOpenExternal").and_then(|v| v.as_bool()) {
+        out.show_open_external = v;
     }
     if let Some(v) = value.get("updateAutoCheck").and_then(|v| v.as_bool()) {
         out.update_auto_check = v;

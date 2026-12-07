@@ -69,6 +69,8 @@
 
 .xls-sheet-gutter {
   flex: none;
+  display: flex;
+  flex-direction: column;
   overflow: hidden;
   background: var(--bg-panel-soft);
   border-right: 1px solid #d4d8de;
@@ -276,6 +278,22 @@
    letters stay above their columns without the header itself scrolling away. */
 .xls-sheet-header-clip {
   overflow: hidden;
+}
+
+/* The frozen bands span the window, not just the columns and rows that hold data: a sheet
+   eight columns wide used to leave the header stopping in the middle of the screen. */
+.xls-sheet-header-filler {
+  order: 3;
+  flex: 1 1 auto;
+  min-width: 0;
+  background: var(--bg-panel-soft);
+  border-left: 1px solid #e3e6ea;
+}
+
+.xls-sheet-gutter-filler {
+  flex: 1 1 auto;
+  min-height: 0;
+  background: var(--bg-panel-soft);
 }
 
 .xls-sheet-header-cells {

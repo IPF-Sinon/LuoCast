@@ -92,6 +92,10 @@ export interface AppSettings {
   rememberWindowSize: boolean
   /** How opaque the side paging rail is, 30..100 as a percentage. */
   sideNavOpacity: number
+  /** Which "start the show" offer the preview footer makes. */
+  showStartMode: ShowStartMode
+  /** Whether the preview shows a button that opens the file in another program. */
+  showOpenExternal: boolean
   /** Whether a launch quietly asks whether a newer release exists. */
   updateAutoCheck: boolean
   /** An HTTPS base URL that proxies the release API, or empty for GitHub itself. */
@@ -107,6 +111,16 @@ export interface AppSettings {
   /** When the side paging buttons get out of the way during a show. */
   sideNavAutoHide: AutoHideConfig
 }
+
+/**
+ * What the preview footer offers for starting a show.
+ *
+ * - prefer-here  both, with "from this page" as the primary
+ * - prefer-start both, with "from the beginning" as the primary
+ * - here-only    only "from this page"
+ * - start-only   only "from the beginning"
+ */
+export type ShowStartMode = 'prefer-here' | 'prefer-start' | 'here-only' | 'start-only'
 
 /** What an update check found, as the settings sheet shows it. */
 export interface UpdateStatus {

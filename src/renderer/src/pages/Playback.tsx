@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import type { MouseEvent as ReactMouseEvent, ReactNode } from 'react'
+import type { MouseEvent as ReactMouseEvent, ReactNode, WheelEvent as ReactWheelEvent } from 'react'
 import type { AutoHideConfig, CategoryBinding, InkPage, InkStroke } from '@shared/types'
 import {
   DEFAULT_SIDE_NAV_AUTO_HIDE,
@@ -123,6 +123,8 @@ export default function PlaybackPage() {
    * whether it is on screen.
    */
   const [magnifierOn, setMagnifierOn] = useState(false)
+  /** Where the right-click menu is, in client coordinates. */
+  const [menuAt, setMenuAt] = useState<{ x: number; y: number } | null>(null)
   const [keepToolbar, setKeepToolbar] = useState(true)
   const [inkOnExit, setInkOnExit] = useState<'ask' | 'keep' | 'discard'>('ask')
   const [exitPrompt, setExitPrompt] = useState(false)
@@ -520,6 +522,11 @@ export default function PlaybackPage() {
           state.prev()
           return
         case 'Escape':
+          // The menu is the most recent thing opened, so it goes first.
+          if (state.menuOpen) {
+            state.closeMenu()
+            return
+          }
           if (state.ballOpen) {
             setBallOpen(false)
             return
@@ -882,7 +889,9 @@ export default function PlaybackPage() {
     undoBoard: () => {},
     exitShow,
     exitNow,
-    tab
+    tab,
+    menuOpen: false,
+    closeMenu: () => {}
   })
   stateRef.current = {
     next,
@@ -894,7 +903,9 @@ export default function PlaybackPage() {
     undoBoard: () => undoBoardRef.current(),
     exitShow,
     exitNow,
-    tab
+    tab,
+    menuOpen: menuAt !== null,
+    closeMenu: () => setMenuAt(null)
   }
 
   useEffect(() => {
@@ -1002,6 +1013,13 @@ export default function PlaybackPage() {
     useAppStore.getState().setPage(activeTabId, index)
   }
 
+  const onStageContextMenu = (event: ReactMouseEvent<HTMLDivElement>): void => {
+    // The browser's own menu offers "save image" and "back", neither of which is what a
+    // presenter wants in front of a class.
+    event.preventDefault()
+    setMenuAt({ x: event.clientX, y: event.clientY })
+  }
+
   const onStageClick = (event: ReactMouseEvent<HTMLDivElement>): void => {
     if (tool !== 'pointer' || boardOpen || event.defaultPrevented) return
     // Anything interactive owns its click: a slide link, a video's controls, the audio
@@ -1014,11 +1032,37 @@ export default function PlaybackPage() {
     ) {
       return
     }
-    const rect = event.currentTarget.getBoundingClientRect()
-    const position = (event.clientX - rect.left) / rect.width
-    if (position > 0.66) next()
-    else if (position < 0.34) prev()
-    else pokeChrome()
+    // A click on the slide no longer turns the page. Half the slide used to be a "next"
+    // button, which meant pointing at something during a lesson changed the page; the
+    // wheel and the keyboard are the deliberate ways to move.
+    pokeChrome()
+  }
+
+  /**
+   * Wheel paging.
+   *
+   * A trackpad delivers many small deltas per gesture, so the movement is accumulated and
+   * one page turn is spent per threshold. The cooldown stops a single fast flick from
+   * jumping several pages, which is what makes wheel paging usable rather than alarming.
+   */
+  const wheelRef = useRef({ delta: 0, last: 0 })
+  const onStageWheel = (event: ReactWheelEvent<HTMLDivElement>): void => {
+    if (boardOpen || event.ctrlKey) return
+    if (
+      event.target instanceof Element &&
+      event.target.closest('a, [role="link"], video, audio, button, input, .luocast-audio-panel')
+    ) {
+      return
+    }
+    const now = Date.now()
+    if (now - wheelRef.current.last < 320) return
+    wheelRef.current.delta += event.deltaY
+    if (Math.abs(wheelRef.current.delta) < 40) return
+    const forward = wheelRef.current.delta > 0
+    wheelRef.current.delta = 0
+    wheelRef.current.last = now
+    if (forward) next()
+    else prev()
   }
 
   const ratio =
@@ -1127,6 +1171,8 @@ export default function PlaybackPage() {
         <div
           className="slide-wrap"
           onClick={onStageClick}
+          onWheel={onStageWheel}
+          onContextMenu={onStageContextMenu}
           onPointerDown={() => {
             // The same rule as the column: a stroke starting puts the ball away.
             if (tool === 'pen' || tool === 'eraser') collapseBall()
@@ -1260,6 +1306,43 @@ export default function PlaybackPage() {
             />
           ) : null}
         </MagnifierOverlay>
+      ) : null}
+
+      {menuAt ? (
+        <>
+          {/* A full-screen catcher, so any click outside the menu closes it — including a
+              click that would otherwise turn the page behind it. */}
+          <div
+            className="stage-menu-catcher"
+            onClick={() => setMenuAt(null)}
+            onContextMenu={(event) => {
+              event.preventDefault()
+              setMenuAt(null)
+            }}
+            role="presentation"
+          />
+          <div
+            className="stage-menu"
+            data-testid="stage-menu"
+            role="menu"
+            style={{ left: menuAt.x, top: menuAt.y }}
+          >
+            <button type="button" role="menuitem" onClick={() => { setMenuAt(null); prev() }}>
+              上一页
+            </button>
+            <button type="button" role="menuitem" onClick={() => { setMenuAt(null); next() }}>
+              下一页
+            </button>
+            <button
+              type="button"
+              role="menuitem"
+              className="stage-menu-end"
+              onClick={() => { setMenuAt(null); exitShow() }}
+            >
+              结束放映
+            </button>
+          </div>
+        </>
       ) : null}
 
       {navPosition === 'side' && !boardOpen ? (

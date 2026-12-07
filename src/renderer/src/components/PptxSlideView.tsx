@@ -108,7 +108,40 @@ export function PptxSlideView({
   highlights
 }: PptxSlideViewProps): React.JSX.Element {
   const renderedSlide = useRef<{ index: number; element: HTMLElement } | null>(null)
+  const stageRef = useRef<HTMLDivElement | null>(null)
   const [runHighlights, setRunHighlights] = useState<HighlightRun[]>([])
+
+  /**
+   * The zoom to draw at, computed from the box this view was given.
+   *
+   * The library's own fit measures its viewport, and at a window the size of the screen
+   * that measurement came out larger than the stage — so the slide was drawn too wide and
+   * clipped on the right. The scale is arithmetic on a box we can see, and the box is
+   * watched, so a window resize or a fullscreen transition re-fits instead of relying on
+   * the viewer noticing.
+   */
+  const [zoomPercent, setZoomPercent] = useState<number | null>(null)
+
+  useLayoutEffect(() => {
+    const element = stageRef.current
+    if (!element || !presentation) return
+    const size = presentation.document?.size
+    const emuPerPx = 914400 / 96
+    const naturalWidth = (size?.widthEmu ?? 0) / emuPerPx
+    const naturalHeight = (size?.heightEmu ?? 0) / emuPerPx
+    if (!(naturalWidth > 0) || !(naturalHeight > 0)) return
+    const measure = (): void => {
+      const box = element.getBoundingClientRect()
+      if (box.width < 8 || box.height < 8) return
+      const factor = Math.min(box.width / naturalWidth, box.height / naturalHeight)
+      // Rounded so a sub-pixel change does not re-render the slide.
+      setZoomPercent(Math.round(factor * 1000) / 10)
+    }
+    measure()
+    const observer = new ResizeObserver(measure)
+    observer.observe(element)
+    return () => observer.disconnect()
+  }, [presentation, slide.index])
 
   // The library does not parse a:highlight, so the slide part is scanned for it. This is
   // what stops page 44's white-on-highlight answer from being white on white.
@@ -260,6 +293,10 @@ export function PptxSlideView({
     if (rendered?.index === slide.index) {
       rendered.element.style.visibility = ''
       applyOverlay(rendered.element)
+    } else if (rendered && onNavigateSlide) {
+      // Nothing to show yet for this index. Keeping the stale page hidden is the point:
+      // it belongs to another slide.
+      rendered.element.style.visibility = 'hidden'
     }
   })
 
@@ -275,6 +312,7 @@ export function PptxSlideView({
 
   return (
     <div
+      ref={stageRef}
       className="pptx-stage pptx-rpv-stage"
       data-testid="pptx-slide-rpv"
       onDoubleClick={onDoubleClick}
@@ -286,7 +324,10 @@ export function PptxSlideView({
       <ReactPptxViewer
         source={presentation}
         mode="slide"
-        zoom="fit-page"
+        // A number once the box has been measured, so the fit is ours and does not depend
+        // on the viewer's viewport reading. "fit-page" stays as the value before the first
+        // measurement, which is a frame at most.
+        zoom={zoomPercent === null ? 'fit-page' : zoomPercent}
         slideIndex={slide.index}
         showThumbnails={false}
         showToolbar={false}
@@ -297,10 +338,17 @@ export function PptxSlideView({
         }}
         onSlideRendered={(index, element) => {
           renderedSlide.current = { index, element }
-          // Apply before the first paint. A hyperlink can render a different page before
-          // the viewer notifies the host; keep it hidden until its own timing is active.
-          if (index === slide.index) applyOverlay(element)
-          else if (onNavigateSlide) element.style.visibility = 'hidden'
+          if (index === slide.index) {
+            // The element is reused across slides, so a previous page may have left it
+            // hidden while the viewer caught up. Clearing it here — not only in the layout
+            // effect — is what stops a correct render from sitting invisible: the effect
+            // runs when this component re-renders, and for a slide with no highlights that
+            // can be seconds after the paint that mattered.
+            element.style.visibility = ''
+            applyOverlay(element)
+          } else if (onNavigateSlide) {
+            element.style.visibility = 'hidden'
+          }
         }}
         fonts={VIEWER_FONTS}
         // The size is stated here as well as in the stylesheet because this element is a

@@ -168,6 +168,9 @@ export interface PlatformApi {
   /** Restore the window to the default size. Refused while fullscreen. */
   resetWindowLayout(): Promise<void>
 
+  /** Open a file with whatever program the system associates with it. */
+  openPathExternally(path: string): Promise<void>
+
   /**
    * Note that a file opened, for the home page's history.
    *
@@ -457,6 +460,7 @@ const tauriApi: PlatformApi = {
   saveInk: (deckId, pages) => call<void>('save_ink', { deckId, pages }),
 
   resetWindowLayout: () => call<void>('reset_window_layout'),
+  openPathExternally: (path) => call<void>('open_path_externally', { path }),
   recordRecentFile: (path) => call<string[]>('record_recent_file', { path }),
   getUpdateStatus: () => call<UpdateStatus>('get_update_status'),
   checkForUpdates: () => call<UpdateStatus>('check_for_updates'),

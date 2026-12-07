@@ -696,6 +696,20 @@ pub fn open_update_page(app: AppHandle) -> Result<(), String> {
     opener::open(&status.url).map_err(|e| e.to_string())
 }
 
+/// Open a file with whatever program the system associates with it.
+///
+/// Used by the "open with WPS" button: the association is the user's choice, and picking
+/// a program by name would guess at an installation path. The path has to exist, because
+/// this is handed to the shell.
+#[tauri::command]
+pub fn open_path_externally(path: String) -> Result<(), String> {
+    let target = std::path::Path::new(&path);
+    if !target.is_file() {
+        return Err("文件不存在".into());
+    }
+    opener::open(target).map_err(|e| e.to_string())
+}
+
 /// Tell the UI whether a show is active.
 pub fn emit_play_state(app: &AppHandle) {
     // A show is what the presenter started, not what the window happens to be doing.

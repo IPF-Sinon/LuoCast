@@ -6,6 +6,7 @@ import type {
   CategoryBinding,
   DocumentCategory,
   ReaderBackground,
+  ShowStartMode,
   UiFontSize,
   UpdateStatus
 } from '@shared/types'
@@ -601,6 +602,45 @@ export function SettingsSheet({ open, onClose, onSaved }: SettingsSheetProps) {
                 value={settings?.sideNavOpacity ?? 60}
                 disabled={busy || !settings}
                 onChange={(e) => void patch({ sideNavOpacity: Number(e.target.value) })}
+              />
+            </div>
+          </div>
+          <div className="sheet-row" data-section="general">
+            <div>
+              <label htmlFor="start-mode">开始放映按钮</label>
+              <p className="sheet-hint">右下角默认提供哪些放映入口</p>
+            </div>
+            <div className="sheet-actions">
+              <select
+                id="start-mode"
+                className="sheet-select"
+                data-testid="start-mode"
+                value={settings?.showStartMode ?? 'prefer-here'}
+                disabled={busy || !settings}
+                onChange={(e) =>
+                  void patch({ showStartMode: e.target.value as ShowStartMode })
+                }
+              >
+                <option value="prefer-here">优先从当前页</option>
+                <option value="prefer-start">优先从头开始</option>
+                <option value="here-only">仅当前页开始</option>
+                <option value="start-only">仅从头开始</option>
+              </select>
+            </div>
+          </div>
+          <div className="sheet-row" data-section="general">
+            <div>
+              <label htmlFor="open-external">显示「使用 WPS 打开」</label>
+              <p className="sheet-hint">在放映按钮左侧，用系统关联的程序打开本文件</p>
+            </div>
+            <div className="sheet-actions">
+              <input
+                id="open-external"
+                type="checkbox"
+                data-testid="open-external-toggle"
+                checked={settings?.showOpenExternal ?? false}
+                disabled={busy || !settings}
+                onChange={(e) => void patch({ showOpenExternal: e.target.checked })}
               />
             </div>
           </div>

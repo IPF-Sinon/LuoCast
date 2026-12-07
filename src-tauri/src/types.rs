@@ -129,6 +129,13 @@ pub struct AppSettings {
     pub remember_window_size: bool,
     /// How opaque the side paging rail is, 30..100 as a percentage.
     pub side_nav_opacity: u32,
+    /// Which "start the show" offer the preview footer makes.
+    pub show_start_mode: ShowStartMode,
+    /// Whether the preview shows a button that opens the file in its associated program.
+    ///
+    /// Off by default: most readers never want it, and it is a second way to leave the app
+    /// sitting next to the one that matters.
+    pub show_open_external: bool,
     /// Whether a launch quietly asks whether a newer release exists.
     pub update_auto_check: bool,
     /// An HTTPS base URL that proxies the GitHub release API, or empty for GitHub itself.
@@ -301,6 +308,26 @@ pub const DEFAULT_THEME_COLOR: &str = "#66CCFF";
 ///
 /// 82% is the value the stylesheet used before it was adjustable: opaque enough to read
 /// against a slide, translucent enough that the deck still shows through.
+/// What the preview offers when a show is about to start.
+///
+/// A presenter either always starts where they are — checking one page before class — or
+/// always from the beginning. "Prefer" offers both with one of them primary; "only" hides
+/// the other, because a button that is never pressed is a button in the way.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum ShowStartMode {
+    PreferHere,
+    PreferStart,
+    HereOnly,
+    StartOnly,
+}
+
+impl Default for ShowStartMode {
+    fn default() -> Self {
+        Self::PreferHere
+    }
+}
+
 pub const DEFAULT_TOOLBAR_OPACITY: u32 = 60;
 
 /// Default opacity of the side paging rail, as a percentage.
@@ -504,6 +531,8 @@ impl Default for AppSettings {
             remember_window_size: true,
             toolbar_opacity: DEFAULT_TOOLBAR_OPACITY,
             side_nav_opacity: DEFAULT_SIDE_NAV_OPACITY,
+            show_start_mode: ShowStartMode::default(),
+            show_open_external: false,
             update_auto_check: true,
             update_mirror: String::new(),
             ui_font_size: UiFontSize::default(),
@@ -674,6 +703,8 @@ pub struct SettingsPatch {
     pub remember_window_size: Option<bool>,
     pub side_nav_opacity: Option<u32>,
     pub update_auto_check: Option<bool>,
+    pub show_open_external: Option<bool>,
+    pub show_start_mode: Option<ShowStartMode>,
     pub update_mirror: Option<String>,
     pub ui_font_size: Option<UiFontSize>,
     pub toolbar_auto_hide: Option<AutoHideConfig>,

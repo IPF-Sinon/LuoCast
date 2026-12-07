@@ -26,7 +26,7 @@ import '../styles/home.css'
 import '../styles/pptx.css'
 import { platform } from '../platform/api'
 import type { HomeCategory } from '../platform/api'
-import type { AppSettings, InkPage } from '@shared/types'
+import type { AppSettings, InkPage, ShowStartMode } from '@shared/types'
 
 export default function PreviewPage({ active = true }: { active?: boolean }) {
   const tabs = useAppStore((s) => s.tabs)
@@ -35,6 +35,11 @@ export default function PreviewPage({ active = true }: { active?: boolean }) {
   const [recent, setRecent] = useState<string[]>([])
 
   const [settingsOpen, setSettingsOpen] = useState(false)
+  /** Which start-show offers the footer makes, and whether the external-open button shows. */
+  const [startMode, setStartMode] = useState<ShowStartMode>('prefer-here')
+  /** Preview zoom, driven by the wheel over the stage. 1 is fit-to-stage. */
+  const [stageZoom, setStageZoom] = useState(1)
+  const [showExternal, setShowExternal] = useState(false)
   const [aboutOpen, setAboutOpen] = useState(false)
   /**
    * A tab waiting on the "keep these annotations?" question.
@@ -517,6 +522,8 @@ export default function PreviewPage({ active = true }: { active?: boolean }) {
       setHome(boot.settings.home)
       setThemeColor(boot.settings.themeColor)
       setBindings(boot.settings.bindings)
+      setStartMode(boot.settings.showStartMode)
+      setShowExternal(boot.settings.showOpenExternal)
       setFullscreen(boot.fullscreen)
       setRecent(boot.settings.recentFiles)
       // Asked in the background, and only when the preference is on. The answer is kept
@@ -732,7 +739,21 @@ export default function PreviewPage({ active = true }: { active?: boolean }) {
           onSelect={(page) => tab && useAppStore.getState().setPage(tab.tabId, page)}
         />
 
-        <div className="stage-wrap">
+        <div
+          className="stage-wrap"
+          data-testid="stage-wrap"
+          style={{ ['--stage-zoom' as string]: String(stageZoom) }}
+          onWheel={(event) => {
+            // Wheel zooms the preview. It used to do nothing here, and the reading column
+            // was the only place a document could be made bigger.
+            if (!tab || tab.status !== 'ready') return
+            event.preventDefault()
+            setStageZoom((current) => {
+              const next = current - event.deltaY * 0.0015
+              return Math.min(3, Math.max(0.5, Math.round(next * 100) / 100))
+            })
+          }}
+        >
           {tab && tab.status === 'ready' ? (
             isNative && isDocx ? (
               // A Word document has no slides: the stage draws the page the pager is
@@ -857,6 +878,19 @@ export default function PreviewPage({ active = true }: { active?: boolean }) {
               </div>
             </div>
           ) : null}
+
+          {/* Only while zoomed: at 100% there is nothing to say and nothing to undo. */}
+          {stageZoom !== 1 ? (
+            <button
+              type="button"
+              className="stage-zoom-pill"
+              data-testid="stage-zoom"
+              title="恢复 100%"
+              onClick={() => setStageZoom(1)}
+            >
+              {Math.round(stageZoom * 100)}%
+            </button>
+          ) : null}
         </div>
       </div>
       )}
@@ -913,25 +947,52 @@ export default function PreviewPage({ active = true }: { active?: boolean }) {
         <div className="topbar-spacer" />
 
         <div className="bottombar-group">
-          <button
-            type="button"
-            className="btn"
-            disabled={!tab || tab.status !== 'ready'}
-            onClick={() => void startShow(false)}
-            data-testid="start-here"
-          >
-            {zh.preview.startFromHere}
-          </button>
-          <button
-            type="button"
-            className="btn btn-primary btn-play"
-            disabled={!tab || tab.status !== 'ready'}
-            onClick={() => void startShow(true)}
-            data-testid="start-show"
-          >
-            <Play size={15} />
-            {zh.preview.startShow}
-          </button>
+          {showExternal ? (
+            <button
+              type="button"
+              className="btn"
+              data-testid="open-external"
+              disabled={!tab}
+              onClick={() => {
+                if (!tab) return
+                void platform()
+                  .openPathExternally(tab.filePath)
+                  .catch(() => undefined)
+              }}
+            >
+              使用 WPS 打开
+            </button>
+          ) : null}
+          {startMode !== 'start-only' ? (
+            <button
+              type="button"
+              className={
+                startMode === 'prefer-here' ? 'btn btn-primary btn-play' : 'btn'
+              }
+              disabled={!tab || tab.status !== 'ready'}
+              onClick={() => void startShow(false)}
+              data-testid="start-here"
+            >
+              {startMode === 'prefer-here' ? <Play size={15} /> : null}
+              {zh.preview.startFromHere}
+            </button>
+          ) : null}
+          {startMode !== 'here-only' ? (
+            <button
+              type="button"
+              className={
+                startMode === 'prefer-start' || startMode === 'start-only'
+                  ? 'btn btn-primary btn-play'
+                  : 'btn'
+              }
+              disabled={!tab || tab.status !== 'ready'}
+              onClick={() => void startShow(true)}
+              data-testid="start-show"
+            >
+              {startMode !== 'prefer-here' ? <Play size={15} /> : null}
+              {zh.preview.startShow}
+            </button>
+          ) : null}
         </div>
       </footer>
       )}
@@ -948,6 +1009,8 @@ export default function PreviewPage({ active = true }: { active?: boolean }) {
             setHome(settings.home)
             setThemeColor(settings.themeColor)
             setBindings(settings.bindings)
+            setStartMode(settings.showStartMode)
+            setShowExternal(settings.showOpenExternal)
           })()
         }}
       />
