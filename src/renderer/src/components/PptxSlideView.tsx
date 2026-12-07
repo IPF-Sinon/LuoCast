@@ -131,9 +131,13 @@ export function PptxSlideView({
     const naturalHeight = (size?.heightEmu ?? 0) / emuPerPx
     if (!(naturalWidth > 0) || !(naturalHeight > 0)) return
     const measure = (): void => {
-      const box = element.getBoundingClientRect()
-      if (box.width < 8 || box.height < 8) return
-      const factor = Math.min(box.width / naturalWidth, box.height / naturalHeight)
+      // clientWidth/Height are LAYOUT pixels: they ignore any transform an ancestor applies
+      // for the reader's own zoom. Measuring the bounding rect picked that zoom up as if it
+      // were the stage's size, so zooming the preview also changed the slide's own fit.
+      const width = element.clientWidth
+      const height = element.clientHeight
+      if (width < 8 || height < 8) return
+      const factor = Math.min(width / naturalWidth, height / naturalHeight)
       // Rounded so a sub-pixel change does not re-render the slide.
       setZoomPercent(Math.round(factor * 1000) / 10)
     }

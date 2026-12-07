@@ -81,23 +81,49 @@ export default function App() {
       // How opaque the floating chrome is. Written as a 0..1 alpha because that is what
       // the stylesheet's color-mix expressions multiply, and clamped here so a bad stored
       // value cannot make the bar invisible.
-      // The setting is a percentage of opacity, but it cannot map straight onto the alpha
-      // of the tinted surface: at 30% a bar drawn at 0.3 alpha over a slide is unreadable,
-      // and "0%" would erase the control entirely. The surface therefore walks a range that
-      // keeps text legible at the low end and reaches fully opaque at the high end.
+      // The setting maps straight onto the background alpha. It used to be raised
+      // internally, and the tint was mixed in as an opaque colour on top, so the bar came
+      // out far more solid than the number said. What the slider shows is now what the
+      // background is; the text and icons keep their own full opacity.
       const opacity = Number(settings.toolbarOpacity)
       const percent = Number.isFinite(opacity) ? Math.min(100, Math.max(30, opacity)) : 60
-      // 30% maps to a surface that is still readable (0.45) and 100% to fully opaque, so
-      // the whole slider does something instead of bottoming out at a legibility floor.
-      const surface = 0.45 + ((percent - 30) / 70) * 0.55
-      document.documentElement.style.setProperty('--toolbar-surface', String(surface))
+      document.documentElement.style.setProperty('--toolbar-surface', String(percent / 100))
+
+      /**
+       * The chrome backgrounds, pre-blended.
+       *
+       * A CSS color-mix of an OPAQUE accent with a translucent dark makes the result more
+       * opaque than the setting says: the accent contributes its own full alpha, so 60%
+       * became ~69% and read as a solid bar. Blending the colour here and writing the alpha
+       * once is what makes the slider mean what it shows.
+       */
+      const accentRgb = hexToRgb(settings.toolbarThemeColor || settings.themeColor || '#66CCFF')
+      const dark = { r: 18, g: 22, b: 30 }
+      const white = { r: 255, g: 255, b: 255 }
+      const alpha = percent / 100
+      const root = document.documentElement.style
+      root.setProperty('--bar-bg', rgba(dark, alpha))
+      root.setProperty('--toolbar-bg', rgba(mix(accentRgb, dark, 0.22), alpha))
+      root.setProperty('--toolbar-bg-strong', rgba(mix(accentRgb, dark, 0.34), alpha))
+      root.setProperty(
+        '--toolbar-bg-hover',
+        rgba(mix(accentRgb, dark, 0.42), Math.min(1, alpha + 0.08))
+      )
+
       // The side rail keeps its own value so it can be lighter than the ball; the same
       // clamp applies so a bad stored number cannot make it disappear.
       const sideRaw = Number(settings.sideNavOpacity)
       const sidePercent = Number.isFinite(sideRaw) ? Math.min(100, Math.max(30, sideRaw)) : 60
       document.documentElement.style.setProperty(
         '--side-nav-surface',
-        String(0.45 + ((sidePercent - 30) / 70) * 0.55)
+        String(sidePercent / 100)
+      )
+      const sideAlpha = sidePercent / 100
+      const rootStyle = document.documentElement.style
+      rootStyle.setProperty('--side-nav-bg', rgba(mix(accentRgb, white, 0.18), sideAlpha))
+      rootStyle.setProperty(
+        '--side-nav-bg-hover',
+        rgba(mix(accentRgb, white, 0.3), Math.min(1, sideAlpha + 0.08))
       )
       // The base size every text rule in the stylesheet is derived from. Written as a
       // px value because that is what those rules expect to multiply and add to; an
@@ -126,3 +152,28 @@ export default function App() {
 }
 
 const PlaybackLazy = lazy(() => import('./pages/Playback'))
+
+/** A #rrggbb colour as channels, or the theme's blue when the value is not one. */
+function hexToRgb(value: string): { r: number; g: number; b: number } {
+  const match = /^#([0-9a-f]{6})$/i.exec(value.trim())
+  if (!match) return { r: 102, g: 204, b: 255 }
+  const number = parseInt(match[1], 16)
+  return { r: (number >> 16) & 255, g: (number >> 8) & 255, b: number & 255 }
+}
+
+/** Linear blend from `toward` to `target` by `weight`, used for the chrome tint. */
+function mix(
+  toward: { r: number; g: number; b: number },
+  target: { r: number; g: number; b: number },
+  weight: number
+): { r: number; g: number; b: number } {
+  return {
+    r: Math.round(toward.r * weight + target.r * (1 - weight)),
+    g: Math.round(toward.g * weight + target.g * (1 - weight)),
+    b: Math.round(toward.b * weight + target.b * (1 - weight))
+  }
+}
+
+function rgba(color: { r: number; g: number; b: number }, alpha: number): string {
+  return 'rgba(' + color.r + ', ' + color.g + ', ' + color.b + ', ' + alpha + ')'
+}

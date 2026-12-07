@@ -9,6 +9,9 @@
 /** What a cell holds, which decides its alignment and weight. */
 export type SheetCellKind = 'number' | 'date' | 'text' | 'bool'
 
+/** The same set, under the name the view uses for a cell's kind. */
+export type SheetKind = SheetCellKind
+
 export interface SheetCell {
   /** Zero-based column index within the sheet, not within the returned window. */
   col: number
@@ -37,6 +40,12 @@ export interface ColWidth {
   width: number
 }
 
+/** An authored row height, in CSS pixels. */
+export interface RowHeight {
+  row: number
+  height: number
+}
+
 export interface SheetData {
   name: string
   /** Total rows in the sheet, not in this window. */
@@ -50,6 +59,8 @@ export interface SheetData {
   rows: SheetRow[]
   merges: MergedRegion[]
   colWidths: ColWidth[]
+  /** Authored row heights. A row not listed uses the default height. */
+  rowHeights: RowHeight[]
 }
 
 /** How the bytes of a text-format sheet were decoded. */

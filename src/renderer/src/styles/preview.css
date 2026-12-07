@@ -599,8 +599,18 @@
 /* Wheel zoom. Every stage child is scaled from its centre, so zooming keeps the middle of
    the page where the reader was looking instead of pushing it off the edge. */
 .stage-wrap > * {
-  transform: scale(var(--stage-zoom, 1));
+  transform: translate(var(--stage-pan-x, 0px), var(--stage-pan-y, 0px))
+    scale(var(--stage-zoom, 1));
   transform-origin: center center;
+}
+
+/* While zoomed the page is grabbed and moved, so the cursor says so. */
+.stage-wrap[data-zoomed='true'] {
+  cursor: grab;
+}
+
+.stage-wrap[data-zoomed='true']:active {
+  cursor: grabbing;
 }
 
 /* The pill reports the zoom and resets it, so it must not be scaled with the page. */
@@ -708,6 +718,13 @@
 
 /* The reading position. Small, low-contrast, bottom-left: it is a reference, not a control,
    and it must not sit under the floating ball on the other side. */
+/* A spreadsheet fills the workspace: its own header, grid, tabs and status are the whole
+   surface, so nothing else is stacked above or below it. */
+.inline-reader-sheet {
+  display: flex;
+  flex-direction: column;
+}
+
 .inline-reader-badge {
   position: absolute;
   left: 14px;

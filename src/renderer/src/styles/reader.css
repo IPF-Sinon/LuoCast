@@ -96,7 +96,7 @@
   touch-action: none;
   /* Dark frosted bar with a thread of accent along its top edge, which is what reads as
      "this is the mechanism" rather than "this is part of the paper". */
-  background: rgba(28, 32, 40, var(--toolbar-surface, 0.78));
+  background: var(--bar-bg, rgba(28, 32, 40, 0.6));
   backdrop-filter: blur(12px);
   border-top: 1px solid color-mix(in srgb, var(--toolbar-accent, var(--accent)) 55%, transparent);
   border-radius: 0 0 12px 12px;
@@ -231,7 +231,7 @@
   height: 40px;
   padding: 0 6px;
   border-radius: 20px;
-  background: color-mix(in srgb, var(--toolbar-accent, var(--accent)) 22%, rgba(18, 22, 30, var(--toolbar-surface, 0.78)));
+  background: var(--toolbar-bg, rgba(40, 60, 80, 0.6));
   border: 1px solid
     color-mix(in srgb, var(--toolbar-accent, var(--accent)) 36%, rgba(255, 255, 255, 0.22));
   backdrop-filter: blur(16px) saturate(1.4);
@@ -280,7 +280,7 @@
   width: 40px;
   height: 40px;
   border-radius: 20px;
-  background: color-mix(in srgb, var(--toolbar-accent, var(--accent)) 22%, rgba(18, 22, 30, var(--toolbar-surface, 0.78)));
+  background: var(--toolbar-bg, rgba(40, 60, 80, 0.6));
   border: 1px solid
     color-mix(in srgb, var(--toolbar-accent, var(--accent)) 36%, rgba(255, 255, 255, 0.22));
   backdrop-filter: blur(16px) saturate(1.4);
@@ -479,7 +479,7 @@
   /* Tinted from the accent rather than a fixed near-black, so the panel reads as part of
      the application instead of as a system menu dropped on top of it. The same recipe as
      the bottom bar, which is what makes the two look like one surface. */
-  background: color-mix(in srgb, var(--toolbar-accent, var(--accent)) 22%, rgba(18, 22, 30, var(--toolbar-surface, 0.78)));
+  background: var(--toolbar-bg, rgba(40, 60, 80, 0.6));
   border: 1px solid
     color-mix(in srgb, var(--toolbar-accent, var(--accent)) 38%, rgba(255, 255, 255, 0.22));
   backdrop-filter: blur(18px) saturate(1.4);
@@ -626,7 +626,7 @@
   padding: 0;
   border: 1px solid color-mix(in srgb, var(--toolbar-accent, var(--accent)) 45%, rgba(255, 255, 255, 0.5));
   border-radius: 12px;
-  background: color-mix(in srgb, var(--toolbar-accent, var(--accent)) 22%, rgba(255, 255, 255, var(--side-nav-surface, 0.78)));
+  background: var(--side-nav-bg, rgba(240, 244, 250, 0.6));
   backdrop-filter: blur(12px);
   /* Dark text, not white: these tiles sit on a pale tint, where white glyphs vanish. */
   color: #1f2937;
@@ -636,7 +636,7 @@
 }
 
 .side-nav-tile:hover {
-  background: color-mix(in srgb, var(--toolbar-accent, var(--accent)) 34%, rgba(255, 255, 255, min(1, calc(var(--side-nav-surface, 0.78) + 0.08))));
+  background: var(--side-nav-bg-hover, rgba(240, 244, 250, 0.7));
   border-color: color-mix(in srgb, var(--toolbar-accent, var(--accent)) 62%, rgba(255, 255, 255, 0.5));
 }
 
@@ -908,7 +908,7 @@
   border-radius: 50%;
   /* Tinted from the accent rather than a fixed near-black, the same recipe as the bottom
      bar. A grey ball under a themed application reads as a leftover from another program. */
-  background: color-mix(in srgb, var(--toolbar-accent, var(--accent)) 24%, rgba(18, 22, 30, var(--toolbar-surface, 0.78)));
+  background: var(--toolbar-bg, rgba(40, 60, 80, 0.6));
   border: 1px solid
     color-mix(in srgb, var(--toolbar-accent, var(--accent)) 42%, rgba(255, 255, 255, 0.24));
   backdrop-filter: blur(18px) saturate(1.5);
@@ -922,12 +922,11 @@
 }
 
 .fab-root[data-expanded='false'] .fab-ball {
-  /* Full size and nearly opaque at rest. The ball used to shrink to 52% and drop to 55%
-     opacity, which on top of the old off-screen tuck made it all but invisible — three
-     separate reductions of the same control, none of which was enough on its own to be the
-     obvious culprit. */
+  /* Full size at rest, and no whole-element fade: that 0.94 sat on top of the background
+     alpha, so the ball at rest was always more opaque than the setting said. The background
+     is now the only thing the opacity setting controls. */
   transform: scale(1);
-  opacity: 0.94;
+  opacity: 1;
 }
 
 .fab-root[data-expanded='false'] .fab-ball:hover,
@@ -938,7 +937,7 @@
   /* Hover, focus and the expanded state all read as "this is live", so they share one
      stronger tint. Keeping the base rule themed but leaving this one grey was the trap:
      the ball only ever showed its grey version while the pointer was near it. */
-  background: color-mix(in srgb, var(--toolbar-accent, var(--accent)) 34%, rgba(18, 22, 30, var(--toolbar-surface, 0.78)));
+  background: var(--toolbar-bg-strong, rgba(40, 60, 80, 0.6));
 }
 
 .fab-root[data-dragging='true'] .fab-ball {
@@ -1005,7 +1004,9 @@
 .fab-item:disabled {
   opacity: 1;
   color: rgba(255, 255, 255, 0.38);
-  background: rgba(18, 22, 30, 0.28);
+  /* The same background as any other button: disabled is said with the icon, so the
+     surface keeps following the opacity setting. */
+  background: var(--toolbar-bg, rgba(40, 60, 80, 0.6));
   filter: grayscale(0.5);
   cursor: default;
 }
@@ -1105,7 +1106,7 @@
   width: 38px;
   height: 38px;
   border-radius: 50%;
-  background: color-mix(in srgb, var(--toolbar-accent, var(--accent)) 24%, rgba(18, 22, 30, var(--toolbar-surface, 0.78)));
+  background: var(--toolbar-bg, rgba(40, 60, 80, 0.6));
   border: 1px solid
     color-mix(in srgb, var(--toolbar-accent, var(--accent)) 40%, rgba(255, 255, 255, 0.22));
   backdrop-filter: blur(14px) saturate(1.4);
@@ -1115,21 +1116,25 @@
 }
 
 .fab-item-arc:hover:not(:disabled) {
-  background: color-mix(in srgb, var(--toolbar-accent, var(--accent)) 40%, rgba(18, 22, 30, min(1, calc(var(--toolbar-surface, 0.78) + 0.12))));
+  background: var(--toolbar-bg-hover, rgba(40, 60, 80, 0.7));
   border-color: var(--toolbar-accent-border);
   color: #fff;
 }
 
+/* Selected is a colour and a border, not an opaque disc.
+   Filling it with the solid accent made the active tool the one button the opacity setting
+   did not apply to — right next to its neighbours, which followed it. */
 .fab-item-arc[data-active='true'] {
-  background: var(--toolbar-accent);
-  border-color: var(--toolbar-accent);
+  background: var(--toolbar-bg-strong, rgba(40, 60, 80, 0.6));
+  border-color: var(--toolbar-accent-border, var(--toolbar-accent));
+  box-shadow: inset 0 0 0 1px var(--toolbar-accent, var(--accent));
   color: #fff;
 }
 
 .fab-item-arc:disabled {
   opacity: 1;
   color: rgba(255, 255, 255, 0.38);
-  background: rgba(18, 22, 30, 0.28);
+  background: var(--toolbar-bg, rgba(40, 60, 80, 0.6));
   filter: grayscale(0.5);
   cursor: default;
 }

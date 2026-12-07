@@ -38,13 +38,31 @@ const BOF: u16 = 0x0809;
 const BOUNDSHEET: u16 = 0x0085;
 const COLINFO: u16 = 0x007d;
 const MERGEDCELLS: u16 = 0x00e5;
+const ROW: u16 = 0x0208;
 
 /// What a worksheet states about its own layout.
 #[derive(Debug, Default, Clone, PartialEq)]
 pub struct XlsGeometry {
     pub merges: Vec<MergedRegion>,
     pub widths: Vec<ColWidth>,
+    /// Authored row heights, in CSS pixels.
+    pub heights: Vec<RowHeight>,
 }
+
+/// One row's height as the file states it.
+#[derive(Debug, Clone, Copy, PartialEq, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RowHeight {
+    pub row: u32,
+    pub height: f64,
+}
+
+/// Twips per CSS pixel.
+///
+/// A twip is 1/20 of a point and a CSS pixel is 1/96 inch, so one pixel is 15 twips. This
+/// is the same conversion the column widths use, kept next to its own use so the two
+/// cannot drift apart.
+pub const TWIPS_PER_PX: f64 = 15.0;
 
 /// Read the geometry of one named sheet, or nothing.
 ///
@@ -361,6 +379,27 @@ fn scan(stream: &[u8], sheet_name: &str) -> XlsGeometry {
                         width: width_px,
                     });
                 }
+            }
+            ROW => {
+                if geometry.heights.len() >= MAX_COLUMNS * 64 {
+                    continue;
+                }
+                let (Some(row), Some(raw)) = (u16_at(data, 0), u16_at(data, 6)) else {
+                    continue;
+                };
+                // The top bit is "not set by the user", so a row without an authored height
+                // is left out and the renderer's default applies.
+                if raw & 0x8000 != 0 {
+                    continue;
+                }
+                let twips = (raw & 0x7fff) as f64;
+                if twips <= 0.0 {
+                    continue;
+                }
+                geometry.heights.push(RowHeight {
+                    row: row as u32,
+                    height: twips / TWIPS_PER_PX,
+                });
             }
             MERGEDCELLS => {
                 let Some(count) = u16_at(data, 0).map(|value| value as usize) else {

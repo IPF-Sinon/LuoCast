@@ -121,9 +121,9 @@ describe('the eraser ring and the ink panels follow the theme', () => {
     expect(body).toMatch(/0 0 0 1\.5px rgba\(255, 255, 255, 0\.92\)/)
   })
 
-  it('tints the pen and eraser panels the same way as the bar', () => {
+  it('takes the panel background from the same chrome colour as the bar', () => {
     const body = ruleBody(readerCss, '.ink-popover')
-    expect(body).toMatch(/background:\s*color-mix\(in srgb, var\(--toolbar-accent, var\(--accent\)\) 22%/)
+    expect(body).toMatch(/background:\s*var\(--toolbar-bg/)
     expect(body).toMatch(/border:\s*1px solid\s+color-mix\(in srgb, var\(--toolbar-accent, var\(--accent\)\) 38%/)
   })
 

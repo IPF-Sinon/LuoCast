@@ -52,7 +52,9 @@ function sparseModel(): SpreadsheetModel {
         { col: 2, width: 70 },
         { col: 3, width: 30 },
         { col: 4, width: 96 }
-      ]
+      ],
+      // Row 1 is authored taller, which is what a real workbook does for a header row.
+      rowHeights: [{ row: 1, height: 44 }]
     }
   }
 }
@@ -98,7 +100,7 @@ describe('the sparse sheet keeps its coordinates', () => {
     const cell = Array.from(host.querySelectorAll<HTMLElement>('.xls-sheet-cell-placed')).find(
       (el) => el.textContent === 'B4'
     )
-    // Row 3 is the fourth row, so its top is 3 x 28 even though row 1 is empty.
+    // Rows 0, 1 (authored 44) and 2 are before row 3: 20 + 44 + 20.
     expect(cell?.style.top).toBe('84px')
   })
 
@@ -106,11 +108,11 @@ describe('the sparse sheet keeps its coordinates', () => {
     const host = await render()
     const merged = host.querySelector<HTMLElement>('.xls-sheet-merged')
     expect(merged).toBeTruthy()
-    // Anchor at C5: 100 + 50 = 150 from the left, 4 x 28 from the top.
+    // Anchor at C5: 100 + 50 = 150 from the left; four rows down is 20 + 44 + 20 + 20.
     expect(merged?.style.left).toBe('150px')
-    expect(merged?.style.top).toBe('112px')
-    // C and D are 70 + 30 wide; two rows are 56 tall.
+    expect(merged?.style.top).toBe('104px')
+    // C and D are 70 + 30 wide; two default rows are 40 tall.
     expect(merged?.style.width).toBe('100px')
-    expect(merged?.style.height).toBe('56px')
+    expect(merged?.style.height).toBe('40px')
   })
 })

@@ -73,63 +73,47 @@ describe('the reader board can be put away', () => {
   })
 })
 
-describe('the ball and its fan follow the theme', () => {
-  it('tints the ball from the accent', () => {
+describe('the chrome follows the theme and the opacity setting', () => {
+  it('takes its background from the pre-blended chrome colour', () => {
+    // The background is blended in App.tsx, where the alpha can be exactly the setting.
+    // A color-mix here of an opaque accent with a translucent dark made every surface more
+    // opaque than the number said, which is what the report was about.
     const body = ruleBody(readerCss, '.fab-ball')
-    expect(body).toMatch(/background:\s*color-mix\(in srgb, var\(--toolbar-accent, var\(--accent\)\) 24%/)
-    expect(body).toMatch(/border:\s*1px solid\s+color-mix\(in srgb, var\(--toolbar-accent, var\(--accent\)\) 42%/)
-    // The rgba in the mix is the base the accent is mixed into, not a hard-coded colour:
-    // what must not appear is a background that is *only* that rgba.
-    expect(body).not.toMatch(/background:\s*rgba\(18, 22, 30, 0\.42\)\s*;/)
+    expect(body).toMatch(/background:\s*var\(--toolbar-bg/)
+    // A border may still be tinted; the BACKGROUND must not be, because that is the part
+    // whose alpha the setting controls.
+    expect(body).not.toMatch(/background:\s*color-mix\(/)
   })
 
-  it('tints the ball while it is live, not only at rest', () => {
-    // The base rule being themed while this one stayed grey was the trap: the ball only
-    // showed its grey version while the pointer was anywhere near it.
-    // This state shares one grouped rule with hover and focus-visible, so the selector has
-    // to be the whole group rather than one arm of it.
-    const group =
-      ".fab-root[data-expanded='false'] .fab-ball:hover,\n" +
-      ".fab-root[data-expanded='false'] .fab-ball:focus-visible,\n" +
-      ".fab-root[data-expanded='true'] .fab-ball"
-    const body = ruleBody(readerCss, group)
-    expect(body).toMatch(/color-mix\(in srgb, var\(--toolbar-accent, var\(--accent\)\) 34%/)
-    // Not the bare grey it used to be.
-    expect(body).not.toMatch(/background:\s*rgba\(18, 22, 30, 0\.66\)\s*;/)
-  })
-
-  it('covers the collapsed-state rule too, not just the base one', () => {
-    // The task called this out and it is the easy miss: a rule scoped to
-    // data-expanded='false' wins over the base rule, so theming only the base leaves the
-    // ball grey in the state it is in almost all the time.
-    const collapsed = ruleBody(readerCss, ".fab-root[data-expanded='false'] .fab-ball")
-    // That rule only adjusts scale and opacity, so it inherits the themed background — which
-    // is correct, and worth asserting rather than assuming.
-    expect(collapsed).not.toMatch(/background:/)
-    // The hover/focus/expanded sibling is the one that does set a background, and it is themed.
-    const hover = ruleBody(readerCss, ".fab-root[data-expanded='false'] .fab-ball:hover,\n.fab-root[data-expanded='false'] .fab-ball:focus-visible,\n.fab-root[data-expanded='true'] .fab-ball")
-    expect(hover).toMatch(/--toolbar-accent/)
-    expect(hover).not.toMatch(/background:\s*rgba\(18, 22, 30, 0\.66\)\s*;/)
-  })
-
-  it('tints the fan buttons from the accent', () => {
-    const body = ruleBody(readerCss, '.fab-item-arc')
-    expect(body).toMatch(/background:\s*color-mix\(in srgb, var\(--toolbar-accent, var\(--accent\)\) 24%/)
-    expect(body).toMatch(/border:\s*1px solid\s+color-mix\(in srgb, var\(--toolbar-accent, var\(--accent\)\) 40%/)
-    expect(body).not.toMatch(/background:\s*rgba\(18, 22, 30, 0\.72\)\s*;/)
-  })
-
-  it('tints them on hover as well', () => {
-    const body = ruleBody(readerCss, '.fab-item-arc:hover:not(:disabled)')
-    expect(body).toMatch(/color-mix\(in srgb, var\(--toolbar-accent, var\(--accent\)\) 40%/)
-    expect(body).not.toMatch(/background:\s*rgba\(28, 34, 46, 0\.88\)\s*;/)
-  })
-
-  it('leaves the active state as the solid accent it already was', () => {
-    // A selected tool is the accent at full strength; that rule was already correct and
-    // theming it further would make "selected" and "hover" look the same.
+  it('gives the selected tool the same surface as its neighbours', () => {
+    // A selected tool used to be the solid accent: the one button the opacity setting did
+    // not reach, sitting right next to buttons that followed it.
     const body = ruleBody(readerCss, ".fab-item-arc[data-active='true']")
-    expect(body).toMatch(/background:\s*var\(--toolbar-accent\)\s*;/)
+    expect(body).not.toMatch(/background:\s*var\(--toolbar-accent\)\s*;/)
+    expect(body).toMatch(/background:\s*var\(--toolbar-bg-strong/)
+    // Selection is still unambiguous: a ring in the accent colour.
+    expect(body).toMatch(/box-shadow/)
+  })
+
+  it('keeps a disabled button on the same surface', () => {
+    // Disabled used a fixed dark fill, so it read as "a different transparency".
+    const body = ruleBody(readerCss, '.fab-item-arc:disabled')
+    expect(body).toMatch(/background:\s*var\(--toolbar-bg/)
+    expect(body).not.toMatch(/background:\s*rgba\(18, 22, 30, 0\.28\)/)
+  })
+
+  it('derives the alpha straight from the setting', () => {
+    // 60% must be 0.6, not a value raised on the way.
+    const app = readCode('src/renderer/src/App.tsx')
+    expect(app).toMatch(/'--toolbar-surface',\s*String\(percent \/ 100\)/)
+    expect(app).toMatch(/'--bar-bg',\s*rgba\(dark, alpha\)/)
+    expect(app).toMatch(/'--toolbar-bg',\s*rgba\(mix\(accentRgb, dark, 0\.22\), alpha\)/)
+  })
+
+  it('does not fade the whole ball on top of the background alpha', () => {
+    // A 0.94 opacity at rest meant the ball was always more opaque than the setting.
+    const collapsed = ruleBody(readerCss, ".fab-root[data-expanded='false'] .fab-ball")
+    expect(collapsed).not.toMatch(/opacity:\s*0\.9/)
   })
 })
 

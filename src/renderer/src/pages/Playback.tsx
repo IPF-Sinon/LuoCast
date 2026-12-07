@@ -1147,7 +1147,28 @@ export default function PlaybackPage() {
         releaseHotZones()
       }}
     >
-      {singleColumn ? (
+      {isSheet && tab?.deckId ? (
+        // A spreadsheet is its own workspace in a show too: the grid scrolls, zooms and
+        // takes ink itself, so it is not laid out as a page in a reading column.
+        <div className="playback-sheet" data-testid="playback-sheet">
+          <SheetView
+            deckId={tab.deckId}
+            path={tab.filePath}
+            api={platform()}
+            pageIndex={pageIndex}
+            onSelectSheet={(sheetIndex) =>
+              activeTabId && useAppStore.getState().setPage(activeTabId, sheetIndex)
+            }
+            strokes={tab.ink.find((page) => page.pageIndex === pageIndex)?.strokes ?? []}
+            drawing={tool === 'pen' || tool === 'eraser'}
+            tool={tool === 'eraser' ? 'eraser' : 'pen'}
+            color={penColor}
+            widthPx={penWidth}
+            onCommitStroke={(stroke) => commitStrokeOn(pageIndex, stroke)}
+            onStrokeStart={collapseBall}
+          />
+        </div>
+      ) : singleColumn ? (
         <SingleColumnView
           category={categoryOf(tab?.filePath ?? '')}
           binding={{ viewMode, toolbarStyle }}

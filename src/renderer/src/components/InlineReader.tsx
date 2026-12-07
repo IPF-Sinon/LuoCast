@@ -168,6 +168,39 @@ export function InlineReader({
 
   const currentStrokes = strokesOf(tab.currentPage)
 
+  /**
+   * A spreadsheet is its own workspace, not a page in a document column.
+   *
+   * It used to go through SingleColumnView like a PDF, which put the grid on a page-shaped
+   * sheet inside an outer scroller: two scrollbars, a paper margin and a large empty band
+   * under a short table, plus the reading badge sitting on top of the sheet tabs. The grid
+   * already owns scrolling, zooming and ink, so it is given the whole area.
+   */
+  if (category === 'xls' && tab.deckId) {
+    return (
+      <div
+        className="inline-reader inline-reader-sheet"
+        data-testid="inline-reader"
+        data-category={category}
+      >
+        <SheetView
+          deckId={tab.deckId}
+          path={tab.filePath}
+          api={platform()}
+          pageIndex={tab.currentPage}
+          onSelectSheet={(index) => useAppStore.getState().setPage(tab.tabId, index)}
+          strokes={currentStrokes}
+          drawing={tool === 'pen' || tool === 'eraser'}
+          tool={tool === 'eraser' ? 'eraser' : 'pen'}
+          color={penColor}
+          widthPx={penWidth}
+          onCommitStroke={(stroke) => commitStroke(tab.currentPage, stroke)}
+          onStrokeStart={() => setExpanded(false)}
+        />
+      </div>
+    )
+  }
+
   return (
     <div className="inline-reader" data-testid="inline-reader" data-category={category}>
       <SingleColumnView

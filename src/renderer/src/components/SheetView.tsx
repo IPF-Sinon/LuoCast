@@ -3,11 +3,18 @@ import type { CSSProperties } from 'react'
 import type { InkStroke } from '@shared/types'
 import { InkLayer } from './InkLayer'
 import { loadSheet, cachedSheet } from '../lib/sheet/registry'
-import type { MergedRegion, SheetSource, SpreadsheetModel } from '../lib/sheet/types'
+import type { MergedRegion, SheetKind, SheetSource, SpreadsheetModel } from '../lib/sheet/types'
+
+/** A cell's text with the kind that decides its alignment. */
+interface SheetCellText {
+  text: string
+  kind: SheetKind
+}
 import '../styles/sheet.css'
 
 /** Default row height and column width, in CSS pixels. */
-const ROW_HEIGHT = 28
+/** Height of a row the file does not size, close to what WPS shows for an empty sheet. */
+const DEFAULT_ROW_HEIGHT = 20
 const COL_WIDTH = 96
 /** Width of the row-number gutter and height of the header row. */
 const GUTTER = 48
@@ -204,19 +211,85 @@ export function SheetView(props: SheetViewProps) {
   const totalWidth = acc
 
   const firstRow = sheet.firstRow
-  const gridHeight = Math.max(ROW_HEIGHT, (sheet.rowCount - firstRow) * ROW_HEIGHT)
 
-  /** Rows that carry data, keyed by absolute index. */
-  const rowsByIndex = new Map<number, Map<number, string>>()
+  /**
+   * Row heights: the file's own, with a default for the rest.
+   *
+   * Kept as a sorted list plus prefix sums of the *difference* from the default, so the
+   * top of any row and the whole grid height are O(log n) without allocating an array the
+   * length of the sheet — a workbook may claim a million rows.
+   */
+  const statedHeights = useMemo(() => {
+    const rows = [...(sheet.rowHeights ?? [])].sort((a, b) => a.row - b.row)
+    const prefix: number[] = []
+    let delta = 0
+    for (const entry of rows) {
+      delta += entry.height - DEFAULT_ROW_HEIGHT
+      prefix.push(delta)
+    }
+    return { rows, prefix, totalDelta: delta }
+  }, [sheet.rowHeights])
+
+  const heightOf = useCallback(
+    (row: number): number => {
+      // A stated height for exactly this row, if any.
+      const { rows } = statedHeights
+      let low = 0
+      let high = rows.length - 1
+      while (low <= high) {
+        const mid = (low + high) >> 1
+        const current = rows[mid].row
+        if (current === row) return rows[mid].height
+        if (current < row) low = mid + 1
+        else high = mid - 1
+      }
+      return DEFAULT_ROW_HEIGHT
+    },
+    [statedHeights]
+  )
+
+  /** Top of a row: the default height for every row before it, plus the stated deltas. */
+  const rowTop = useCallback(
+    (row: number): number => {
+      const { rows, prefix } = statedHeights
+      let low = 0
+      let high = rows.length - 1
+      let extra = 0
+      while (low <= high) {
+        const mid = (low + high) >> 1
+        if (rows[mid].row < row) {
+          extra = prefix[mid]
+          low = mid + 1
+        } else {
+          high = mid - 1
+        }
+      }
+      return (row - firstRow) * DEFAULT_ROW_HEIGHT + extra
+    },
+    [statedHeights, firstRow]
+  )
+
+  const gridHeight = Math.max(
+    DEFAULT_ROW_HEIGHT,
+    (sheet.rowCount - firstRow) * DEFAULT_ROW_HEIGHT + statedHeights.totalDelta
+  )
+
+  /**
+   * Rows that carry data, keyed by absolute index.
+   *
+   * The value KEEPS its kind, not just its text: a number is right-aligned and a date is
+   * centred, which is how a spreadsheet reads. Reducing the cell to a string here threw
+   * that away before the renderer could use it, so every cell came out left-aligned.
+   */
+  const rowsByIndex = new Map<number, Map<number, SheetCellText>>()
   let lastRowWithData = firstRow - 1
   for (const row of sheet.rows) {
-    const cells = new Map<number, string>()
-    for (const cell of row.cells) cells.set(cell.col, cell.text)
+    const cells = new Map<number, SheetCellText>()
+    for (const cell of row.cells) cells.set(cell.col, { text: cell.text, kind: cell.kind })
     rowsByIndex.set(row.row, cells)
     if (row.row > lastRowWithData) lastRowWithData = row.row
   }
 
-  const rowTop = (row: number): number => (row - firstRow) * ROW_HEIGHT
   // Blank rows are kept: a sheet with row 6 empty must still leave row 6's space, and
   // zebra striping only lines up if every row is accounted for.
   const drawnRows = Array.from(
@@ -273,7 +346,7 @@ export function SheetView(props: SheetViewProps) {
                 <div
                   key={row}
                   className="xls-sheet-gutter-cell"
-                  style={{ height: ROW_HEIGHT * zoom }}
+                  style={{ height: heightOf(row) * zoom }}
                 >
                   {row + 1}
                 </div>
@@ -297,7 +370,7 @@ export function SheetView(props: SheetViewProps) {
                     key={'band' + row}
                     className="xls-sheet-band"
                     data-even={row % 2 === 0}
-                    style={{ top: rowTop(row), height: ROW_HEIGHT, width: totalWidth }}
+                    style={{ top: rowTop(row), height: heightOf(row), width: totalWidth }}
                   />
                 ))}
                 {/* Vertical rules, one per drawn column. */}
@@ -314,7 +387,7 @@ export function SheetView(props: SheetViewProps) {
                 {drawnRows.map((row) => {
                   const cells = rowsByIndex.get(row)
                   if (!cells) return null
-                  return Array.from(cells.entries()).map(([col, text]) => {
+                  return Array.from(cells.entries()).map(([col, cell]) => {
                     if (coveredBy(merges, row, col)) return null
                     const left = colLeft.get(col)
                     // A value outside the drawn column range belongs to a column this
@@ -324,11 +397,13 @@ export function SheetView(props: SheetViewProps) {
                     return (
                       <div
                         key={row + ':' + col}
-                        className="xls-sheet-cell xls-sheet-cell-placed"
-                        style={{ left, top: rowTop(row), width, height: ROW_HEIGHT }}
-                        title={text}
+                        className={
+                          'xls-sheet-cell xls-sheet-cell-placed xls-kind-' + cell.kind
+                        }
+                        style={{ left, top: rowTop(row), width, height: heightOf(row) }}
+                        title={cell.text}
                       >
-                        {text}
+                        {cell.text}
                       </div>
                     )
                   })
@@ -344,12 +419,16 @@ export function SheetView(props: SheetViewProps) {
                   if (left === undefined) return null
                   let width = 0
                   for (let col = anchorCol; col <= lastCol; col += 1) width += widthOf(col)
-                  const height = (region.lastRow - anchorRow + 1) * ROW_HEIGHT
-                  const text = rowsByIndex.get(region.firstRow)?.get(region.firstCol) ?? ''
+                  let height = 0
+                  for (let row = anchorRow; row <= region.lastRow; row += 1) height += heightOf(row)
+                  const anchor =
+                    rowsByIndex.get(region.firstRow)?.get(region.firstCol) ??
+                    ({ text: '', kind: 'text' } as SheetCellText)
+                  const text = anchor.text
                   return (
                     <div
                       key={'merge' + region.firstRow + ':' + region.firstCol}
-                      className="xls-sheet-cell xls-sheet-merged"
+                      className={'xls-sheet-cell xls-sheet-merged xls-kind-' + anchor.kind}
                       style={{ left, top: rowTop(anchorRow), width, height }}
                       title={text}
                     >

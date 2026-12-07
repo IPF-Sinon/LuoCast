@@ -100,9 +100,11 @@ describe('the bar is smaller, more transparent and follows the theme', () => {
     expect(end).toMatch(/height:\s*40px\s*;/)
   })
 
-  it('tints its background with the theme colour rather than a fixed grey', () => {
+  it('takes its background from the pre-blended chrome colour', () => {
+    // Blended in App.tsx so the alpha is exactly the opacity setting; a color-mix here
+    // would harden it again.
     const body = ruleBody(readerCss, '.tool-cluster')
-    expect(body).toMatch(/color-mix\(in srgb, var\(--toolbar-accent, var\(--accent\)\) 22%/)
+    expect(body).toMatch(/background:\s*var\(--toolbar-bg/)
     expect(body).toMatch(/backdrop-filter:\s*blur\(16px\) saturate\(1\.4\)/)
   })
 

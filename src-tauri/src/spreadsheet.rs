@@ -26,6 +26,8 @@ use std::path::Path;
 
 use calamine::{open_workbook_auto, Data, Range, Reader, Sheets};
 
+use crate::xls_geometry::RowHeight;
+
 /// Rows returned by one call when the caller does not ask for a window.
 ///
 /// Sized to a tall projector screen: a 1080p window at the default row height shows
@@ -137,6 +139,8 @@ pub struct SheetData {
     /// Column widths the file states. Empty means every column is the default width,
     /// which is what a sheet looks like before anyone resizes a column.
     pub col_widths: Vec<ColWidth>,
+    /// Authored row heights, in CSS pixels. A row not listed uses the renderer's default.
+    pub row_heights: Vec<RowHeight>,
 }
 
 /// A whole workbook, with one sheet's window included.
@@ -320,6 +324,7 @@ fn open_binary(
         Geometry {
             merges: found.merges,
             widths: found.widths,
+            heights: found.heights,
         }
     } else {
         Geometry::default()
@@ -348,6 +353,7 @@ fn is_ooxml_ext(ext: &str) -> bool {
 struct Geometry {
     merges: Vec<MergedRegion>,
     widths: Vec<ColWidth>,
+    heights: Vec<RowHeight>,
 }
 
 /// Read merged regions and column widths out of the OOXML parts.
@@ -369,7 +375,42 @@ fn read_ooxml_geometry(path: &Path, sheet_name: &str) -> Geometry {
     Geometry {
         merges: parse_merged_regions(&xml),
         widths: parse_col_widths(&xml),
+        // An OOXML row height is in points at 96 DPI as a decimal string; a row without an
+        // explicit custom height keeps the renderer's default.
+        heights: parse_row_heights(&xml),
     }
+}
+
+/// Read authored row heights out of a worksheet's `<row>` elements.
+///
+/// `ht` is in points and only meaningful when `customHeight` is set, which is what a
+/// producer writes when the user dragged a row edge. Rows without it are left out so the
+/// default applies, exactly as the .xls path does.
+fn parse_row_heights(xml: &str) -> Vec<RowHeight> {
+    let mut out = Vec::new();
+    for tag in xml.split('<').filter(|tag| tag.starts_with("row ")) {
+        let Some(index) = attribute(tag, "r").and_then(|value| value.parse::<u32>().ok()) else {
+            continue;
+        };
+        if attribute(tag, "customHeight").as_deref() != Some("1") {
+            continue;
+        }
+        let Some(points) = attribute(tag, "ht").and_then(|value| value.parse::<f64>().ok()) else {
+            continue;
+        };
+        if !(points > 0.0) {
+            continue;
+        }
+        out.push(RowHeight {
+            // OOXML row numbers are one-based.
+            row: index.saturating_sub(1),
+            height: (points * 96.0 / 72.0 * 100.0).round() / 100.0,
+        });
+        if out.len() >= 65_536 {
+            break;
+        }
+    }
+    out
 }
 
 /// Resolve a sheet name to its worksheet part, through the workbook relationships.
@@ -625,6 +666,7 @@ fn window_of(
         rows,
         merges,
         col_widths: geometry.widths.clone(),
+        row_heights: geometry.heights.clone(),
     };
     (sheet, last_row < origin_row.saturating_add(row_count))
 }
@@ -676,10 +718,38 @@ pub fn display_text(value: &Data) -> String {
     }
 }
 
+/// Round a float to a number of SIGNIFICANT digits.
+///
+/// Significant, not decimal places: formatting with `{:.15}` prints fifteen digits after
+/// the point, so a General cell holding 17.6 came out as `17.600000000000001` — the
+/// floating-point noise the setting exists to hide. Scaling by a power of ten derived from
+/// the magnitude rounds the digits that are actually meaningful.
+fn round_significant(value: f64, digits: i32) -> f64 {
+    if value == 0.0 || !value.is_finite() {
+        return value;
+    }
+    let magnitude = value.abs().log10().floor();
+    let scale = digits as f64 - 1.0 - magnitude;
+    // A scale this extreme would overflow or underflow the intermediate; leaving the value
+    // alone is better than turning it into zero or infinity.
+    if !(scale.abs() <= 300.0) {
+        return value;
+    }
+    let factor = 10f64.powf(scale);
+    let rounded = (value * factor).round() / factor;
+    if rounded.is_finite() {
+        rounded
+    } else {
+        value
+    }
+}
+
 /// Format a float the way a spreadsheet shows it.
 ///
 /// Fifteen significant digits is the precision a double can carry and the limit Excel
-/// itself applies, so 0.1 + 0.2 reads as 0.3 rather than as 0.30000000000000004.
+/// itself applies, so 0.1 + 0.2 reads as 0.3 rather than as 0.30000000000000004, and 17.6
+/// stays 17.6. The value is rounded first and then printed in its shortest round-trip form,
+/// which is what a General cell shows.
 pub fn format_number(number: f64) -> String {
     if !number.is_finite() {
         return if number.is_nan() {
@@ -693,13 +763,12 @@ pub fn format_number(number: f64) -> String {
     if number == number.trunc() && number.abs() < 1e15 {
         return format!("{}", number as i64);
     }
-    let rounded = format!("{number:.15}");
-    let trimmed = rounded.trim_end_matches('0').trim_end_matches('.');
-    if trimmed.is_empty() || trimmed == "-" {
-        "0".to_string()
-    } else {
-        trimmed.to_string()
+    let rounded = round_significant(number, 15);
+    if rounded == 0.0 {
+        // A tiny value that rounds away still existed; showing 0 is what a General cell does.
+        return "0".to_string();
     }
+    format!("{rounded}")
 }
 
 // ---------------------------------------------------------------- delimited text
@@ -770,6 +839,8 @@ fn open_delimited(
         rows,
         merges: Vec::new(),
         col_widths: Vec::new(),
+        // A delimited table has no authored geometry at all.
+        row_heights: Vec::new(),
     };
 
     Ok(SpreadsheetModel {
@@ -997,6 +1068,25 @@ mod tests {
         // The classic floating point artefact must not reach the reader.
         assert_eq!(format_number(0.1 + 0.2), "0.3");
         assert_eq!(format_number(12.25), "12.25");
+    }
+
+    #[test]
+    fn a_general_number_rounds_to_significant_digits_not_decimal_places() {
+        // These are the values a real courseware workbook holds; formatting with fifteen
+        // DECIMAL places printed the binary tail instead.
+        assert_eq!(format_number(17.6), "17.6");
+        assert_eq!(format_number(17.0 + 0.2), "17.2");
+        assert_eq!(format_number(15.7), "15.7");
+        assert_eq!(format_number(13.8), "13.8");
+        // A number that genuinely needs many digits keeps them on both sides of the point.
+        assert_eq!(format_number(1234567890.12345), "1234567890.12345");
+    }
+
+    #[test]
+    fn extreme_magnitudes_do_not_become_zero_or_infinity() {
+        assert_eq!(format_number(1e20), "100000000000000000000");
+        let tiny = format_number(1e-20);
+        assert!(tiny.starts_with("0.0000000000000000000"), "{tiny}");
     }
 
     #[test]

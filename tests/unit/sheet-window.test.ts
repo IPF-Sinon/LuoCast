@@ -36,7 +36,8 @@ function model(overrides: Partial<SpreadsheetModel> = {}): SpreadsheetModel {
       firstCol: 0,
       rows: [],
       merges: [],
-      colWidths: []
+      colWidths: [],
+      rowHeights: []
     },
     encoding: 'binary',
     truncated: false,

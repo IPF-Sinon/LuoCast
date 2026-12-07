@@ -253,3 +253,12 @@
 .stage-menu-end {
   color: #fca5a5;
 }
+
+/* A spreadsheet in a show fills the window: the grid is the whole surface. */
+.playback-sheet {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+}

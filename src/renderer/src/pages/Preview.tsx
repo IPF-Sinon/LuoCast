@@ -39,6 +39,9 @@ export default function PreviewPage({ active = true }: { active?: boolean }) {
   const [startMode, setStartMode] = useState<ShowStartMode>('prefer-here')
   /** Preview zoom, driven by the wheel over the stage. 1 is fit-to-stage. */
   const [stageZoom, setStageZoom] = useState(1)
+  /** Pan of the zoomed page, in CSS pixels from the centre. Zero at fit. */
+  const [stagePan, setStagePan] = useState({ x: 0, y: 0 })
+  const panDrag = useRef<{ id: number; startX: number; startY: number; baseX: number; baseY: number } | null>(null)
   const [showExternal, setShowExternal] = useState(false)
   const [aboutOpen, setAboutOpen] = useState(false)
   /**
@@ -742,15 +745,60 @@ export default function PreviewPage({ active = true }: { active?: boolean }) {
         <div
           className="stage-wrap"
           data-testid="stage-wrap"
-          style={{ ['--stage-zoom' as string]: String(stageZoom) }}
+          data-zoomed={stageZoom > 1 ? 'true' : 'false'}
+          style={{
+            // A sheet scrolls itself; scaling it here would fight its own scrollbars.
+            ['--stage-zoom' as string]: String(isSheet ? 1 : stageZoom),
+            ['--stage-pan-x' as string]: stagePan.x + 'px',
+            ['--stage-pan-y' as string]: stagePan.y + 'px'
+          }}
+          onPointerDown={(event) => {
+            // Dragging the page is only meaningful when it is bigger than its box.
+            if (stageZoom <= 1 || isSheet || event.button !== 0) return
+            if (
+              event.target instanceof Element &&
+              event.target.closest('button, input, a, [role="link"], video, audio')
+            ) {
+              return
+            }
+            panDrag.current = {
+              id: event.pointerId,
+              startX: event.clientX,
+              startY: event.clientY,
+              baseX: stagePan.x,
+              baseY: stagePan.y
+            }
+            event.currentTarget.setPointerCapture(event.pointerId)
+          }}
+          onPointerMove={(event) => {
+            const drag = panDrag.current
+            if (!drag || drag.id !== event.pointerId) return
+            const box = event.currentTarget.getBoundingClientRect()
+            // Clamp so an edge of the page can never be dragged past the middle of the box,
+            // which would leave the reader staring at empty space.
+            const maxX = ((stageZoom - 1) * box.width) / 2
+            const maxY = ((stageZoom - 1) * box.height) / 2
+            setStagePan({
+              x: Math.max(-maxX, Math.min(maxX, drag.baseX + (event.clientX - drag.startX))),
+              y: Math.max(-maxY, Math.min(maxY, drag.baseY + (event.clientY - drag.startY)))
+            })
+          }}
+          onPointerUp={(event) => {
+            if (panDrag.current?.id === event.pointerId) panDrag.current = null
+          }}
+          onPointerCancel={() => {
+            panDrag.current = null
+          }}
           onWheel={(event) => {
             // Wheel zooms the preview. It used to do nothing here, and the reading column
             // was the only place a document could be made bigger.
             if (!tab || tab.status !== 'ready') return
             event.preventDefault()
             setStageZoom((current) => {
-              const next = current - event.deltaY * 0.0015
-              return Math.min(3, Math.max(0.5, Math.round(next * 100) / 100))
+              const next = Math.min(3, Math.max(0.5, Math.round((current - event.deltaY * 0.0015) * 100) / 100))
+              // Back at fit means there is nothing to pan.
+              if (next <= 1) setStagePan({ x: 0, y: 0 })
+              return next
             })
           }}
         >
@@ -886,7 +934,10 @@ export default function PreviewPage({ active = true }: { active?: boolean }) {
               className="stage-zoom-pill"
               data-testid="stage-zoom"
               title="恢复 100%"
-              onClick={() => setStageZoom(1)}
+              onClick={() => {
+                setStageZoom(1)
+                setStagePan({ x: 0, y: 0 })
+              }}
             >
               {Math.round(stageZoom * 100)}%
             </button>

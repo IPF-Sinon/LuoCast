@@ -266,7 +266,26 @@
   overflow: hidden;
   white-space: nowrap;
   text-overflow: ellipsis;
+  /* Text is the default. The kind classes below override this for numbers and dates;
+     they must come AFTER, because a later flex-start would silently win over them. */
   justify-content: flex-start;
+}
+
+/* A number lines up on its last place and a date reads as a label, the way a spreadsheet
+   shows them. The renderer keeps each cell's kind for exactly this. */
+.xls-kind-number {
+  justify-content: flex-end;
+  font-variant-numeric: tabular-nums;
+}
+
+.xls-kind-date {
+  justify-content: center;
+  color: var(--text-muted);
+}
+
+.xls-kind-bool {
+  justify-content: center;
+  font-weight: 600;
 }
 
 .xls-sheet-merged {
