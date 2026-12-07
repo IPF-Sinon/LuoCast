@@ -129,6 +129,13 @@ pub struct AppSettings {
     pub remember_window_size: bool,
     /// How opaque the side paging rail is, 30..100 as a percentage.
     pub side_nav_opacity: u32,
+    /// Whether a launch quietly asks whether a newer release exists.
+    pub update_auto_check: bool,
+    /// An HTTPS base URL that proxies the GitHub release API, or empty for GitHub itself.
+    ///
+    /// Transport only: the release it resolves to is the same repository, and nothing here
+    /// is authenticated, so a mirror can serve the answer but cannot vouch for it.
+    pub update_mirror: String,
     /// How opaque the floating toolbar and side bar are, 30..100 as a percentage.
     ///
     /// Configurable because a projector washes out a translucent bar and a whiteboard
@@ -497,6 +504,8 @@ impl Default for AppSettings {
             remember_window_size: true,
             toolbar_opacity: DEFAULT_TOOLBAR_OPACITY,
             side_nav_opacity: DEFAULT_SIDE_NAV_OPACITY,
+            update_auto_check: true,
+            update_mirror: String::new(),
             ui_font_size: UiFontSize::default(),
             // A bar across the bottom of the frame is what a projector shows worst, so
             // the toolbar fades on its own after a few idle seconds. The side paging
@@ -664,6 +673,8 @@ pub struct SettingsPatch {
     pub toolbar_opacity: Option<u32>,
     pub remember_window_size: Option<bool>,
     pub side_nav_opacity: Option<u32>,
+    pub update_auto_check: Option<bool>,
+    pub update_mirror: Option<String>,
     pub ui_font_size: Option<UiFontSize>,
     pub toolbar_auto_hide: Option<AutoHideConfig>,
     pub side_nav_auto_hide: Option<AutoHideConfig>,

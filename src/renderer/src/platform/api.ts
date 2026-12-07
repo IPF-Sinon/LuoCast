@@ -33,7 +33,8 @@ import type {
   InkPage,
   NativeOpenResult,
   OpenResult,
-  ProbeResult
+  ProbeResult,
+  UpdateStatus
 } from '@shared/types'
 import { getVersion } from '@tauri-apps/api/app'
 import type { SheetRequest, SpreadsheetModel } from '../lib/sheet/types'
@@ -173,6 +174,13 @@ export interface PlatformApi {
    * Returns the list as stored, so the caller can render it without another round trip.
    */
   recordRecentFile(path: string): Promise<string[]>
+
+  /** The result of the last update check, without running one. */
+  getUpdateStatus(): Promise<UpdateStatus>
+  /** Ask whether a newer release exists. Never throws: a failure is reported in the result. */
+  checkForUpdates(): Promise<UpdateStatus>
+  /** Open the release page for the newest version. */
+  openUpdatePage(): Promise<void>
 
   // ---- annotations
   loadInk(deckId: string): Promise<InkPage[]>
@@ -450,6 +458,9 @@ const tauriApi: PlatformApi = {
 
   resetWindowLayout: () => call<void>('reset_window_layout'),
   recordRecentFile: (path) => call<string[]>('record_recent_file', { path }),
+  getUpdateStatus: () => call<UpdateStatus>('get_update_status'),
+  checkForUpdates: () => call<UpdateStatus>('check_for_updates'),
+  openUpdatePage: () => call<void>('open_update_page'),
 
   getSettings: () => call<AppSettings>('get_settings'),
   setSettings: (patch) => call<AppSettings>('set_settings', { patch }),

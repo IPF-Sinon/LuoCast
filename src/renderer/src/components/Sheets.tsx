@@ -6,7 +6,8 @@ import type {
   CategoryBinding,
   DocumentCategory,
   ReaderBackground,
-  UiFontSize
+  UiFontSize,
+  UpdateStatus
 } from '@shared/types'
 import { DEFAULT_SIDE_NAV_AUTO_HIDE, DEFAULT_TOOLBAR_AUTO_HIDE } from '@shared/types'
 import { zh } from '@shared/strings.zh'
@@ -21,7 +22,8 @@ const SECTIONS: Array<{ id: string; label: string }> = [
   { id: 'appearance', label: '外观与主题' },
   { id: 'home', label: '首页与拖拽' },
   { id: 'reading', label: '阅读与批注' },
-  { id: 'engine', label: '引擎与诊断' }
+  { id: 'engine', label: '引擎与诊断' },
+  { id: 'update', label: '更新' }
 ]
 
 /** The accent colours offered as one-click presets. */
@@ -168,6 +170,8 @@ export function SettingsSheet({ open, onClose, onSaved }: SettingsSheetProps) {
   const [settings, setSettings] = useState<AppSettings | null>(null)
   const [busy, setBusy] = useState(false)
   const [section, setSection] = useState('general')
+  const [update, setUpdate] = useState<UpdateStatus | null>(null)
+  const [checkingUpdate, setCheckingUpdate] = useState(false)
 
   useEffect(() => {
     if (!open) return
@@ -175,6 +179,14 @@ export function SettingsSheet({ open, onClose, onSaved }: SettingsSheetProps) {
     void platform().getSettings().then((value) => {
       if (!cancelled) setSettings(value)
     })
+    // The last check is shown without asking the network again: opening settings should
+    // not cost a request.
+    void platform()
+      .getUpdateStatus()
+      .then((value) => {
+        if (!cancelled) setUpdate(value)
+      })
+      .catch(() => undefined)
     return () => {
       cancelled = true
     }
@@ -525,6 +537,33 @@ export function SettingsSheet({ open, onClose, onSaved }: SettingsSheetProps) {
           </div>
           <div className="sheet-row" data-section="appearance">
             <div>
+              <label>外观默认值</label>
+              <p className="sheet-hint">恢复主题色、透明度与字号，不影响窗口与历史</p>
+            </div>
+            <div className="sheet-actions">
+              <button
+                type="button"
+                className="btn"
+                data-testid="reset-appearance"
+                disabled={busy || !settings}
+                onClick={() =>
+                  void patch({
+                    themeColor: '#66CCFF',
+                    toolbarThemeColor: '',
+                    toolbarOpacity: 60,
+                    sideNavOpacity: 60,
+                    uiFontSize: 'normal',
+                    readerBackground: 'follow-theme',
+                    readerBackgroundCustom: ''
+                  })
+                }
+              >
+                恢复外观
+              </button>
+            </div>
+          </div>
+          <div className="sheet-row" data-section="appearance">
+            <div>
               <label htmlFor="toolbar-opacity">悬浮栏透明度</label>
               <p className="sheet-hint">
                 {settings?.toolbarOpacity ?? 60}%，越低越透，投影仪上建议调高
@@ -772,6 +811,85 @@ export function SettingsSheet({ open, onClose, onSaved }: SettingsSheetProps) {
             </>
           )}
 
+
+          <div className="sheet-row" data-section="update">
+            <div>
+              <label>版本</label>
+              <p className="sheet-hint" data-testid="update-current">
+                {update?.current || '—'}
+                {update?.available ? ' → ' + update.latest : ''}
+              </p>
+            </div>
+            <div className="sheet-actions">
+              <button
+                type="button"
+                className="btn"
+                data-testid="check-update"
+                disabled={busy || checkingUpdate}
+                onClick={() => {
+                  setCheckingUpdate(true)
+                  void platform()
+                    .checkForUpdates()
+                    .then(setUpdate)
+                    .finally(() => setCheckingUpdate(false))
+                }}
+              >
+                {checkingUpdate ? '检查中…' : '检查更新'}
+              </button>
+              {update?.available ? (
+                <button
+                  type="button"
+                  className="btn btn-primary"
+                  data-testid="open-update"
+                  onClick={() => void platform().openUpdatePage().catch(() => undefined)}
+                >
+                  前往下载
+                </button>
+              ) : null}
+            </div>
+          </div>
+          {update && (update.error || update.notes) ? (
+            <div className="sheet-row" data-section="update">
+              <div style={{ minWidth: 0 }}>
+                <p className="sheet-hint" data-testid="update-detail">
+                  {update.error || update.notes}
+                </p>
+              </div>
+            </div>
+          ) : null}
+          <div className="sheet-row" data-section="update">
+            <div>
+              <label htmlFor="update-auto">启动时检查更新</label>
+              <p className="sheet-hint">只提示有新版本，不会自动替换程序</p>
+            </div>
+            <div className="sheet-actions">
+              <input
+                id="update-auto"
+                type="checkbox"
+                data-testid="update-auto"
+                checked={settings?.updateAutoCheck ?? true}
+                disabled={busy || !settings}
+                onChange={(e) => void patch({ updateAutoCheck: e.target.checked })}
+              />
+            </div>
+          </div>
+          <div className="sheet-row" data-section="update">
+            <div>
+              <label htmlFor="update-mirror">更新镜像</label>
+              <p className="sheet-hint">留空使用 GitHub；填写时只替换请求地址</p>
+            </div>
+            <div className="sheet-actions">
+              <input
+                id="update-mirror"
+                className="sheet-input"
+                data-testid="update-mirror"
+                placeholder="https://api.github.com"
+                defaultValue={settings?.updateMirror ?? ''}
+                disabled={busy || !settings}
+                onBlur={(e) => void patch({ updateMirror: e.target.value.trim() })}
+              />
+            </div>
+          </div>
 
           <div className="sheet-row" data-section="engine">
             <div>

@@ -88,6 +88,20 @@ pub fn apply_patch(current: &mut AppSettings, patch: SettingsPatch) {
             current.toolbar_theme_color = v;
         }
     }
+    if let Some(v) = patch.update_auto_check {
+        current.update_auto_check = v;
+    }
+    if let Some(v) = patch.update_mirror {
+        // Only an http(s) base is accepted: this string is pasted in front of a request,
+        // and any other scheme would be a request the app cannot make meaningful sense of.
+        let trimmed = v.trim().to_string();
+        if trimmed.is_empty()
+            || trimmed.starts_with("https://")
+            || trimmed.starts_with("http://")
+        {
+            current.update_mirror = trimmed;
+        }
+    }
     if let Some(v) = patch.side_nav_opacity {
         current.side_nav_opacity = v.clamp(crate::types::MIN_TOOLBAR_OPACITY, 100);
     }
@@ -199,6 +213,15 @@ pub fn parse_settings(value: &serde_json::Value) -> AppSettings {
     }
     if let Some(v) = value.get("palmThreshold").and_then(|v| v.as_u64()) {
         out.palm_threshold = (v as u32).clamp(16, 80);
+    }
+    if let Some(v) = value.get("updateAutoCheck").and_then(|v| v.as_bool()) {
+        out.update_auto_check = v;
+    }
+    if let Some(v) = value.get("updateMirror").and_then(|v| v.as_str()) {
+        let trimmed = v.trim();
+        if trimmed.is_empty() || trimmed.starts_with("https://") || trimmed.starts_with("http://") {
+            out.update_mirror = trimmed.to_string();
+        }
     }
     if let Some(v) = value.get("sideNavOpacity").and_then(|v| v.as_u64()) {
         out.side_nav_opacity = (v as u32).clamp(crate::types::MIN_TOOLBAR_OPACITY, 100);

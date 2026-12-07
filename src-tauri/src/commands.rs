@@ -666,6 +666,36 @@ pub fn record_recent_file(app: AppHandle, path: String) -> Vec<String> {
     saved.recent_files
 }
 
+/// The result of the last update check, without running a new one.
+#[tauri::command]
+pub fn get_update_status() -> crate::updater::UpdateStatus {
+    crate::updater::last()
+}
+
+/// Ask whether a newer release exists.
+///
+/// Runs off the async runtime's thread: the call blocks on a network round trip, and
+/// blocking the IPC responder for it would freeze the settings sheet that asked.
+#[tauri::command]
+pub async fn check_for_updates(app: AppHandle) -> crate::updater::UpdateStatus {
+    let settings = settings::load(&app);
+    let mirror = settings.update_mirror.clone();
+    let current = crate::APP_VERSION.to_string();
+    tauri::async_runtime::spawn_blocking(move || crate::updater::check(&current, &mirror))
+        .await
+        .unwrap_or_else(|_| crate::updater::last())
+}
+
+/// Open the release page for the newest version.
+#[tauri::command]
+pub fn open_update_page(app: AppHandle) -> Result<(), String> {
+    let status = crate::updater::last();
+    if !status.error.is_empty() && status.url.is_empty() {
+        return Err(status.error);
+    }
+    opener::open(&status.url).map_err(|e| e.to_string())
+}
+
 /// Tell the UI whether a show is active.
 pub fn emit_play_state(app: &AppHandle) {
     // A show is what the presenter started, not what the window happens to be doing.

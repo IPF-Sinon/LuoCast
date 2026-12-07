@@ -44,6 +44,10 @@ tauri-plugin-autostart = "2"
 # the module was written against that version's API: later versions changed the merged
 # cell accessors and the Data enum.
 calamine = "0.26"
+# HTTPS client for the update check. ureq rather than reqwest on purpose: this needs
+# one GET and one response body, and reqwest brings an async runtime and a much larger
+# dependency tree for that. rustls means no OpenSSL to find on a Windows runner.
+ureq = { version = "2", default-features = false, features = ["tls", "json"] }
 # calamine 0.26.1 does not compile against zip 2.6: that release made ZipFile generic,
 # which broke calamine's own source, not just ours. Pinning the transitive dependency is
 # the documented workaround until calamine catches up. Remove once calamine requires a

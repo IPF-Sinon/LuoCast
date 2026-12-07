@@ -519,6 +519,14 @@ export default function PreviewPage({ active = true }: { active?: boolean }) {
       setBindings(boot.settings.bindings)
       setFullscreen(boot.fullscreen)
       setRecent(boot.settings.recentFiles)
+      // Asked in the background, and only when the preference is on. The answer is kept
+      // by the host, so the settings sheet shows the result without another request; a
+      // failure is silent here and reported where the user asked for it.
+      if (boot.settings.updateAutoCheck) {
+        void platform()
+          .checkForUpdates()
+          .catch(() => undefined)
+      }
       setInkOnExit(boot.settings.inkOnExit)
       if (boot.pendingOpenPath) {
         await openFile(boot.pendingOpenPath)

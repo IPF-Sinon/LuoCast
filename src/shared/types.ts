@@ -92,6 +92,10 @@ export interface AppSettings {
   rememberWindowSize: boolean
   /** How opaque the side paging rail is, 30..100 as a percentage. */
   sideNavOpacity: number
+  /** Whether a launch quietly asks whether a newer release exists. */
+  updateAutoCheck: boolean
+  /** An HTTPS base URL that proxies the release API, or empty for GitHub itself. */
+  updateMirror: string
   /** Contact size, in CSS pixels, at which a touch counts as a palm. */
   palmThreshold: number
   /** How large the interface text is. */
@@ -102,6 +106,16 @@ export interface AppSettings {
   toolbarAutoHide: AutoHideConfig
   /** When the side paging buttons get out of the way during a show. */
   sideNavAutoHide: AutoHideConfig
+}
+
+/** What an update check found, as the settings sheet shows it. */
+export interface UpdateStatus {
+  current: string
+  latest: string
+  available: boolean
+  url: string
+  notes: string
+  error: string
 }
 
 /**

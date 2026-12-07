@@ -113,8 +113,12 @@ button:disabled {
   backdrop-filter: blur(2px);
 }
 
+/* Wider than the 520px it used to be: six sections of settings on a 520px sheet left
+   the value controls squeezed against their labels, and a row that could not wrap put a
+   slider and its number on top of each other. The row still wraps (below) for the
+   windows that are narrower than this. */
 .sheet {
-  width: min(520px, calc(100vw - 64px));
+  width: min(860px, calc(100vw - 48px));
   max-height: calc(100vh - 96px);
   display: flex;
   flex-direction: column;
@@ -167,6 +171,16 @@ button:disabled {
   gap: 16px;
   padding: 12px 0;
   border-bottom: 1px solid var(--line);
+  /* A label and a wide control do not fit side by side in a narrow window; wrapping puts
+     the control under the label instead of letting the two overlap. */
+  flex-wrap: wrap;
+}
+
+/* The label column takes the room that is left, so a long hint wraps instead of pushing
+   the control off the row. */
+.sheet-row > div:first-child {
+  flex: 1 1 220px;
+  min-width: 0;
 }
 
 .sheet-row:last-child {
@@ -188,7 +202,23 @@ button:disabled {
 .sheet-actions {
   display: flex;
   gap: 8px;
-  flex-shrink: 0;
+  /* It used to refuse to shrink, which is what pushed controls past the sheet edge on a
+     narrow window. It may now shrink, and its own contents wrap. */
+  flex: 0 1 auto;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  min-width: 0;
+}
+
+/* A text field in a settings row, e.g. the update mirror. */
+.sheet-input {
+  width: min(280px, 100%);
+  padding: 6px 8px;
+  font-size: calc(var(--ui-font-size) * 0.857);
+  color: var(--text);
+  background: var(--bg-panel);
+  border: 1px solid var(--line);
+  border-radius: 8px;
 }
 
 .sheet-row input[type='range'] {
@@ -343,7 +373,7 @@ button:disabled {
 
 /* A narrow window has no room for a rail beside the rows, so the sections become a strip
    above them. */
-@media (max-width: 640px) {
+@media (max-width: 760px) {
   .sheet-split {
     flex-direction: column;
   }

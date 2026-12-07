@@ -33,7 +33,15 @@ pub mod protocol;
 pub mod settings;
 pub mod spreadsheet;
 pub mod types;
+pub mod updater;
 pub mod window_state;
+
+/// The version this build reports, from Cargo.toml.
+///
+/// One source: the release workflow already refuses a tag that disagrees with the three
+/// version files, so reading it from the crate means the app cannot claim a version the
+/// packaging did not produce.
+pub const APP_VERSION: &str = env!("CARGO_PKG_VERSION");
 pub mod zip_vfs;
 
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -150,6 +158,9 @@ pub fn run() {
             commands::set_autostart,
             commands::reset_window_layout,
             commands::record_recent_file,
+            commands::get_update_status,
+            commands::check_for_updates,
+            commands::open_update_page,
             commands::exit_app,
         ])
         .setup(move |app| {
