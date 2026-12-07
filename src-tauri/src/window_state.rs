@@ -28,6 +28,16 @@ const WRITE_DELAY: Duration = Duration::from_millis(400);
 /// Set while a write is scheduled, so a burst of events schedules one write, not hundreds.
 static PENDING: AtomicBool = AtomicBool::new(false);
 
+/// The geometry to come back to, captured before a fullscreen transition.
+///
+/// `LAST` is whatever was seen most recently; this is the last size the user actually
+/// chose. They differ exactly when a fullscreen size has been observed, which is the case
+/// this whole module exists to keep out of the settings file.
+static CAPTURED: Mutex<Option<WindowState>> = Mutex::new(None);
+
+/// Whether this session has entered fullscreen at all.
+static FULLSCREEN_SEEN: AtomicBool = AtomicBool::new(false);
+
 /// Set while the window's size is not the one the user chose.
 ///
 /// Entering fullscreen resizes the window to the screen, and the Resized event that
@@ -45,6 +55,7 @@ static SUSPENDED: AtomicBool = AtomicBool::new(false);
 /// window reports is transient rather than chosen.
 pub fn suspend() {
     SUSPENDED.store(true, Ordering::SeqCst);
+    FULLSCREEN_SEEN.store(true, Ordering::SeqCst);
 }
 
 /// Resume recording geometry, after the window has settled on a real size.
@@ -76,6 +87,31 @@ pub fn remember(window: &WebviewWindow) {
     // that size would make "unmaximize after restart" impossible — the window would come back
     // full-screen-sized with no memory of the smaller box.
     let maximized = window.is_maximized().unwrap_or(false);
+
+    // A size that fills the monitor is not a window the user sized. This is a second,
+    // timing-independent guard: the suspension above covers the window in which a
+    // transition is known, and this covers every other route by which a screen-sized
+    // window could be read — including a fullscreen flag that has already flipped back.
+    if fills_monitor(window) {
+        // Maximized is a state worth remembering, but its size is not: keep the size that
+        // was already recorded so "unmaximize after restart" still works.
+        //
+        // Except after a fullscreen transition this session. There is a moment on the way
+        // out of fullscreen when the window is no longer fullscreen but is still reported
+        // maximized and still fills the screen; recording that is how "a maximized window"
+        // gets remembered for someone who never maximized anything.
+        if !maximized || FULLSCREEN_SEEN.load(Ordering::SeqCst) {
+            return;
+        }
+        let previous = LAST.lock().ok().and_then(|slot| slot.clone());
+        if let Some(prev) = previous {
+            store(WindowState {
+                maximized: true,
+                ..prev
+            });
+        }
+        return;
+    }
 
     // Both branches below end up with LOGICAL pixels, which is the unit tauri.conf.json
     // declares and the unit this field has always meant. Storing physical instead was the
@@ -151,6 +187,52 @@ pub fn remember(window: &WebviewWindow) {
         y,
         maximized,
     });
+    // A real windowed size has been seen, so the snapshot taken before fullscreen is no
+    // longer the newest thing the user chose.
+    if let Ok(mut slot) = CAPTURED.lock() {
+        *slot = None;
+    }
+}
+
+/// Whether the window currently fills the monitor it is on.
+///
+/// A maximized window and a fullscreen one both report roughly the screen. Either is the
+/// wrong thing to remember as "the size the user chose", and this check does not depend on
+/// event timing the way the suspension flag does — it looks at the geometry itself.
+fn fills_monitor(window: &WebviewWindow) -> bool {
+    let Ok(size) = window.inner_size() else {
+        return false;
+    };
+    let scale = window.scale_factor().unwrap_or(1.0);
+    if !scale.is_finite() || scale <= 0.0 {
+        return false;
+    }
+    let logical = size.to_logical::<f64>(scale);
+
+    // The monitor the window is ON, not any connected one: a large window on a small second
+    // display must not be mistaken for a fullscreen window on the primary.
+    let monitors: Vec<_> = window
+        .current_monitor()
+        .ok()
+        .flatten()
+        .into_iter()
+        .collect();
+    let monitors = if monitors.is_empty() {
+        window.available_monitors().unwrap_or_default()
+    } else {
+        monitors
+    };
+
+    monitors.iter().any(|monitor| {
+        let factor = monitor.scale_factor();
+        if !factor.is_finite() || factor <= 0.0 {
+            return false;
+        }
+        let screen = monitor.size().to_logical::<f64>(factor);
+        // Within a frame's worth of pixels in both directions.
+        (logical.width - screen.width).abs() <= 48.0
+            && (logical.height - screen.height).abs() <= 96.0
+    })
 }
 
 /// Record the window's geometry as the size to come back to.
@@ -162,6 +244,16 @@ pub fn capture_normal(window: &WebviewWindow) {
     let was_suspended = is_suspended();
     resume();
     remember(window);
+    // Keep a copy of the geometry being left behind. If the app is closed while
+    // fullscreen, this is what the next launch restores — not whatever the window
+    // reports during the transition.
+    if let Ok(state) = LAST.lock() {
+        if let Some(value) = state.clone() {
+            if let Ok(mut slot) = CAPTURED.lock() {
+                *slot = Some(value);
+            }
+        }
+    }
     if was_suspended {
         suspend();
     }
@@ -252,9 +344,28 @@ pub fn schedule_save(app: &AppHandle) {
 
 /// Write whatever geometry is currently held.
 pub fn flush(app: &AppHandle) {
-    let Some(state) = LAST.lock().ok().and_then(|slot| slot.clone()) else {
+    // If a fullscreen transition has happened and nothing normal has been recorded since,
+    // the pre-fullscreen snapshot is the right thing to write: whatever LAST holds may be
+    // a size the window reported while changing mode.
+    let captured = CAPTURED.lock().ok().and_then(|slot| slot.clone());
+    let last = LAST.lock().ok().and_then(|slot| slot.clone());
+    let preferred = if FULLSCREEN_SEEN.load(Ordering::SeqCst) {
+        captured.or(last)
+    } else {
+        last.or(captured)
+    };
+    let Some(state) = preferred else {
         return;
     };
+    crate::logln!(
+        "[window] saving geometry {}x{} at ({:?}, {:?}) maximized={} fullscreen_seen={}",
+        state.width,
+        state.height,
+        state.x,
+        state.y,
+        state.maximized,
+        FULLSCREEN_SEEN.load(Ordering::SeqCst)
+    );
     let patch = crate::types::SettingsPatch {
         window: Some(state),
         ..Default::default()
@@ -282,6 +393,14 @@ pub fn restore(window: &WebviewWindow, saved: &WindowState) {
     //
     // Only apply a position that still lands on a monitor. A saved position is a guess about
     // hardware that may have changed since; the size is not.
+    crate::logln!(
+        "[window] restoring {}x{} at ({:?}, {:?}) maximized={}",
+        width,
+        height,
+        saved.x,
+        saved.y,
+        saved.maximized
+    );
     if let (Some(x), Some(y)) = (saved.x, saved.y) {
         if is_on_some_monitor(window, x, y, width, height) {
             let _ = window.set_position(LogicalPosition::new(x, y));

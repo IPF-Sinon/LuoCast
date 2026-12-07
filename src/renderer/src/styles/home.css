@@ -546,8 +546,11 @@
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  /* Offset down and right of the pointer, so the badge does not sit under the arrow. */
-  transform: translate(14px, 10px);
+  /* Down and right of the pointer, so the badge does not sit under the arrow.
+     Expressed as margin, not transform: the hop animation below also writes transform,
+     and an animation beats a normal declaration, which silently removed the offset and
+     left the badge pinned to the cursor's top-left corner. */
+  margin: 10px 0 0 14px;
   animation: bun-hop 0.9s ease-in-out infinite;
   filter: drop-shadow(0 6px 12px rgba(17, 24, 39, 0.22));
 }

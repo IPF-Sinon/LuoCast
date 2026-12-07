@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
+import { createPortal } from 'react-dom'
 import type { CSSProperties } from 'react'
 import { platform } from '../platform/api'
 import type { HomeCategory } from '../platform/api'
@@ -304,22 +305,39 @@ export function HomeView({
           drop it exists to announce. Offset from the cursor so it does not sit under the
           pointer arrow, and positioned with transform rather than top/left so the hop can
           animate without fighting the position. */}
-      {dragging && pointer ? (
-        <div
-          className="home-drag-badge"
-          data-testid="home-drag-badge"
-          aria-hidden="true"
-          style={{ transform: 'translate3d(' + pointer.x + 'px, ' + pointer.y + 'px, 0)' }}
-        >
-          {badge ? (
-            <img src={badge} alt="" draggable={false} />
-          ) : (
-            <span className="home-bun">
-              <BunIcon size={26} />
-            </span>
-          )}
-        </div>
-      ) : null}
+      {dragging && pointer
+        ? createPortal(
+            <div
+              className="home-drag-badge"
+              data-testid="home-drag-badge"
+              aria-hidden="true"
+              style={{
+                // Tauri reports the drag position in PHYSICAL pixels while CSS lays out in
+                // logical ones. Without this division the badge drifts away from the cursor
+                // by exactly the display scale — barely on a 100% screen, wildly on a 150%
+                // laptop, which is what made it look like it was pointing at nothing.
+                transform:
+                  'translate3d(' +
+                  pointer.x / (window.devicePixelRatio || 1) +
+                  'px, ' +
+                  pointer.y / (window.devicePixelRatio || 1) +
+                  'px, 0)'
+              }}
+            >
+              {badge ? (
+                <img src={badge} alt="" draggable={false} />
+              ) : (
+                <span className="home-bun">
+                  <BunIcon size={48} />
+                </span>
+              )}
+            </div>,
+            // Rendered on the body so no positioned or transformed ancestor can shift a
+            // fixed element; the coordinates are viewport coordinates, and this keeps them
+            // meaning that.
+            document.body
+          )
+        : null}
 
       <div className="home-actions">
         <button
