@@ -1,6 +1,18 @@
 import { useEffect, useRef, useState } from 'react'
 import type { ReactNode } from 'react'
-import { Board, ChevronLeft, ChevronRight, EndShow, Eraser, Magnifier, Pen, Pointer, Trash, Undo } from './icons'
+import {
+  Board,
+  ChevronDown,
+  ChevronLeft,
+  ChevronRight,
+  EndShow,
+  Eraser,
+  Magnifier,
+  Pen,
+  Pointer,
+  Trash,
+  Undo
+} from './icons'
 import { EraserPopover, PenPopover } from './InkPopover'
 
 export type PlayTool = 'pointer' | 'pen' | 'eraser'
@@ -47,6 +59,8 @@ interface PlayToolbarProps {
   onUndo: () => void
   onClear: () => void
   onEnd: () => void
+  /** Put the bar away. It comes back when the pointer returns to the bottom edge. */
+  onCollapse?: () => void
   /** Jump straight to a page, one based as the user typed it. */
   onJumpToPage?: (page: number) => void
 }
@@ -311,6 +325,17 @@ export function PlayToolbar(props: PlayToolbarProps) {
           onClose={() => props.onPopover(null)}
         />
       </div>
+
+      <button
+        type="button"
+        className="tool-collapse"
+        title="收起底栏"
+        aria-label="收起底栏"
+        data-testid="tool-collapse"
+        onClick={props.onCollapse}
+      >
+        <ChevronDown size={16} />
+      </button>
 
       <button
         type="button"

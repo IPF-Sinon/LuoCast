@@ -178,40 +178,6 @@ export function SheetView(props: SheetViewProps) {
     if (gutter) gutter.style.transform = 'translateY(' + -scroller.scrollTop + 'px)'
   }, [])
 
-  if (error) {
-    return (
-      <div className="xls-sheet-error" data-testid="sheet-error">
-        {error}
-      </div>
-    )
-  }
-  if (!book || !sheet) {
-    return <div className="xls-sheet-loading" data-testid="sheet-loading" />
-  }
-
-  const cols = sheet.colCount
-  const merges = sheet.merges
-  // Columns are absolute sheet indices, and a sheet's data need not start at A1, so
-  // the drawn columns are the range the window actually covers.
-  const firstCol = sheet.firstCol
-  const drawnCols = Array.from({ length: cols }, (_, offset) => firstCol + offset)
-
-  /**
-   * Left edge of each drawn column: the prefix sum of the widths before it.
-   *
-   * A map rather than an array because the keys are absolute column indices, and a
-   * sheet whose data starts at column C has no entry for A or B.
-   */
-  const colLeft = new Map<number, number>()
-  let acc = 0
-  for (const col of drawnCols) {
-    colLeft.set(col, acc)
-    acc += widthOf(col)
-  }
-  const totalWidth = acc
-
-  const firstRow = sheet.firstRow
-
   /**
    * Row heights: the file's own, with a default for the rest.
    *
@@ -220,7 +186,7 @@ export function SheetView(props: SheetViewProps) {
    * length of the sheet — a workbook may claim a million rows.
    */
   const statedHeights = useMemo(() => {
-    const rows = [...(sheet.rowHeights ?? [])].sort((a, b) => a.row - b.row)
+    const rows = [...(sheet?.rowHeights ?? [])].sort((a, b) => a.row - b.row)
     const prefix: number[] = []
     let delta = 0
     for (const entry of rows) {
@@ -228,7 +194,7 @@ export function SheetView(props: SheetViewProps) {
       prefix.push(delta)
     }
     return { rows, prefix, totalDelta: delta }
-  }, [sheet.rowHeights])
+  }, [sheet?.rowHeights])
 
   const heightOf = useCallback(
     (row: number): number => {
@@ -264,10 +230,45 @@ export function SheetView(props: SheetViewProps) {
           high = mid - 1
         }
       }
-      return (row - firstRow) * DEFAULT_ROW_HEIGHT + extra
+      return (row - (sheet?.firstRow ?? 0)) * DEFAULT_ROW_HEIGHT + extra
     },
-    [statedHeights, firstRow]
+    [statedHeights, sheet?.firstRow]
   )
+
+  if (error) {
+    return (
+      <div className="xls-sheet-error" data-testid="sheet-error">
+        {error}
+      </div>
+    )
+  }
+  if (!book || !sheet) {
+    return <div className="xls-sheet-loading" data-testid="sheet-loading" />
+  }
+
+  const cols = sheet.colCount
+  const merges = sheet.merges
+  // Columns are absolute sheet indices, and a sheet's data need not start at A1, so
+  // the drawn columns are the range the window actually covers.
+  const firstCol = sheet.firstCol
+  const drawnCols = Array.from({ length: cols }, (_, offset) => firstCol + offset)
+
+  /**
+   * Left edge of each drawn column: the prefix sum of the widths before it.
+   *
+   * A map rather than an array because the keys are absolute column indices, and a
+   * sheet whose data starts at column C has no entry for A or B.
+   */
+  const colLeft = new Map<number, number>()
+  let acc = 0
+  for (const col of drawnCols) {
+    colLeft.set(col, acc)
+    acc += widthOf(col)
+  }
+  const totalWidth = acc
+
+  const firstRow = sheet.firstRow
+
 
   const gridHeight = Math.max(
     DEFAULT_ROW_HEIGHT,

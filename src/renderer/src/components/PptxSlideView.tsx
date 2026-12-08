@@ -246,6 +246,11 @@ export function PptxSlideView({
    * time — its navigation would jump the slide without advancing the host's click steps.
    */
   function routeLink(event: ReactMouseEvent<HTMLDivElement>): boolean {
+    if (justDragged.current) {
+      // The click that follows a drop is not a request to follow a link.
+      justDragged.current = false
+      return false
+    }
     if (inkActive || event.button !== 0) return false
     if (!(event.target instanceof Element)) return false
 
@@ -285,6 +290,8 @@ export function PptxSlideView({
 
   /** Baseline left/top of each node, captured before any offset is applied. */
   const baselines = useRef(new WeakMap<HTMLElement, { left: string; top: string }>())
+  /** Set for one click after a drag, so a drop on a link does not also navigate. */
+  const justDragged = useRef(false)
   const drag = useRef<{
     node: HTMLElement
     id: string
@@ -338,6 +345,7 @@ export function PptxSlideView({
   }
 
   function onMovePointerDown(event: ReactPointerEvent<HTMLDivElement>): void {
+    justDragged.current = false
     if (!moveEnabled || inkActive || event.button !== 0) return
     if (!(event.target instanceof Element)) return
     if (
@@ -378,8 +386,13 @@ export function PptxSlideView({
     // Suppress the click a drag would otherwise deliver to a link underneath.
     event.preventDefault()
     const next = { x: Math.round(active.from.x + dx), y: Math.round(active.from.y + dy) }
-    applyElementOffsets(renderedSlide.current?.element ?? active.node.parentElement!)
-    const baseline = baselines.current.get(active.node)
+    // Only the dragged node is touched while the pointer moves. Re-applying every offset
+    // walked the whole slide on each pointermove, which is what made a drag feel heavy.
+    const baseline = baselines.current.get(active.node) ?? {
+      left: active.node.style.left,
+      top: active.node.style.top
+    }
+    baselines.current.set(active.node, baseline)
     if (baseline) {
       active.node.style.left = 'calc(' + baseline.left + ' + ' + next.x + 'px)'
       active.node.style.top = 'calc(' + baseline.top + ' + ' + next.y + 'px)'
@@ -392,6 +405,7 @@ export function PptxSlideView({
     const active = drag.current
     if (!active || active.pointerId !== event.pointerId) return
     drag.current = null
+    if (active.moved) justDragged.current = true
     const x = Number(active.node.dataset.rpvDragX ?? active.from.x)
     const y = Number(active.node.dataset.rpvDragY ?? active.from.y)
     if (!active.moved || (x === active.from.x && y === active.from.y)) {
@@ -467,7 +481,11 @@ export function PptxSlideView({
       onPointerUpCapture={endMove}
       onPointerCancelCapture={endMove}
       data-move-enabled={moveEnabled ? 'true' : 'false'}
-      style={{ cursor: moveEnabled ? 'grab' : undefined }}
+      style={{
+        cursor: moveEnabled ? 'grab' : undefined,
+        // Without this a touch or pen drag is claimed by the browser for panning.
+        touchAction: moveEnabled ? 'none' : undefined
+      }}
     >
       <ReactPptxViewer
         source={presentation}

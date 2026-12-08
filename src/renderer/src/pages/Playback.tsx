@@ -99,6 +99,8 @@ export default function PlaybackPage() {
    * schedules and are driven by separate settings.
    */
   const [toolbarVisible, setToolbarVisible] = useState(true)
+  /** True while the presenter has put the bottom bar away by hand. */
+  const barCollapsed = useRef(false)
   const [sideNavVisible, setSideNavVisible] = useState(true)
   /**
    * Whether the chrome may start hiding yet.
@@ -329,6 +331,13 @@ export default function PlaybackPage() {
    * pokeToolbar on its own is still correct.
    */
   const pokeChrome = useCallback((): void => {
+    // A bar the presenter collapsed stays down until the pointer comes back to the bottom
+    // edge: otherwise the next mousemove would bring it straight back and the button would
+    // look broken. Hovering the edge is how it returns, in every auto-hide mode.
+    if (barCollapsed.current) {
+      pokeSideNav()
+      return
+    }
     pokeToolbar()
     pokeSideNav()
   }, [pokeToolbar, pokeSideNav])
@@ -343,6 +352,10 @@ export default function PlaybackPage() {
   const trackHotZones = useCallback(
     (event: ReactMouseEvent<HTMLDivElement>): void => {
       const bottom = window.innerHeight - event.clientY <= TOOLBAR_HOT_ZONE_PX
+      if (bottom && barCollapsed.current) {
+        barCollapsed.current = false
+        setToolbarVisible(true)
+      }
       const side =
         event.clientX <= SIDE_NAV_HOT_ZONE_PX ||
         window.innerWidth - event.clientX <= SIDE_NAV_HOT_ZONE_PX
@@ -1576,6 +1589,12 @@ export default function PlaybackPage() {
           eraserSize={eraserSize}
           visible={toolbarVisible}
           popover={popover}
+          onCollapse={() => {
+            // Only meaningful in the bottom bar, which is the style this renders.
+            barCollapsed.current = true
+            setToolbarVisible(false)
+            setPopover(null)
+          }}
           hidePaging={navPosition === 'side'}
           // With the buttons on the side, the column there already shows the page number
           // and the progress bar. Leaving the capsule in the bar as well showed the same

@@ -291,6 +291,27 @@
   background: rgba(220, 38, 38, 0.85);
 }
 
+/* Puts the bottom bar away. Same size as the end button beside it, but it says "hide",
+   not "leave", so it does not turn red on hover. */
+.tool-collapse {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 32px;
+  height: 32px;
+  border-radius: 9px;
+  border: 0;
+  background: transparent;
+  color: rgba(255, 255, 255, 0.82);
+  cursor: pointer;
+  transition: background 0.12s ease, color 0.12s ease;
+}
+
+.tool-collapse:hover {
+  background: var(--toolbar-bg-hover, rgba(40, 60, 80, 0.7));
+  color: #fff;
+}
+
 /* Pen colour and width pickers, revealed on hover to keep the bar compact. */
 .pen-swatches {
   display: flex;
