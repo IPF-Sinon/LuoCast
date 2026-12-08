@@ -187,7 +187,7 @@ which repository the answer describes.
 
 PPTX rendering in LuoCast is built on two open-source projects:
 
-- [**react-pptx**](https://github.com/extend-ai/react-pptx) (MIT) — the WASM parser and the
+- [**react-pptx**](https://github.com/extend-hq/react-pptx) (MIT) — the WASM parser and the
   React rendering layer. It parses and paints the presentation; LuoCast layers its
   animation engine, triggers, highlights, flip un-mirroring, script sizing, table
   corrections and in-deck hyperlinks on top.

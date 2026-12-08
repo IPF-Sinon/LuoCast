@@ -154,7 +154,7 @@ src/
 
 洛映的 PPTX 渲染建立在这两个开源项目之上：
 
-- [**react-pptx**](https://github.com/extend-ai/react-pptx)（MIT）—— 提供 WASM 解析器与
+- [**react-pptx**](https://github.com/extend-hq/react-pptx)（MIT）—— 提供 WASM 解析器与
   React 渲染层。演示文稿的解析与静态绘制由它完成；洛映在其上叠加了动画引擎、触发器、
   高亮、翻转防镜像、上下标修正、表格修正与课件内超链接。
 - [**duke-slides**](https://crates.io/crates/duke-slides)（MIT）—— react-pptx 底层的

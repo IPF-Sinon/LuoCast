@@ -97,6 +97,9 @@ pub fn apply_patch(current: &mut AppSettings, patch: SettingsPatch) {
     if let Some(v) = patch.allow_element_move {
         current.allow_element_move = v;
     }
+    if let Some(v) = patch.allow_element_transform {
+        current.allow_element_transform = v;
+    }
     if let Some(v) = patch.wps_path {
         current.wps_path = v.trim().to_string();
     }
@@ -241,6 +244,9 @@ pub fn parse_settings(value: &serde_json::Value) -> AppSettings {
     }
     if let Some(v) = value.get("allowElementMove").and_then(|v| v.as_bool()) {
         out.allow_element_move = v;
+    }
+    if let Some(v) = value.get("allowElementTransform").and_then(|v| v.as_bool()) {
+        out.allow_element_transform = v;
     }
     if let Some(v) = value.get("wpsPath").and_then(|v| v.as_str()) {
         out.wps_path = v.trim().to_string();

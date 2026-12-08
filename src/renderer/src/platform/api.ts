@@ -35,7 +35,9 @@ import type {
   OpenResult,
   ProbeResult,
   UpdateStatus,
-  WpsLaunch
+  WpsLaunch,
+  SlideSnapshotPayload,
+  SlideSnapshotSaveResult
 } from '@shared/types'
 import { getVersion } from '@tauri-apps/api/app'
 import type { SheetRequest, SpreadsheetModel } from '../lib/sheet/types'
@@ -182,6 +184,14 @@ export interface PlatformApi {
 
   /** Ask the user for their WPS executable. Returns the chosen path, or null. */
   pickWpsExecutable(): Promise<string | null>
+
+  /**
+   * Save one rendered page as a PNG or a single-file HTML.
+   *
+   * The destination is chosen by the user in a native dialog: the renderer sends bytes and
+   * a suggested name, never a path. Cancelling saves nothing at all.
+   */
+  saveSlideSnapshot(payload: SlideSnapshotPayload): Promise<SlideSnapshotSaveResult>
 
   /**
    * Note that a file opened, for the home page's history.
@@ -475,6 +485,8 @@ const tauriApi: PlatformApi = {
   openPathExternally: (path) => call<void>('open_path_externally', { path }),
   openInWps: (path) => call<WpsLaunch>('open_in_wps', { path }),
   pickWpsExecutable: () => call<string | null>('pick_wps_executable'),
+  saveSlideSnapshot: (payload) =>
+    call<SlideSnapshotSaveResult>('save_slide_snapshot', { payload }),
   recordRecentFile: (path) => call<string[]>('record_recent_file', { path }),
   getUpdateStatus: () => call<UpdateStatus>('get_update_status'),
   checkForUpdates: () => call<UpdateStatus>('check_for_updates'),

@@ -22,18 +22,31 @@ import {
   undoHistory,
   type HistoryEntry
 } from '../lib/ink-history'
+import { ElementTransformSession } from '../lib/element-transform-session'
+import type { ElementTransform } from '../lib/element-transform'
+
+/** One transform's change, for the batch entry below. */
+interface TransformChange {
+  nodeId: string
+  before: ElementTransform | null
+  after: ElementTransform | null
+}
 
 /**
  * One undoable change in a show.
  *
- * Ink and element moves share one stack, so undo walks back in the order the presenter
- * worked instead of undoing every move before every stroke.
+ * Ink and element transforms share one stack, so undo walks back in the order the
+ * presenter worked instead of undoing every transform before every stroke. A finished
+ * gesture is one entry however many frames it took, and a restore-all is one entry
+ * however many shapes it moved — the presenter asked for one thing in both cases.
  */
 type PageOp =
   | { kind: 'ink'; before: string[]; after: string[] }
-  | { kind: 'move'; nodeId: string; before: { x: number; y: number }; after: { x: number; y: number } }
+  | { kind: 'transform'; nodeId: string; before: ElementTransform | null; after: ElementTransform | null }
+  | { kind: 'transforms'; changes: TransformChange[] }
 import type { HyperlinkAction, SlideModel } from '../lib/pptx/types'
 import { PlayToolbar, type PlayTool, type PopoverKind } from '../components/PlayToolbar'
+import { captureSlideSnapshot, type SlideSnapshot } from '../lib/slide-snapshot'
 import { ExitInkDialog } from '../components/ExitInkDialog'
 import { SideNav } from '../components/SideNav'
 import { BoardPager } from '../components/BoardPager'
@@ -147,7 +160,9 @@ export default function PlaybackPage() {
     void platform()
       .getSettings()
       .then((settings) => {
-        if (!cancelled) setMoveAllowed(settings.allowElementMove)
+        if (cancelled) return
+        setMoveAllowed(settings.allowElementMove)
+        setTransformAllowed(settings.allowElementTransform === true)
       })
       .catch(() => undefined)
     return () => {
@@ -192,12 +207,21 @@ export default function PlaybackPage() {
    * they happened. The whiteboard keeps its own stack below and is untouched.
    */
   const opsRef = useRef<Record<string, PageOp[]>>({})
-  /** Dragged element positions per page, in slide pixels. Never written to the file. */
-  const offsetsRef = useRef<Record<string, Record<string, { x: number; y: number }>>>({})
-  /** Bumped when offsets change, so the slide view re-applies them. */
-  const [offsetVersion, setOffsetVersion] = useState(0)
+  /**
+   * Where this show's elements have been moved, resized and turned.
+   *
+   * The session lives for the show, not for the document: nothing here reaches the file
+   * and ending the show ends it. It is deliberately a separate store from the tab's own
+   * state — saving ink never has to walk transforms, and a tab reopened from disk cannot
+   * come back half-transformed by a drag that was never finished.
+   */
+  const session = useMemo(() => new ElementTransformSession(), [])
+  /** Bumped when the session changes, so the slide view replays the page. */
+  const [transformVersion, setTransformVersion] = useState(0)
   /** Whether elements can be dragged in THIS show; seeded from the saved default. */
   const [moveAllowed, setMoveAllowed] = useState(false)
+  /** Whether the shape grips may appear in THIS show; seeded from the saved default. */
+  const [transformAllowed, setTransformAllowed] = useState(false)
   /**
    * Undo stacks for the whiteboard, one per sheet.
    *
@@ -802,13 +826,16 @@ export default function PlaybackPage() {
     if (!last) return
     opsRef.current[key] = stack
 
-    if (last.kind === 'move') {
-      // A move is undone by putting that one element back where it was.
-      const page = offsetsRef.current[key] ?? {}
-      if (last.before.x === 0 && last.before.y === 0) delete page[last.nodeId]
-      else page[last.nodeId] = last.before
-      offsetsRef.current[key] = page
-      setOffsetVersion((value) => value + 1)
+    if (last.kind === 'transform' || last.kind === 'transforms') {
+      // A gesture is undone by putting the shape back where it was. A restore-all is ONE
+      // step for the same reason: the presenter asked for one thing, and undoing it shape
+      // by shape would take as many presses as there were shapes on the page.
+      const changes: Array<{ nodeId: string; transform: ElementTransform | null }> =
+        last.kind === 'transform'
+          ? [{ nodeId: last.nodeId, transform: last.before }]
+          : last.changes.map((change) => ({ nodeId: change.nodeId, transform: change.before }))
+      session.writeMany(activeTabId ?? '', pageIndex, changes)
+      setTransformVersion((value) => value + 1)
       return
     }
 
@@ -831,38 +858,95 @@ export default function PlaybackPage() {
     setInkDirty(true)
   }, [activeTabId, pageIndex, persistInk, currentStrokes, pushOp])
 
-  /** This page's dragged element positions, for the slide view. */
-  // offsetVersion is the change signal; the ref itself is stable, so it is read rather
-  // than listed as a dependency.
-  const currentOffsets = useMemo(
-    () => offsetsRef.current[pageKey(pageIndex)] ?? {},
-    [pageKey, pageIndex, offsetVersion]
+  /** This page's transforms, for the slide view. The version is the change signal. */
+  const currentTransforms = useMemo(
+    () => session.read(activeTabId ?? '', pageIndex),
+    [session, activeTabId, pageIndex, transformVersion]
   )
 
-  /** Record a finished drag: one step on the same stack undo walks. */
-  const commitMove = useCallback(
-    (nodeId: string, from: { x: number; y: number }, to: { x: number; y: number }): void => {
-      const key = pageKey(pageIndex)
-      const page = offsetsRef.current[key] ?? {}
-      page[nodeId] = to
-      offsetsRef.current[key] = page
-      pushOp(pageIndex, { kind: 'move', nodeId, before: from, after: to })
-      setOffsetVersion((value) => value + 1)
+  /**
+   * Share the page as it looks right now.
+   *
+   * The snapshot is taken from the live DOM: the step the presenter stopped on, the
+   * elements they dragged and the ink they drew. Only the picture is written; the deck
+   * on disk is never touched.
+   */
+  const sharePage = useCallback(
+    async (format: 'png' | 'html'): Promise<void> => {
+      const root = frameRef.current
+      if (!root || !tab || tab.status !== 'ready') return
+      let snapshot: SlideSnapshot
+      try {
+        snapshot = await captureSlideSnapshot({
+          root,
+          inkLayer: root.querySelector<HTMLCanvasElement>('canvas.ink-layer'),
+          state: {
+            tab: tab.title,
+            deck: tab.title,
+            page: pageIndex,
+            pageCount,
+            step,
+            triggerProgress,
+            transform: currentTransforms,
+            strokes: currentStrokes
+          }
+        })
+      } catch (error) {
+        // A page that changed mid-capture is a retry, not a crash: say so and stop.
+        showToast(error instanceof Error ? error.message : String(error))
+        return
+      }
+      try {
+        const result = await platform().saveSlideSnapshot({
+          pngBase64: snapshot.pngBase64,
+          format,
+          title: tab.title,
+          pageIndex,
+          pageCount
+        })
+        // Cancelling is not an error: nothing was written, so nothing is said.
+        if (!result.saved) return
+        if (snapshot.warnings.length > 0) showToast(snapshot.warnings[0])
+      } catch (error) {
+        showToast(error instanceof Error ? error.message : String(error))
+      }
     },
-    [pageKey, pageIndex, pushOp]
+    [tab, pageIndex, pageCount, step, triggerProgress, currentTransforms, currentStrokes, showToast]
   )
 
-  /** Restore this page's elements to where the deck put them. Undoable like anything else. */
-  const resetMoves = useCallback((): void => {
-    const key = pageKey(pageIndex)
-    const page = offsetsRef.current[key]
-    if (!page || Object.keys(page).length === 0) return
-    for (const [nodeId, before] of Object.entries(page)) {
-      pushOp(pageIndex, { kind: 'move', nodeId, before, after: { x: 0, y: 0 } })
-    }
-    delete offsetsRef.current[key]
-    setOffsetVersion((value) => value + 1)
-  }, [pageKey, pageIndex, pushOp])
+  /**
+   * Record a finished move, resize or rotation: one step on the stack undo walks.
+   *
+   * A transform is view state, so this never marks the tab dirty and never calls saveInk.
+   * Writing it is also where a gesture that produced nothing is dropped: the session
+   * compares against what it already holds.
+   */
+  const commitTransform = useCallback(
+    (nodeId: string, before: ElementTransform | null, after: ElementTransform | null): void => {
+      if (!session.write(activeTabId ?? '', pageIndex, nodeId, after)) return
+      pushOp(pageIndex, { kind: 'transform', nodeId, before, after })
+      setTransformVersion((value) => value + 1)
+    },
+    [session, activeTabId, pageIndex, pushOp]
+  )
+
+  /** Put this page's elements back where the deck had them. Undoable as one step. */
+  const resetTransforms = useCallback((): void => {
+    const page = session.snapshot(activeTabId ?? '', pageIndex)
+    const changes: TransformChange[] = Object.entries(page).map(([nodeId, before]) => ({
+      nodeId,
+      before,
+      after: null
+    }))
+    if (changes.length === 0) return
+    session.writeMany(
+      activeTabId ?? '',
+      pageIndex,
+      changes.map((change) => ({ nodeId: change.nodeId, transform: null }))
+    )
+    pushOp(pageIndex, { kind: 'transforms', changes })
+    setTransformVersion((value) => value + 1)
+  }, [session, activeTabId, pageIndex, pushOp])
 
   /** Leave the show immediately, without touching the annotations. */
   const leaveNow = useCallback((): void => {
@@ -1360,9 +1444,13 @@ export default function PlaybackPage() {
                 presentation={tab.pptxParsed ?? undefined}
                 timing={tab.pptxTiming ?? undefined}
                 highlights={tab.pptxHighlights ?? undefined}
-                elementOffsets={currentOffsets}
                 moveEnabled={moveAllowed && tool === 'pointer' && !boardOpen}
-                onMoveCommit={commitMove}
+                elementTransforms={currentTransforms}
+                allowElementTransform={transformAllowed && tool === 'pointer' && !boardOpen}
+                onTransformCommit={commitTransform}
+                // A gesture belongs to this tab:page. Turning the page mid-drag drops the
+                // release instead of committing it to the next page's shape.
+                sessionKey={tab.tabId + ':' + pageIndex}
               />
             ) : (
               <canvas ref={canvasRef} data-testid="playback-canvas" />
@@ -1470,7 +1558,12 @@ export default function PlaybackPage() {
             className="stage-menu"
             data-testid="stage-menu"
             role="menu"
-            style={{ left: menuAt.x, top: menuAt.y }}
+            // Clamped to the window: a right-click near an edge used to open most of the
+            // menu outside the screen, where nothing could be reached.
+            style={{
+              left: Math.min(menuAt.x, window.innerWidth - 148),
+              top: Math.min(menuAt.y, window.innerHeight - 180)
+            }}
           >
             <button type="button" role="menuitem" onClick={() => { setMenuAt(null); prev() }}>
               上一页
@@ -1489,16 +1582,32 @@ export default function PlaybackPage() {
             >
               {moveAllowed ? '禁用移动' : '允许移动'}
             </button>
-            {Object.keys(currentOffsets).length > 0 ? (
+            {Object.keys(currentTransforms).length > 0 ? (
               <button
                 type="button"
                 role="menuitem"
                 data-testid="stage-menu-reset-moves"
-                onClick={() => { setMenuAt(null); resetMoves() }}
+                onClick={() => { setMenuAt(null); resetTransforms() }}
               >
-                还原元素位置
+                还原元素变换
               </button>
             ) : null}
+            <button
+              type="button"
+              role="menuitem"
+              className="stage-menu-end"
+              onClick={() => { setMenuAt(null); void sharePage('png') }}
+            >
+              分享本页（图片）
+            </button>
+            <button
+              type="button"
+              role="menuitem"
+              data-testid="stage-menu-share-html"
+              onClick={() => { setMenuAt(null); void sharePage('html') }}
+            >
+              分享本页（网页）
+            </button>
             <button
               type="button"
               role="menuitem"
@@ -1594,6 +1703,13 @@ export default function PlaybackPage() {
             barCollapsed.current = true
             setToolbarVisible(false)
             setPopover(null)
+          }}
+          // The bar can be put away by its own handle as well. Keeping barCollapsed in step
+          // is what stops a mousemove from bringing back a bar the presenter shut.
+          onToggleVisible={(next) => {
+            barCollapsed.current = !next
+            setToolbarVisible(next)
+            if (!next) setPopover(null)
           }}
           hidePaging={navPosition === 'side'}
           // With the buttons on the side, the column there already shows the page number

@@ -31,3 +31,6 @@ tests/fixtures/
 *.log
 .DS_Store
 .vscode/
+
+# Local pnpm store used when the global one is read-only
+.pnpm-store/

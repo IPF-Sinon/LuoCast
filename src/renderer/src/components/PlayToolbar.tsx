@@ -5,6 +5,7 @@ import {
   ChevronDown,
   ChevronLeft,
   ChevronRight,
+  ChevronUp,
   EndShow,
   Eraser,
   Magnifier,
@@ -63,6 +64,14 @@ interface PlayToolbarProps {
   onCollapse?: () => void
   /** Jump straight to a page, one based as the user typed it. */
   onJumpToPage?: (page: number) => void
+  /**
+   * Show or hide the bar, driven by the pull tab on the window's bottom edge.
+   *
+   * Explicit state, not an edge hover: the presenter can put the bar away on purpose, and
+   * a touch screen has no pointer to bring it back with. A caller that does not supply
+   * this keeps a working tab that can hide the bar but not reopen it.
+   */
+  onToggleVisible?: (visible: boolean) => void
 }
 
 /**
@@ -198,9 +207,34 @@ export function PlayToolbar(props: PlayToolbarProps) {
     props.onPopover(popover === panel ? null : panel)
   }
 
+  /**
+   * Collapse or expand the bar from the pull tab.
+   *
+   * The tab is the only control that is on screen whether the bar is out or away, so its
+   * arrow has to mean the next state: up while the bar is hidden, down while it is out.
+   */
+  const toggleChrome = (): void => {
+    const next = !visible
+    if (props.onToggleVisible) {
+      props.onToggleVisible(next)
+      return
+    }
+    // No toggle handler: the tab can still put the bar away, which is the direction that
+    // needs no state the bar does not own.
+    if (!next) props.onCollapse?.()
+  }
+
   return (
-    <div className="play-chrome" data-visible={visible} data-testid="play-toolbar">
-      <div className="tool-cluster" style={{ position: 'relative' }}>
+    <>
+      <div
+        className="play-chrome"
+        data-visible={visible}
+        data-testid="play-toolbar"
+        // Inert while hidden: the bar is transparent and out of the pointer's way, and a
+        // keyboard or a screen reader must not be able to walk into it either.
+        inert={visible ? undefined : true}
+      >
+        <div className="tool-cluster" style={{ position: 'relative' }}>
         {props.hidePaging ? null : (
           <>
             <button
@@ -324,29 +358,39 @@ export function PlayToolbar(props: PlayToolbarProps) {
           onSize={props.onEraserSize}
           onClose={() => props.onPopover(null)}
         />
+
+        {/* Leaving the show belongs to the bar. As its own red circle beside the bar it
+            read as a second surface the bar did not own, and it was the one thing on
+            screen that turned red. */}
+        <span className="tool-sep" aria-hidden="true" />
+        <button
+          type="button"
+          className="tool-btn tool-end"
+          title="结束放映"
+          aria-label="结束放映"
+          data-testid="tool-end"
+          onClick={props.onEnd}
+        >
+          <EndShow size={16} />
+        </button>
+      </div>
       </div>
 
+      {/* The pull tab on the window's bottom edge. Always on screen, including while the
+          bar is away — that is what makes it the way back to the bar, which is otherwise
+          only reachable by hovering an edge a touch screen does not have. */}
       <button
         type="button"
-        className="tool-collapse"
-        title="收起底栏"
-        aria-label="收起底栏"
-        data-testid="tool-collapse"
-        onClick={props.onCollapse}
+        className="chrome-grab"
+        data-open={visible ? 'true' : 'false'}
+        data-testid="chrome-grab"
+        title={visible ? '收起底栏' : '展开底栏'}
+        aria-label={visible ? '收起底栏' : '展开底栏'}
+        aria-expanded={visible}
+        onClick={toggleChrome}
       >
-        <ChevronDown size={16} />
+        {visible ? <ChevronDown size={14} /> : <ChevronUp size={14} />}
       </button>
-
-      <button
-        type="button"
-        className="tool-end"
-        title="结束放映"
-        aria-label="结束放映"
-        data-testid="tool-end"
-        onClick={props.onEnd}
-      >
-        <EndShow size={16} />
-      </button>
-    </div>
+    </>
   )
 }

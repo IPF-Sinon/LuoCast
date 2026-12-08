@@ -234,7 +234,11 @@
   background: var(--toolbar-bg, rgba(40, 60, 80, 0.6));
   border: 1px solid
     color-mix(in srgb, var(--toolbar-accent, var(--accent)) 36%, rgba(255, 255, 255, 0.22));
-  backdrop-filter: blur(16px) saturate(1.4);
+  /* No backdrop blur and no saturate. Every transparent control in the app is now the
+     same recipe: the pre-blended chrome colour at exactly the opacity setting, a themed
+     hairline, and a shadow. The frosted version kept making the bar disagree with the
+     number the slider showed — the filter re-mixes whatever is behind it, so 40% of
+     accent over a photo came out as something else entirely. */
   box-shadow: 0 8px 32px rgba(0, 0, 0, 0.32);
 }
 
@@ -253,8 +257,12 @@
   transition: background 0.12s ease, color 0.12s ease;
 }
 
+/* Hover is the chrome's own hover tint, at the same alpha as the surface it sits on.
+   A white wash here raised the local opacity above the setting, which is what made the
+   bar look like it ignored the slider while the pointer was over it. */
 .tool-btn:hover:not(:disabled) {
-  background: rgba(255, 255, 255, 0.16);
+  background: var(--toolbar-bg-hover, rgba(40, 60, 80, 0.7));
+  color: #fff;
 }
 
 .tool-btn:disabled {
@@ -262,10 +270,14 @@
   cursor: default;
 }
 
-/* The selected tool is the theme colour, not a fixed blue: a blue pill inside a themed
-   bar is the one element that does not follow the setting. */
+/* The selected tool is said with the theme colour, not with a solid accent disc.
+   A filled pill was the one control the opacity setting could not reach — it sat right
+   next to buttons that followed their background alpha, and read as a hole in the bar.
+   This is the same recipe as the ball's arc buttons: the stronger chrome tint plus an
+   accent hairline, which stays unambiguous at any opacity. */
 .tool-btn[data-active='true'] {
-  background: var(--toolbar-accent, var(--accent));
+  background: var(--toolbar-bg-strong, rgba(40, 60, 80, 0.6));
+  box-shadow: inset 0 0 0 1px var(--toolbar-accent-border, var(--toolbar-accent, var(--accent)));
   color: #fff;
 }
 
@@ -276,40 +288,16 @@
   background: color-mix(in srgb, var(--toolbar-accent, var(--accent)) 30%, rgba(255, 255, 255, 0.22));
 }
 
-.tool-end {
-  width: 40px;
-  height: 40px;
-  border-radius: 20px;
-  background: var(--toolbar-bg, rgba(40, 60, 80, 0.6));
-  border: 1px solid
-    color-mix(in srgb, var(--toolbar-accent, var(--accent)) 36%, rgba(255, 255, 255, 0.22));
-  backdrop-filter: blur(16px) saturate(1.4);
-  box-shadow: 0 8px 32px rgba(0, 0, 0, 0.32);
-}
-
-.tool-end:hover {
-  background: rgba(220, 38, 38, 0.85);
-}
-
-/* Puts the bottom bar away. Same size as the end button beside it, but it says "hide",
-   not "leave", so it does not turn red on hover. */
-.tool-collapse {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: 32px;
-  height: 32px;
-  border-radius: 9px;
-  border: 0;
-  background: transparent;
-  color: rgba(255, 255, 255, 0.82);
-  cursor: pointer;
-  transition: background 0.12s ease, color 0.12s ease;
-}
-
-.tool-collapse:hover {
+/* Leaving the show is a button in the bar now, not a red disc floating beside it.
+   The disc read as a separate surface — a second control the bar did not own — and it
+   was the only thing on screen that turned red. Restrained: the icon turns red on hover,
+   the surface stays the bar's own. The bar is collapsed by the pull tab on the window's
+   bottom edge (see .chrome-grab in playback.css), so there is no separate chevron. */
+/* Specific enough to beat the shared .tool-btn hover, which would otherwise paint the
+   glyph white like every other button and leave no sign that this one ends the show. */
+.tool-btn.tool-end:hover:not(:disabled) {
+  color: #fca5a5;
   background: var(--toolbar-bg-hover, rgba(40, 60, 80, 0.7));
-  color: #fff;
 }
 
 /* Pen colour and width pickers, revealed on hover to keep the bar compact. */
@@ -408,8 +396,11 @@
   transition: background 0.12s ease;
 }
 
+/* Hover states a ring rather than a brighter fill: the capsule lives inside the bar, and
+   a second translucent layer over it would be more opaque than the bar's own setting. */
 .page-capsule:hover {
-  background: rgba(255, 255, 255, 0.18);
+  box-shadow: inset 0 0 0 1px var(--toolbar-accent-border, rgba(255, 255, 255, 0.34));
+  color: #fff;
 }
 
 /* The step counter inside the capsule. Kept quieter than the page numbers: on a deck
@@ -503,7 +494,7 @@
   background: var(--toolbar-bg, rgba(40, 60, 80, 0.6));
   border: 1px solid
     color-mix(in srgb, var(--toolbar-accent, var(--accent)) 38%, rgba(255, 255, 255, 0.22));
-  backdrop-filter: blur(18px) saturate(1.4);
+  /* The same surface recipe as the bar it opens from: no blur, no saturate. */
   box-shadow: 0 12px 32px rgba(0, 0, 0, 0.36);
   color: #e5e7eb;
 }
@@ -648,7 +639,8 @@
   border: 1px solid color-mix(in srgb, var(--toolbar-accent, var(--accent)) 45%, rgba(255, 255, 255, 0.5));
   border-radius: 12px;
   background: var(--side-nav-bg, rgba(240, 244, 250, 0.6));
-  backdrop-filter: blur(12px);
+  /* No frost here either: the tile's own alpha is the setting, and a blur behind it made
+     the same tile opaque over a photo and clear over a white slide. */
   /* Dark text, not white: these tiles sit on a pale tint, where white glyphs vanish. */
   color: #1f2937;
   cursor: pointer;
@@ -728,7 +720,6 @@
   border: 1px solid color-mix(in srgb, var(--toolbar-accent, var(--accent)) 45%, rgba(255, 255, 255, 0.5));
   border-radius: 9px;
   background: rgba(255, 255, 255, 0.94);
-  backdrop-filter: blur(12px);
   color: #111827;
   font-family: var(--font-ui);
   font-size: 13px;
@@ -882,15 +873,16 @@
   border-radius: 12px;
   border: 1px solid rgba(255, 255, 255, 0.16);
   background: rgba(18, 22, 30, 0.55);
-  backdrop-filter: blur(14px);
   color: rgba(255, 255, 255, 0.92);
   font-size: 12.5px;
   font-variant-numeric: tabular-nums;
   cursor: pointer;
 }
 
+/* Same hover rule as the rest of the chrome: a ring, not a more opaque fill. */
 .sc-zoom:hover {
-  background: rgba(18, 22, 30, 0.75);
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.34);
+  color: #fff;
 }
 
 /* --------------------------------------------------------- floating ball */
@@ -932,7 +924,8 @@
   background: var(--toolbar-bg, rgba(40, 60, 80, 0.6));
   border: 1px solid
     color-mix(in srgb, var(--toolbar-accent, var(--accent)) 42%, rgba(255, 255, 255, 0.24));
-  backdrop-filter: blur(18px) saturate(1.5);
+  /* No frost. The ball is the same surface as the bar, and a blur behind it sampled the
+     page's own text, so the same circle looked denser over a photo than over white. */
   box-shadow: 0 8px 28px rgba(0, 0, 0, 0.32);
   color: rgba(255, 255, 255, 0.92);
   cursor: grab;
@@ -1016,7 +1009,7 @@
 }
 
 .fab-item:hover:not(:disabled) {
-  background: rgba(255, 255, 255, 0.16);
+  background: var(--toolbar-bg-hover, rgba(40, 60, 80, 0.7));
 }
 
 /* Disabled is stated with the icon and a flat wash, not by fading the whole button.
@@ -1032,11 +1025,12 @@
   cursor: default;
 }
 
-/* The same rule as the bar's selected tool, for the same reason: an active control that
-   stays blue while everything else follows the theme is the one element that ignores the
-   setting. The fan menu is a different surface but it is the same "this tool is on" idea. */
+/* The same rule as the bar's selected tool, for the same reason: a solid accent fill
+   ignores the opacity setting and leaves one opaque control in a translucent menu. Tint
+   plus an accent hairline says "this tool is on" without leaving the surface family. */
 .fab-item[data-active='true'] {
-  background: var(--toolbar-accent, var(--accent));
+  background: var(--toolbar-bg-strong, rgba(40, 60, 80, 0.6));
+  box-shadow: inset 0 0 0 1px var(--toolbar-accent-border, var(--toolbar-accent, var(--accent)));
   color: #fff;
 }
 
@@ -1130,7 +1124,6 @@
   background: var(--toolbar-bg, rgba(40, 60, 80, 0.6));
   border: 1px solid
     color-mix(in srgb, var(--toolbar-accent, var(--accent)) 40%, rgba(255, 255, 255, 0.22));
-  backdrop-filter: blur(14px) saturate(1.4);
   box-shadow: 0 6px 18px rgba(0, 0, 0, 0.32);
   pointer-events: auto;
   animation: fab-arc-in 0.2s cubic-bezier(0.34, 1.56, 0.64, 1) backwards;

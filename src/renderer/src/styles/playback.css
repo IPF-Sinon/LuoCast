@@ -221,18 +221,27 @@
   z-index: 44;
 }
 
+/* The right-click menu during a show.
+   It belongs to the same surface family as the bar and the ball: the theme colour, no
+   backdrop filter. The near-black slab with a blur was the one opaque, unthemed control
+   left on the screen. max-width/max-height keep it from growing past the window; the
+   caller clamps the anchor point itself. */
 .stage-menu {
   position: fixed;
   z-index: 45;
   min-width: 132px;
+  /* Never wider or taller than the window, however close to an edge the click landed. */
+  max-width: calc(100vw - 16px);
+  max-height: calc(100vh - 16px);
+  overflow: auto;
   padding: 4px;
   display: flex;
   flex-direction: column;
   border-radius: 10px;
-  background: rgba(24, 28, 36, 0.96);
-  border: 1px solid rgba(255, 255, 255, 0.14);
+  background: var(--toolbar-bg-strong, rgba(40, 60, 80, 0.9));
+  border: 1px solid
+    color-mix(in srgb, var(--toolbar-accent, var(--accent)) 38%, rgba(255, 255, 255, 0.22));
   box-shadow: 0 12px 28px rgba(0, 0, 0, 0.4);
-  backdrop-filter: blur(10px);
 }
 
 .stage-menu button {
@@ -247,11 +256,57 @@
 }
 
 .stage-menu button:hover {
-  background: rgba(255, 255, 255, 0.12);
+  /* The chrome's own hover tint, at the menu's alpha: hovering must not make the surface
+     more opaque than the opacity setting allows. */
+  background: var(--toolbar-bg-hover, rgba(40, 60, 80, 0.7));
+  color: #fff;
 }
 
 .stage-menu-end {
   color: #fca5a5;
+}
+
+/* ------------------------------------------------------- the bottom pull tab */
+/* The one control on the window's bottom edge that is always there.
+   The bar can be put away — by itself, by the auto-hide setting, by the presenter — and
+   the pull tab is the only way back to it, so it may not fade with the bar. It protrudes
+   upward from the edge (上凸): the chevron points up while the bar is away and down while
+   it is out, and the direction comes from an explicit attribute, not from :hover, because
+   a touch screen has no hover to give. */
+.chrome-grab {
+  position: absolute;
+  left: 50%;
+  bottom: 0;
+  transform: translateX(-50%);
+  z-index: 22;
+  display: grid;
+  place-items: center;
+  width: 72px;
+  height: 14px;
+  padding: 0;
+  border: 1px solid
+    color-mix(in srgb, var(--toolbar-accent, var(--accent)) 36%, rgba(255, 255, 255, 0.22));
+  border-bottom: 0;
+  border-radius: 9px 9px 0 0;
+  /* Always the stronger tint: it is the same chrome, but it is the tab, and it has to be
+     findable against a white slide and against the black stage alike. */
+  background: var(--toolbar-bg-strong, rgba(40, 60, 80, 0.7));
+  color: rgba(255, 255, 255, 0.92);
+  cursor: pointer;
+  /* A tap, not a drag: the browser must not wait to see whether this becomes a scroll. */
+  touch-action: manipulation;
+  -webkit-tap-highlight-color: transparent;
+  transition: background 0.12s ease;
+}
+
+.chrome-grab:hover {
+  background: var(--toolbar-bg-hover, rgba(40, 60, 80, 0.8));
+  color: #fff;
+}
+
+.chrome-grab:focus-visible {
+  outline: 2px solid color-mix(in srgb, var(--toolbar-accent, var(--accent)) 60%, transparent);
+  outline-offset: 1px;
 }
 
 /* A spreadsheet in a show fills the window: the grid is the whole surface. */

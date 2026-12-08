@@ -11,10 +11,10 @@ import {
   nodesFor,
   resetNode,
   syncOverlay,
-  unmirrorText,
   unmirrorTransform
 } from '../../src/renderer/src/lib/pptx/rpv-overlay'
 import { timingFromSourceXml } from '../../src/renderer/src/lib/pptx/deck'
+import { readCode } from '../helpers/source'
 import type { AnimationEffect, StepState } from '../../src/renderer/src/lib/pptx/types'
 
 /**
@@ -324,38 +324,13 @@ describe('4. flips are counted, not just detected', () => {
     expect(unmirrorTransform({ h: 2, v: 3 })).toBe('scale(1, -1)')
   })
 
-  it('reflects a text box inside a flipped ancestor back the right way', () => {
-    const outer = document.createElement('div')
-    outer.style.transform = 'scaleX(-1)'
-    const box = document.createElement('div')
-    box.setAttribute('data-rpv-text-content', '')
-    outer.append(box)
-    document.body.append(outer)
-    unmirrorText(outer)
-    expect(box.style.transform).toBe('scale(-1, 1)')
-    expect(box.style.transformOrigin).toBe('center center')
-  })
-
-  it('leaves text alone when two flips cancel', () => {
-    const outer = document.createElement('div')
-    outer.style.transform = 'scaleX(-1)'
-    const inner = document.createElement('div')
-    inner.style.transform = 'scaleX(-1)'
-    const box = document.createElement('div')
-    box.setAttribute('data-rpv-text-content', '')
-    inner.append(box)
-    outer.append(inner)
-    document.body.append(outer)
-    unmirrorText(outer)
-    expect(box.style.transform).toBe('')
-  })
-
-  it('leaves unflipped text alone', () => {
-    const box = document.createElement('div')
-    box.setAttribute('data-rpv-text-content', '')
-    document.body.append(box)
-    unmirrorText(box.parentElement as HTMLElement)
-    expect(box.style.transform).toBe('')
+  it('leaves script sizing and flip correction to the library', () => {
+    // 0.6.5 scales a superscript itself and counter-flips text inside a flipped group.
+    // Both used to be patched here because 0.6.2 got them wrong; keeping either patch
+    // now applies the correction twice. This is a tripwire, not a style preference.
+    const source = readCode('src/renderer/src/lib/pptx/rpv-overlay.ts')
+    expect(source).not.toMatch(/export function scaleScriptRuns/)
+    expect(source).not.toMatch(/export function unmirrorText/)
   })
 })
 

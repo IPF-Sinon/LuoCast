@@ -143,6 +143,11 @@ pub struct AppSettings {
     /// A show can turn it off from its own right-click menu for that show only; this is the
     /// value a show starts from.
     pub allow_element_move: bool,
+    /// Whether elements can be resized and rotated during a show by default.
+    ///
+    /// A show can turn it on from its own right-click menu for that show only; this is
+    /// the value a show starts from.
+    pub allow_element_transform: bool,
     /// Whether a launch quietly asks whether a newer release exists.
     pub update_auto_check: bool,
     /// An HTTPS base URL that proxies the GitHub release API, or empty for GitHub itself.
@@ -562,6 +567,7 @@ impl Default for AppSettings {
             show_open_external: false,
             wps_path: String::new(),
             allow_element_move: true,
+            allow_element_transform: false,
             update_auto_check: true,
             update_mirror: String::new(),
             ui_font_size: UiFontSize::default(),
@@ -735,6 +741,7 @@ pub struct SettingsPatch {
     pub show_open_external: Option<bool>,
     pub wps_path: Option<String>,
     pub allow_element_move: Option<bool>,
+    pub allow_element_transform: Option<bool>,
     pub show_start_mode: Option<ShowStartMode>,
     pub update_mirror: Option<String>,
     pub ui_font_size: Option<UiFontSize>,

@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import type { HyperlinkAction, SlideModel, SlideTransition } from '../lib/pptx/types'
+import type { ElementTransform } from '../lib/element-transform'
 import { PptxSlideView } from './PptxSlideView'
 import type { ReactPptxSlideTiming } from '../lib/pptx/deck'
 import type { HighlightScanner } from '../lib/pptx/highlight-scan'
@@ -39,6 +40,18 @@ interface PptxTransitionProps {
   moveEnabled?: boolean
   /** Called once per finished drag. */
   onMoveCommit?: (nodeId: string, from: { x: number; y: number }, to: { x: number; y: number }) => void
+  /** Where the presenter has moved, resized or turned each shape on this page. */
+  elementTransforms?: Record<string, ElementTransform>
+  /** True when the shape grips are allowed. */
+  allowElementTransform?: boolean
+  /** Called once per finished move, resize or rotation. */
+  onTransformCommit?: (
+    nodeId: string,
+    before: ElementTransform | null,
+    after: ElementTransform | null
+  ) => void
+  /** Which tab and page this layer belongs to; a gesture cannot outlive it. */
+  sessionKey?: string
 }
 
 /** CSS animation names for a transition, per role. */
@@ -87,7 +100,11 @@ export function PptxTransition({
   onOpenUrl,
   elementOffsets,
   moveEnabled,
-  onMoveCommit
+  onMoveCommit,
+  elementTransforms,
+  allowElementTransform = false,
+  onTransformCommit,
+  sessionKey
 }: PptxTransitionProps) {
   const [outgoing, setOutgoing] = useState<SlideModel | null>(null)
   const [animKey, setAnimKey] = useState(0)
@@ -145,6 +162,13 @@ export function PptxTransition({
             timing={timing}
             highlights={highlights}
             onNavigateSlide={onNavigateSlide}
+            // The leaving page keeps the transforms the presenter gave it — snapping the
+            // shapes back to their authored places during the transition is a visible
+            // jump on the page that is on its way out. It is a frozen copy, though: no
+            // grips and no drag, because it is about to disappear.
+            elementTransforms={elementTransforms}
+            allowElementTransform={false}
+            moveEnabled={false}
           />
         </div>
       ) : null}
@@ -192,6 +216,10 @@ export function PptxTransition({
           moveEnabled={moveEnabled}
           onMoveCommit={onMoveCommit}
           onOpenUrl={onOpenUrl}
+          elementTransforms={elementTransforms}
+          allowElementTransform={allowElementTransform}
+          onTransformCommit={onTransformCommit}
+          sessionKey={sessionKey}
         />
       </div>
     </div>

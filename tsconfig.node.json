@@ -61,8 +61,14 @@
     "tests/unit/pptx-colour.test.ts",
     "tests/unit/pptx-script-size.test.ts",
     "tests/unit/pptx-overlay-trigger.test.ts",
+    "tests/unit/element-transform.test.ts",
+    "tests/unit/element-transform-session.test.ts",
+    "tests/unit/element-transform-pointer.test.ts",
     "tests/unit/board-collapse.test.ts",
     "tests/unit/pptx-table-layout.test.ts",
-    "tests/unit/open-progress.test.ts"
+    "tests/unit/open-progress.test.ts",
+    "tests/unit/snapshot-capture.test.ts",
+    "tests/unit/snapshot-state.test.ts",
+    "tests/unit/snapshot-icons.test.ts"
   ]
 }

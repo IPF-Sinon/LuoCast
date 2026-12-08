@@ -105,10 +105,10 @@ export default function App() {
       root.setProperty('--bar-bg', rgba(dark, alpha))
       root.setProperty('--toolbar-bg', rgba(mix(accentRgb, dark, 0.22), alpha))
       root.setProperty('--toolbar-bg-strong', rgba(mix(accentRgb, dark, 0.34), alpha))
-      root.setProperty(
-        '--toolbar-bg-hover',
-        rgba(mix(accentRgb, dark, 0.42), Math.min(1, alpha + 0.08))
-      )
+      // Hover is a stronger tint at the *same* alpha. Raising the alpha was what made a
+      // 40% bar look 48% under the pointer, so the slider stopped meaning what it said the
+      // moment the pointer arrived; the tint alone is enough to read as "live".
+      root.setProperty('--toolbar-bg-hover', rgba(mix(accentRgb, dark, 0.5), alpha))
 
       // The side rail keeps its own value so it can be lighter than the ball; the same
       // clamp applies so a bad stored number cannot make it disappear.
@@ -121,10 +121,8 @@ export default function App() {
       const sideAlpha = sidePercent / 100
       const rootStyle = document.documentElement.style
       rootStyle.setProperty('--side-nav-bg', rgba(mix(accentRgb, white, 0.18), sideAlpha))
-      rootStyle.setProperty(
-        '--side-nav-bg-hover',
-        rgba(mix(accentRgb, white, 0.3), Math.min(1, sideAlpha + 0.08))
-      )
+      // The same rule as the bar: a hover is a tint change, never an alpha change.
+      rootStyle.setProperty('--side-nav-bg-hover', rgba(mix(accentRgb, white, 0.44), sideAlpha))
       // The base size every text rule in the stylesheet is derived from. Written as a
       // px value because that is what those rules expect to multiply and add to; an
       // unknown value leaves the stylesheet default standing rather than guessing.

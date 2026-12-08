@@ -100,6 +100,8 @@ export interface AppSettings {
   wpsPath: string
   /** Whether elements can be dragged during a show by default. */
   allowElementMove: boolean
+  /** Whether elements can be resized and rotated during a show by default. */
+  allowElementTransform: boolean
   /** Whether a launch quietly asks whether a newer release exists. */
   updateAutoCheck: boolean
   /** An HTTPS base URL that proxies the release API, or empty for GitHub itself. */
@@ -125,6 +127,25 @@ export interface AppSettings {
  * - start-only   only "from the beginning"
  */
 export type ShowStartMode = 'prefer-here' | 'prefer-start' | 'here-only' | 'start-only'
+
+/** One page handed to the native save dialog. */
+export interface SlideSnapshotPayload {
+  /** A complete PNG, base64 encoded. */
+  pngBase64: string
+  format: 'png' | 'html'
+  /** Suggested document title; the native side sanitises it into a file name. */
+  title: string
+  pageIndex: number
+  pageCount: number
+}
+
+/** What the save dialog did. */
+export interface SlideSnapshotSaveResult {
+  saved: boolean
+  path: string | null
+  bytes: number
+  format: 'png' | 'html'
+}
 
 /** What happened when a document was handed to WPS Office. */
 export interface WpsLaunch {

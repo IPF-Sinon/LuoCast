@@ -1,4 +1,5 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import type { PointerEvent as ReactPointerEvent } from 'react'
 import { zh } from '@shared/strings.zh'
 import { categoryOf, formatLabel } from '@shared/formats'
 import { samePath, useAppStore } from '../store'
@@ -28,6 +29,104 @@ import { platform } from '../platform/api'
 import type { HomeCategory } from '../platform/api'
 import type { AppSettings, InkPage, ShowStartMode } from '@shared/types'
 
+/** The preview's zoom range. 1 is fit-to-stage. */
+export const MIN_STAGE_ZOOM = 0.5
+export const MAX_STAGE_ZOOM = 3
+
+export interface StageView {
+  zoom: number
+  pan: { x: number; y: number }
+}
+
+interface Box {
+  width: number
+  height: number
+}
+
+type StageGesture =
+  | { kind: 'pan'; id: number; startX: number; startY: number; baseX: number; baseY: number }
+  | {
+      kind: 'pinch'
+      startDistance: number
+      startMidX: number
+      startMidY: number
+      startZoom: number
+      startPanX: number
+      startPanY: number
+    }
+
+export function clampStageZoom(value: number): number {
+  if (!Number.isFinite(value)) return 1
+  return Math.min(MAX_STAGE_ZOOM, Math.max(MIN_STAGE_ZOOM, value))
+}
+
+/**
+ * The fitted page, in CSS pixels, at a zoom of 1.
+ *
+ * Fitted is the largest rectangle of the page's own shape that fits the box it was given.
+ * The box must be the stage's content box (clientWidth/clientHeight, which are layout
+ * pixels and already exclude the padding) — measuring the padded box was what made the
+ * page larger than its own whitespace and clipped two of its edges.
+ */
+export function fitPageBox(box: Box, ratio: number): Box {
+  if (!(box.width > 0) || !(box.height > 0)) return { width: 0, height: 0 }
+  const safeRatio = ratio > 0 && Number.isFinite(ratio) ? ratio : 16 / 9
+  const width = Math.min(box.width, box.height * safeRatio)
+  return { width, height: width / safeRatio }
+}
+
+/**
+ * How far the page may travel before an edge would leave the stage empty.
+ *
+ * Computed from the page, not from the stage: a fitted page is smaller than the stage in
+ * one direction, so the old bound let the reader drag a slide off-centre by the stage's
+ * own size and stare at nothing.
+ */
+export function stagePanLimit(box: Box, fit: Box, zoom: number): { x: number; y: number } {
+  return {
+    x: Math.max(0, (fit.width * zoom - box.width) / 2),
+    y: Math.max(0, (fit.height * zoom - box.height) / 2)
+  }
+}
+
+export function clampStagePan(
+  pan: { x: number; y: number },
+  limit: { x: number; y: number }
+): { x: number; y: number } {
+  return {
+    x: Math.min(limit.x, Math.max(-limit.x, pan.x)),
+    y: Math.min(limit.y, Math.max(-limit.y, pan.y))
+  }
+}
+
+/**
+ * The zoom and pan that keep the point under an offset exactly where it is.
+ *
+ * Offsets are from the stage's centre, which is where the stylesheet scales and
+ * translates from, so a zoom is a plain similarity transform: the point sits at
+ * (offset - pan) / zoom in page units, and the new pan puts it back under the same pixel.
+ */
+export function zoomAboutPoint(
+  current: StageView,
+  box: Box,
+  fit: Box,
+  nextZoom: number,
+  offsetX: number,
+  offsetY: number
+): StageView {
+  const zoom = clampStageZoom(nextZoom)
+  if (current.zoom <= 0) return { zoom, pan: current.pan }
+  const worldX = (offsetX - current.pan.x) / current.zoom
+  const worldY = (offsetY - current.pan.y) / current.zoom
+  return {
+    zoom,
+    pan: clampStagePan(
+      { x: offsetX - worldX * zoom, y: offsetY - worldY * zoom },
+      stagePanLimit(box, fit, zoom)
+    )
+  }
+}
+
 export default function PreviewPage({ active = true }: { active?: boolean }) {
   const tabs = useAppStore((s) => s.tabs)
   const activeTabId = useAppStore((s) => s.activeTabId)
@@ -37,11 +136,47 @@ export default function PreviewPage({ active = true }: { active?: boolean }) {
   const [settingsOpen, setSettingsOpen] = useState(false)
   /** Which start-show offers the footer makes, and whether the external-open button shows. */
   const [startMode, setStartMode] = useState<ShowStartMode>('prefer-here')
-  /** Preview zoom, driven by the wheel over the stage. 1 is fit-to-stage. */
-  const [stageZoom, setStageZoom] = useState(1)
-  /** Pan of the zoomed page, in CSS pixels from the centre. Zero at fit. */
-  const [stagePan, setStagePan] = useState({ x: 0, y: 0 })
-  const panDrag = useRef<{ id: number; startX: number; startY: number; baseX: number; baseY: number } | null>(null)
+  /**
+   * Preview zoom and pan, driven by a pinch, a drag, or the wheel.
+   *
+   * Held in one object on purpose: a zoom moves the pan with it to keep the pointer's
+   * point still, and setting them separately would show one frame with the page in the
+   * wrong place.
+   */
+  const [stage, setStage] = useState<StageView>({ zoom: 1, pan: { x: 0, y: 0 } })
+  const stageZoom = stage.zoom
+  const stagePan = stage.pan
+  /**
+   * The stage element, held in state rather than a ref.
+   *
+   * The wheel listener and the resize observer attach to it, and the stage is unmounted
+   * while a document is open in the reading workspace — a ref would leave both attached to
+   * the element that is gone.
+   */
+  const [stageEl, setStageEl] = useState<HTMLDivElement | null>(null)
+  /** Every pointer currently down on the stage, by id. Two of them make a pinch. */
+  const pointers = useRef(new Map<number, { x: number; y: number }>())
+  /** The gesture in flight: a drag of one pointer, or a pinch of two. */
+  const gesture = useRef<StageGesture | null>(null)
+  /**
+   * Pointers this stage has captured.
+   *
+   * Capture is taken when a gesture is actually recognised, never on a bare press: a
+   * captured pointer retargets the click that follows it, so capturing every press would
+   * take away the double click that starts the show.
+   */
+  const captured = useRef(new Set<number>())
+  /**
+   * The live view, page ratio and readiness, for listeners bound outside React.
+   *
+   * The wheel listener is attached once, so it cannot read the render closure it was
+   * created in without going stale on every zoom.
+   */
+  const stageLive = useRef<{ view: StageView; ratio: number; enabled: boolean }>({
+    view: { zoom: 1, pan: { x: 0, y: 0 } },
+    ratio: 16 / 9,
+    enabled: false
+  })
   const [showExternal, setShowExternal] = useState(false)
   /** A short message shown over the footer, dismissed on its own. */
   const [notice, setNotice] = useState<string | null>(null)
@@ -639,6 +774,235 @@ export default function PreviewPage({ active = true }: { active?: boolean }) {
   const isDocx = isNative && categoryOf(tab?.filePath ?? '') === 'docx'
   /** A spreadsheet drawn natively: no slides either, and no page stage. */
   const isSheet = isNative && categoryOf(tab?.filePath ?? '') === 'xls'
+
+  // ------------------------------------------------------------------ stage gestures
+  /**
+   * The shape of the page being shown.
+   *
+   * Read per page rather than once for the document: a PDF or a deck that mixes page sizes
+   * has to be fitted to the shape it actually has, not to page one's.
+   */
+  const sizeForPage = tab?.pageSizes?.[pageIndex] ?? tab?.pageSizes?.[0]
+  const stageRatio =
+    sizeForPage && sizeForPage.width > 0 && sizeForPage.height > 0
+      ? sizeForPage.width / sizeForPage.height
+      : 16 / 9
+  // A spreadsheet scrolls and zooms itself, so the stage must leave its pointers alone.
+  const gesturesOn = Boolean(tab && tab.status === 'ready' && !isSheet)
+  // Written during render on purpose: the listeners below are attached once, and each
+  // one needs the values from the frame that actually painted.
+  stageLive.current = { view: stage, ratio: stageRatio, enabled: gesturesOn }
+
+  /**
+   * Commit a view, and record it as the one the next gesture starts from.
+   *
+   * The pointer handlers can run several times between two renders, so the closure's
+   * copy of the view is not a safe starting point — a second finger landing right after a
+   * pinch would otherwise snap the page back to the pan of the frame before it.
+   */
+  const applyStage = useCallback((next: StageView): void => {
+    stageLive.current.view = next
+    setStage(next)
+  }, [])
+
+  /** Zoom about a point of the window, given in screen coordinates. */
+  const zoomAt = useCallback((nextZoom: number, clientX: number, clientY: number): void => {
+    const element = stageEl
+    if (!element) return
+    const rect = element.getBoundingClientRect()
+    // Offsets from the centre: the stylesheet scales and translates from there.
+    const offsetX = clientX - (rect.left + rect.width / 2)
+    const offsetY = clientY - (rect.top + rect.height / 2)
+    const box = { width: element.clientWidth, height: element.clientHeight }
+    const fit = fitPageBox(box, stageLive.current.ratio)
+    applyStage(zoomAboutPoint(stageLive.current.view, box, fit, nextZoom, offsetX, offsetY))
+  }, [stageEl, applyStage])
+
+  /**
+   * The wheel: a mouse wheel zooms the page, and a trackpad pinch arrives as ctrl+wheel.
+   *
+   * Bound here rather than through onWheel because React attaches wheel listeners as
+   * passive, and a passive listener cannot stop the window from scrolling as well.
+   */
+  useEffect(() => {
+    const element = stageEl
+    if (!element) return
+    const onWheel = (event: WheelEvent): void => {
+      const live = stageLive.current
+      if (!live.enabled) return
+      event.preventDefault()
+      // A trackpad pinch reports small deltas, so it needs the steeper curve to cover the
+      // same range without a dozen tiny ticks.
+      const factor = event.ctrlKey ? Math.exp(-event.deltaY * 0.01) : Math.exp(-event.deltaY * 0.0015)
+      zoomAt(live.view.zoom * factor, event.clientX, event.clientY)
+    }
+    element.addEventListener('wheel', onWheel, { passive: false })
+    return () => element.removeEventListener('wheel', onWheel)
+  }, [zoomAt, stageEl])
+
+  // A resize, a page turn or a late page-size measurement can leave the pan outside the
+  // new bounds; clamp rather than let the page drift off-centre.
+  useLayoutEffect(() => {
+    const element = stageEl
+    if (!element) return
+    const clampNow = (): void => {
+      const box = { width: element.clientWidth, height: element.clientHeight }
+      const fit = fitPageBox(box, stageLive.current.ratio)
+      const view = stageLive.current.view
+      const pan = clampStagePan(view.pan, stagePanLimit(box, fit, view.zoom))
+      // Only when it actually moved: a clamp on every resize would otherwise re-render
+      // for nothing and feed itself.
+      if (pan.x === view.pan.x && pan.y === view.pan.y) return
+      applyStage({ zoom: view.zoom, pan })
+    }
+    clampNow()
+    if (typeof ResizeObserver === 'undefined') return
+    const observer = new ResizeObserver(clampNow)
+    observer.observe(element)
+    return () => observer.disconnect()
+  }, [stageEl, pageIndex, stageRatio, tab?.tabId, applyStage])
+
+  // A different file starts at fit: keeping the previous document's zoom would open the
+  // next one smaller or larger than the stage for no reason the reader asked for.
+  useEffect(() => {
+    applyStage({ zoom: 1, pan: { x: 0, y: 0 } })
+  }, [tab?.tabId, applyStage])
+
+  const onStagePointerDown = (event: ReactPointerEvent<HTMLDivElement>): void => {
+    if (!gesturesOn) return
+    // A control inside the stage keeps its own gesture.
+    if (
+      event.target instanceof Element &&
+      event.target.closest('button, input, a, [role="link"], video, audio')
+    ) {
+      return
+    }
+    if (event.pointerType === 'mouse' && event.button !== 0) return
+    if (event.isPrimary) {
+      // A primary contact is proof that nothing else is down. Anything left in the map was
+      // a pointer the stage never saw lift — released outside it, or taken by the system —
+      // and a stale entry would make the next single press look like a pinch.
+      pointers.current.clear()
+      captured.current.clear()
+      gesture.current = null
+    }
+    pointers.current.set(event.pointerId, { x: event.clientX, y: event.clientY })
+
+    if (pointers.current.size >= 2) {
+      // A pinch is never a click, so both fingers are captured at once: they may drift
+      // outside the stage and the gesture still has to keep tracking them.
+      for (const id of pointers.current.keys()) {
+        event.currentTarget.setPointerCapture(id)
+        captured.current.add(id)
+      }
+      const [first, second] = [...pointers.current.values()]
+      const rect = event.currentTarget.getBoundingClientRect()
+      gesture.current = {
+        kind: 'pinch',
+        startDistance: Math.max(1, Math.hypot(first.x - second.x, first.y - second.y)),
+        startMidX: (first.x + second.x) / 2 - (rect.left + rect.width / 2),
+        startMidY: (first.y + second.y) / 2 - (rect.top + rect.height / 2),
+        startZoom: stage.zoom,
+        startPanX: stage.pan.x,
+        startPanY: stage.pan.y
+      }
+      return
+    }
+    // At fit there is nothing outside the window to drag, and starting a gesture would
+    // take the click that selects text and the double click that starts the show.
+    if (stage.zoom <= 1) return
+    gesture.current = {
+      kind: 'pan',
+      id: event.pointerId,
+      startX: event.clientX,
+      startY: event.clientY,
+      baseX: stage.pan.x,
+      baseY: stage.pan.y
+    }
+  }
+
+  const onStagePointerMove = (event: ReactPointerEvent<HTMLDivElement>): void => {
+    const active = pointers.current.get(event.pointerId)
+    if (!active) return
+    active.x = event.clientX
+    active.y = event.clientY
+    const current = gesture.current
+    if (!current) return
+
+    const box = { width: event.currentTarget.clientWidth, height: event.currentTarget.clientHeight }
+    const fit = fitPageBox(box, stageLive.current.ratio)
+
+    if (current.kind === 'pinch') {
+      if (pointers.current.size < 2) return
+      const [first, second] = [...pointers.current.values()]
+      const rect = event.currentTarget.getBoundingClientRect()
+      const distance = Math.max(1, Math.hypot(first.x - second.x, first.y - second.y))
+      const midX = (first.x + second.x) / 2 - (rect.left + rect.width / 2)
+      const midY = (first.y + second.y) / 2 - (rect.top + rect.height / 2)
+      const zoom = clampStageZoom(current.startZoom * (distance / current.startDistance))
+      // The page point that began under the fingers stays under them: the scale is the
+      // ratio of the two distances, and the pan follows the midpoint wherever it moved.
+      const worldX = (current.startMidX - current.startPanX) / current.startZoom
+      const worldY = (current.startMidY - current.startPanY) / current.startZoom
+      applyStage({
+        zoom,
+        pan: clampStagePan(
+          { x: midX - worldX * zoom, y: midY - worldY * zoom },
+          stagePanLimit(box, fit, zoom)
+        )
+      })
+      return
+    }
+
+    if (current.id !== event.pointerId) return
+    // A press that has not travelled is still a click. Capture only once the drag is real,
+    // or the click and the double click would be retargeted at the stage.
+    const travelled = Math.hypot(event.clientX - current.startX, event.clientY - current.startY)
+    if (travelled > 3 && !captured.current.has(event.pointerId)) {
+      event.currentTarget.setPointerCapture(event.pointerId)
+      captured.current.add(event.pointerId)
+    }
+    const zoom = stageLive.current.view.zoom
+    applyStage({
+      zoom,
+      pan: clampStagePan(
+        {
+          x: current.baseX + (event.clientX - current.startX),
+          y: current.baseY + (event.clientY - current.startY)
+        },
+        stagePanLimit(box, fit, zoom)
+      )
+    })
+  }
+
+  const onStagePointerEnd = (event: ReactPointerEvent<HTMLDivElement>): void => {
+    pointers.current.delete(event.pointerId)
+    const element = event.currentTarget
+    if (captured.current.delete(event.pointerId) && element.hasPointerCapture(event.pointerId)) {
+      element.releasePointerCapture(event.pointerId)
+    }
+    const current = gesture.current
+    if (current?.kind === 'pinch' && pointers.current.size === 1) {
+      // One finger is still down, so it carries on as a drag from where it is now rather
+      // than snapping the page back. The pan comes from the committed view: the pinch may
+      // have set it a moment ago, before this render.
+      const [id, point] = [...pointers.current.entries()][0]
+      const view = stageLive.current.view
+      gesture.current =
+        view.zoom > 1
+          ? { kind: 'pan', id, startX: point.x, startY: point.y, baseX: view.pan.x, baseY: view.pan.y }
+          : null
+      return
+    }
+    if (pointers.current.size === 0) gesture.current = null
+  }
+
+  /** A pointer the system took away (a palm, a cancelled touch): forget it entirely. */
+  const onStagePointerLost = (event: ReactPointerEvent<HTMLDivElement>): void => {
+    pointers.current.delete(event.pointerId)
+    captured.current.delete(event.pointerId)
+    if (pointers.current.size === 0) gesture.current = null
+  }
   /**
    * The slide model for the page the stage is showing.
    *
@@ -748,61 +1112,24 @@ export default function PreviewPage({ active = true }: { active?: boolean }) {
           className="stage-wrap"
           data-testid="stage-wrap"
           data-zoomed={stageZoom > 1 ? 'true' : 'false'}
+          data-gesture={gesturesOn ? 'on' : 'off'}
+          ref={setStageEl}
           style={{
             // A sheet scrolls itself; scaling it here would fight its own scrollbars.
             ['--stage-zoom' as string]: String(isSheet ? 1 : stageZoom),
             ['--stage-pan-x' as string]: stagePan.x + 'px',
-            ['--stage-pan-y' as string]: stagePan.y + 'px'
+            ['--stage-pan-y' as string]: stagePan.y + 'px',
+            // The page's shape, for the CSS fit of formats that size themselves with it.
+            ['--stage-ratio' as string]: String(stageRatio)
           }}
-          onPointerDown={(event) => {
-            // Dragging the page is only meaningful when it is bigger than its box.
-            if (stageZoom <= 1 || isSheet || event.button !== 0) return
-            if (
-              event.target instanceof Element &&
-              event.target.closest('button, input, a, [role="link"], video, audio')
-            ) {
-              return
-            }
-            panDrag.current = {
-              id: event.pointerId,
-              startX: event.clientX,
-              startY: event.clientY,
-              baseX: stagePan.x,
-              baseY: stagePan.y
-            }
-            event.currentTarget.setPointerCapture(event.pointerId)
-          }}
-          onPointerMove={(event) => {
-            const drag = panDrag.current
-            if (!drag || drag.id !== event.pointerId) return
-            const box = event.currentTarget.getBoundingClientRect()
-            // Clamp so an edge of the page can never be dragged past the middle of the box,
-            // which would leave the reader staring at empty space.
-            const maxX = ((stageZoom - 1) * box.width) / 2
-            const maxY = ((stageZoom - 1) * box.height) / 2
-            setStagePan({
-              x: Math.max(-maxX, Math.min(maxX, drag.baseX + (event.clientX - drag.startX))),
-              y: Math.max(-maxY, Math.min(maxY, drag.baseY + (event.clientY - drag.startY)))
-            })
-          }}
-          onPointerUp={(event) => {
-            if (panDrag.current?.id === event.pointerId) panDrag.current = null
-          }}
-          onPointerCancel={() => {
-            panDrag.current = null
-          }}
-          onWheel={(event) => {
-            // Wheel zooms the preview. It used to do nothing here, and the reading column
-            // was the only place a document could be made bigger.
-            if (!tab || tab.status !== 'ready') return
-            event.preventDefault()
-            setStageZoom((current) => {
-              const next = Math.min(3, Math.max(0.5, Math.round((current - event.deltaY * 0.0015) * 100) / 100))
-              // Back at fit means there is nothing to pan.
-              if (next <= 1) setStagePan({ x: 0, y: 0 })
-              return next
-            })
-          }}
+          onPointerDown={onStagePointerDown}
+          onPointerMove={onStagePointerMove}
+          onPointerUp={onStagePointerEnd}
+          onPointerCancel={onStagePointerEnd}
+          // The system can take a pointer away without a pointerup: a palm on a touch
+          // screen, a pen leaving range. Without this the map keeps a finger that is gone
+          // and the next pinch starts from the wrong distance.
+          onLostPointerCapture={onStagePointerLost}
         >
           {tab && tab.status === 'ready' ? (
             isNative && isDocx ? (
@@ -847,11 +1174,9 @@ export default function PreviewPage({ active = true }: { active?: boolean }) {
               <SlideStage
                 doc={tab.pdfDoc}
                 pageIndex={pageIndex}
-                ratio={
-                  tab.pageSizes[0] && tab.pageSizes[0].height > 0
-                    ? tab.pageSizes[0].width / tab.pageSizes[0].height
-                    : 16 / 9
-                }
+                // The shape of the page actually being shown: a PDF that mixes portrait
+                // and landscape pages must not be fitted to page one for all of them.
+                ratio={stageRatio}
                 onDoubleClick={() => void startShow()}
               />
             ) : null
@@ -936,10 +1261,7 @@ export default function PreviewPage({ active = true }: { active?: boolean }) {
               className="stage-zoom-pill"
               data-testid="stage-zoom"
               title="恢复 100%"
-              onClick={() => {
-                setStageZoom(1)
-                setStagePan({ x: 0, y: 0 })
-              }}
+              onClick={() => setStage({ zoom: 1, pan: { x: 0, y: 0 } })}
             >
               {Math.round(stageZoom * 100)}%
             </button>

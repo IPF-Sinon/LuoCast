@@ -298,10 +298,11 @@ export function syncOverlay(options: OverlayOptions): void {
   // "考向 2" badge was invisible for exactly this reason.
   if (options.highlights?.length) applyHighlights(rootNode, options.highlights)
 
-  // Script size is a property of the run, like a highlight, and the library gets it wrong
-  // for any run that states its own size. Guarded by an attribute so repeated syncs do not
-  // compound the shrink.
-  scaleScriptRuns(rootNode)
+  // Script size and flip un-mirroring are the library's own job from 0.6.5: it scales a
+  // superscript to SCRIPT_FONT_SCALE of the run size and counter-flips text inside a
+  // flipped group. Both used to be patched here because 0.6.2 got them wrong, and both
+  // patches now APPLY TWICE — a script at 0.68 of 2/3, text mirrored back again. Removed
+  // rather than kept "just in case": a duplicate correction is a bug, not a belt.
 }
 
 /** Apply an effect's CSS animation without losing an existing transform. */
@@ -346,78 +347,12 @@ export function bindTrigger(node: HTMLElement, id: string, options: OverlayOptio
 }
 
 /**
- * Undo the mirror react-pptx's CSS flip puts on text.
+ * Superscript, subscript and flipped text are the library's own from 0.6.5.
  *
- * Only text is touched: the geometry is supposed to be mirrored, and correcting it
- * would move the shape instead of the glyphs.
+ * Two host patches used to live here — one shrinking a script run that stated its own
+ * size, one counter-flipping text inside a flipped group — because 0.6.2 got both wrong.
+ * The upgrade fixes them at the source, so keeping the patches would apply the correction
+ * TWICE: a superscript at 0.68 of two thirds, and text mirrored back into reading order
+ * twice. The comment stays so the next reader does not "restore" them from git history.
  */
-export function unmirrorText(root: HTMLElement): void {
-  const boxes = Array.from(root.querySelectorAll<HTMLElement>('[' + TEXT_CONTENT_ATTR + ']'))
-  for (const box of boxes) {
-    const flips = countFlips(box)
-    const transform = unmirrorTransform(flips)
-    if (transform) {
-      box.style.transform = transform
-      box.style.transformOrigin = 'center center'
-    } else {
-      box.style.transform = ''
-      box.style.transformOrigin = ''
-    }
-  }
-}
 
-/** Marks a run whose script size has already been corrected. */
-const SCRIPT_SCALED_ATTR = 'data-luocast-script-scaled'
-
-/**
- * The factor a superscript or subscript is drawn at, relative to its own run size.
- *
- * PowerPoint's own figure is about two thirds; 0.68 is the value that makes a 28pt run's
- * superscript measure the same width as the authored one in the reference deck.
- */
-export const SCRIPT_SCALE = 0.68
-
-/**
- * Shrink superscripts and subscripts that the library left at full size.
- *
- * The library intends to do this itself, but the line is
- * `span.style.fontSize = span.style.fontSize || '0.75em'` and it runs *after* the run's own
- * size has been written, so the left operand is always truthy and the fallback never
- * applies. Every scripted run that states a size — which is most of them — renders at full
- * height instead of raised or lowered small text.
- *
- * The width cost is what makes this visible: "¹⁵N" set at full size is about a character
- * wider than it should be, which pushed 验， onto the next line on page 57 and 判 on page 44,
- * taking the bracket row and the red answer letter with it.
- *
- * The size is read back rather than assumed, because a run may inherit its size from the
- * paragraph instead of stating one.
- */
-export function scaleScriptRuns(root: HTMLElement): void {
-  const spans = Array.from(root.querySelectorAll<HTMLElement>('span'))
-  for (const span of spans) {
-    const align = span.style.verticalAlign
-    if (align !== 'super' && align !== 'sub') continue
-    if (span.getAttribute(SCRIPT_SCALED_ATTR) === '1') continue
-
-    const raw = span.style.fontSize.trim()
-    const unit = raw.endsWith('pt') ? 'pt' : raw.endsWith('px') ? 'px' : null
-
-    // Only absolute units are ours to correct. An em here means the library's own 0.75em
-    // fallback did apply — there was nothing for its || to short-circuit on — so the run is
-    // already small and scaling it again would halve it. Scaling by unit-blind parseFloat
-    // was worse still: 0.75em parses as the number 0.75 and was rewritten as "0.51px",
-    // which is not a smaller superscript but an invisible one.
-    const current = unit === null ? Number.NaN : Number.parseFloat(raw)
-    if (unit === null || !Number.isFinite(current) || current <= 0) {
-      span.setAttribute(SCRIPT_SCALED_ATTR, '1')
-      continue
-    }
-
-    span.style.fontSize = current * SCRIPT_SCALE + unit
-    // A raised run must not add to the line box, or correcting the size would trade a
-    // wrapped line for a taller paragraph.
-    span.style.lineHeight = '0'
-    span.setAttribute(SCRIPT_SCALED_ATTR, '1')
-  }
-}

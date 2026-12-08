@@ -1,0 +1,94 @@
+/**
+ * The Word surfaces: one page, and the whole-document reader.
+ *
+ * The page geometry belongs to @extend-ai/react-docx; this file only contains the
+ * box each engine root is placed in and the two overrides a single-page mount
+ * needs. The old block/table classes that used to live in playback.css are gone
+ * from the markup, so their rules are simply unused here.
+ */
+
+.docx-page {
+  position: relative;
+  box-sizing: border-box;
+  overflow: hidden;
+  background: #fff;
+  color: #1a1a1a;
+  box-shadow: 0 6px 24px rgba(0, 0, 0, 0.34);
+}
+
+.docx-page > .docx-scale {
+  box-shadow: none;
+}
+
+/*
+ * A one-page mount asks the engine for page N only. It still emits the spacer that
+ * would hold the pages above N in a continuous column; hiding it puts page N at the
+ * top-left, which is what a stage page or a thumbnail slot needs. Without this the
+ * page was pushed below a full blank page and a thumbnail showed nothing.
+ */
+.docx-page-canvas [data-docx-page-window-spacer] {
+  display: none !important;
+}
+
+.docx-page-canvas {
+  gap: 0 !important;
+  min-width: 0 !important;
+}
+
+.docx-page-canvas [data-docx-page-wrapper] {
+  margin: 0 !important;
+}
+
+.docx-page-canvas [data-docx-page-surface] {
+  box-shadow: none !important;
+  border: 0 !important;
+}
+
+
+/* The reading workspace: one scroller, the engine virtualises the pages inside it. */
+.docx-reader {
+  position: absolute;
+  inset: 0;
+  overflow: auto;
+  overscroll-behavior: contain;
+  background: var(--reader-bg, #eef2f6);
+  touch-action: pan-x pan-y;
+}
+
+.docx-reader-viewer {
+  display: grid;
+  width: 100%;
+  padding: 18px 0 40px;
+  box-sizing: border-box;
+}
+
+.docx-reader .docx-loading {
+  margin: 0;
+  padding: 24px;
+  color: var(--text-muted, #667085);
+  text-align: center;
+}
+
+/*
+ * Old ink is page-indexed. The engine's pagination is not the old renderer's, so a
+ * stroke stored for page 12 would land on different text. The reader says so rather
+ * than drawing the marks a page off.
+ */
+.docx-ink-notice {
+  position: absolute;
+  top: 12px;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 4;
+  max-width: min(640px, calc(100% - 32px));
+  padding: 8px 14px;
+  border: 1px solid color-mix(in srgb, var(--accent, #2563eb) 28%, transparent);
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--bg-panel, #fff) 92%, transparent);
+  color: var(--text-muted, #475467);
+  box-shadow: 0 6px 20px rgba(15, 23, 42, 0.12);
+  font-size: 12px;
+  line-height: 1.45;
+  text-align: center;
+  pointer-events: none;
+}

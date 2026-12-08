@@ -1,6 +1,6 @@
 {
   "name": "luocast",
-  "version": "2.6.0",
+  "version": "2.7.0",
   "description": "Windows desktop player for PowerPoint / OpenDocument presentations",
   "author": "PolarNight",
   "license": "MIT",
@@ -11,7 +11,7 @@
   },
   "scripts": {
     "dev": "vite",
-    "build": "node scripts/copy-pdfjs-assets.mjs && node scripts/copy-pptx-assets.mjs && vite build",
+    "build": "node scripts/copy-pdfjs-assets.mjs && node scripts/copy-pptx-assets.mjs && node scripts/copy-docx-assets.mjs && vite build",
     "typecheck:node": "tsc --noEmit -p tsconfig.node.json",
     "typecheck:web": "tsc --noEmit -p tsconfig.web.json",
     "typecheck:pptx": "tsc --noEmit -p tsconfig.pptx.json",
@@ -22,10 +22,12 @@
     "e2e": "playwright test",
     "package": "npm run build && tauri build --bundles nsis",
     "fixtures": "node scripts/make-fixtures.mjs",
-    "tauri:dev": "tauri dev"
+    "tauri:dev": "tauri dev",
+    "icons:installer": "node scripts/gen-installer-icons.mjs"
   },
   "dependencies": {
-    "@extend-ai/react-pptx": "0.6.2",
+    "@extend-ai/react-docx": "0.15.5",
+    "@extend-ai/react-pptx": "0.6.5",
     "@tauri-apps/api": "2.12.5"
   },
   "devDependencies": {
@@ -37,6 +39,7 @@
     "@vitejs/plugin-react": "6.3.0",
     "@vitest/coverage-v8": "5.1.1",
     "eslint": "9.39.5",
+    "eslint-plugin-react-hooks": "7.1.1",
     "fflate": "0.8.3",
     "jsdom": "^31.0.1",
     "pdfjs-dist": "6.5.438",

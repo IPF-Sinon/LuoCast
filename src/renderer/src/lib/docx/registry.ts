@@ -1,70 +1,119 @@
 /**
- * Parse, measure and paginate a document, once per deck.
+ * The per-deck DOCX session.
  *
- * A Word document has to be paginated before anything can be drawn: the reading
- * column asks for a page count and a page box per page before it renders a single
- * one, and the pager shows that count. Word paginates by measuring laid-out text,
- * so the split happens here, after the blocks have been measured in the browser,
- * rather than in the parser, where no text has been laid out yet.
+ * A Word document is parsed once, by the official `@extend-ai/react-docx` engine,
+ * and every view - the stage page, the thumbnail rail, the reading column - shares
+ * that one parsed document. Pagination is the engine's own: its measured layout
+ * decides the real page count and the page boxes, which is the number the pager and
+ * the reading column must show.
  *
- * The work is memoised per deck id because several components read the same
- * document at once - the preview stage, every mounted page of the reading column,
- * and the pager - and only the first caller should parse or measure.
+ * The old renderer parsed the OOXML itself and paginated by measuring a hidden DOM
+ * copy. That copy guessed at Word's line breaking and reported a two-column A4
+ * vocabulary book as 315 pages instead of 109. The engine replaces both steps.
  */
 
-import { createElement } from 'react'
-import { createRoot } from 'react-dom/client'
-import type { DocxBlock, DocxDocument, DocxPage } from './types'
-import { loadDocx, type DocxSource } from './load'
-import { columnLayout, contentBox, pageHeight, paginateBlocks } from './layout'
-import { DocxBlocks } from './blocks'
+import {
+  createDocxThumbnailRenderer,
+  parseDocxForViewer,
+  resolveDocumentLayout
+} from '@extend-ai/react-docx'
+import type { DocModel, ParsedDocxDocument } from '@extend-ai/react-docx'
 
-/** A document that has been parsed, measured and split into pages. */
+/** The one thing this module needs from the shell. */
+export interface DocxSource {
+  /** URL of one part inside the opened archive. Kept for callers that only have parts. */
+  pptxUrl(deckId: string, partPath: string): string
+  /**
+   * URL of the converted deck. The engine reads the whole .docx rather than asking
+   * for its parts, and the shell exposes the original bytes beside that URL.
+   */
+  deckUrl?(deckId: string): string
+}
+
+/** One page of a prepared document, in document order. */
+export interface DocxPageSlice {
+  index: number
+}
+
+/** A document prepared by the DOCX engine. */
 export interface PreparedDocx {
   deckId: string
-  document: DocxDocument
-  pages: DocxPage[]
-  /** Paper box per page, in px. A page is taller than the paper only when it must be. */
+  /** The parsed document the engine's hooks and viewer consume. */
+  parsed: ParsedDocxDocument
+  /**
+   * The small part of the old model the rest of the app still reads.
+   *
+   * Preview only asks whether the file holds content the webview cannot draw; the
+   * page geometry now comes from `pageSizes`.
+   */
+  document: {
+    hasComplexObjects: boolean
+    pageSize: { width: number; height: number }
+  }
+  pages: DocxPageSlice[]
+  /** Paper box per page, in CSS pixels, in document order. */
   pageSizes: Array<{ width: number; height: number }>
 }
 
-const parsedWork = new Map<string, Promise<DocxDocument | null>>()
+const parsedWork = new Map<string, Promise<ParsedDocxDocument | null>>()
 const prepareWork = new Map<string, Promise<PreparedDocx | null>>()
 const ready = new Map<string, PreparedDocx>()
+const listeners = new Map<string, Set<() => void>>()
+
+const EMPTY_PAGE = { width: 794, height: 1123 }
 
 /**
- * Parse the document, without measuring it.
+ * The shell serves a native deck's original bytes beside its converted PDF.
  *
- * Resolves as soon as the XML is read, which is what lets the pager show the page
- * count the author declared before the laid-out count is known. Returns null when
- * the archive holds no readable word/document.xml, which is how a legacy binary
- * .doc looks from here: it is a CFB rather than a ZIP, so nothing in it is
- * reachable and the caller falls back to the engine.
+ * `PlatformApi` predates this engine and only names the PDF URL, so the raw route
+ * is derived from it rather than adding another method to the shared seam. A test
+ * or a different shell can supply `deckUrl` directly.
  */
-export function parseDocx(deckId: string, api: DocxSource): Promise<DocxDocument | null> {
-  const cached = parsedWork.get(deckId)
-  if (cached) return cached
-  const work = loadDocx(deckId, api).catch(() => null)
-  parsedWork.set(deckId, work)
-  return work
+function rawDeckUrl(api: DocxSource, deckId: string): string {
+  const pdf = api.deckUrl?.(deckId)
+  if (pdf) return pdf.replace(/\/deck\.pdf(?:[?#].*)?$/, '/raw')
+  return 'http://deck.localhost/' + deckId + '/raw'
+}
+
+async function readDeckBytes(api: DocxSource, deckId: string): Promise<Uint8Array | null> {
+  try {
+    const response = await fetch(rawDeckUrl(api, deckId))
+    if (!response.ok) return null
+    return new Uint8Array(await response.arrayBuffer())
+  } catch {
+    return null
+  }
 }
 
 /**
- * Parse, measure and paginate, reusing whatever has already been done.
+ * Parse the document, without measuring anything into pages.
  *
- * The page count this resolves with is the laid-out one, which is the number the
- * pager should end up showing.
+ * Resolves null when the host has no original bytes for the deck, which is how a
+ * legacy binary .doc looks from here: the native path declines it and the caller
+ * falls back to the engine.
  */
-export function prepareDocx(deckId: string, api: DocxSource): Promise<PreparedDocx | null> {
-  const cached = prepareWork.get(deckId)
+export function parseDocx(
+  deckId: string,
+  api: DocxSource
+): Promise<ParsedDocxDocument | null> {
+  const cached = parsedWork.get(deckId)
   if (cached) return cached
-  const work = build(deckId, api)
-    .then((prepared) => {
-      if (prepared) ready.set(deckId, prepared)
-      return prepared
-    })
-    .catch(() => null)
-  prepareWork.set(deckId, work)
+  const work = (async () => {
+    const bytes = await readDeckBytes(api, deckId)
+    if (!bytes) return null
+    try {
+      return await parseDocxForViewer(bytes, {
+        // The package's import worker is a separate script; a desktop webview served
+        // from tauri:// may refuse it. Parsing once on the main thread keeps the
+        // offline build deterministic, and the session cache means it happens once
+        // per document rather than once per mounted page.
+        useWorker: false
+      })
+    } catch {
+      return null
+    }
+  })()
+  parsedWork.set(deckId, work)
   return work
 }
 
@@ -73,89 +122,154 @@ export function preparedDocx(deckId: string): PreparedDocx | null {
   return ready.get(deckId) ?? null
 }
 
+/**
+ * Prepare the document once per deck, reusing whatever has already been done.
+ *
+ * Page count comes from the engine's own pagination pass (the same one the
+ * thumbnail renderer uses), not from a count guessed out of explicit page breaks.
+ */
+export function prepareDocx(deckId: string, api: DocxSource): Promise<PreparedDocx | null> {
+  const cached = prepareWork.get(deckId)
+  if (cached) return cached
+  const work = parseDocx(deckId, api)
+    .then((parsed) => (parsed ? describe(deckId, parsed) : null))
+    .then((prepared) => {
+      if (prepared) {
+        ready.set(deckId, prepared)
+        notify(deckId)
+      }
+      return prepared
+    })
+    .catch(() => null)
+  prepareWork.set(deckId, work)
+  return work
+}
+
 /** Forget a document, so a reopened file is re-read rather than served stale. */
 export function forgetDocx(deckId: string): void {
   parsedWork.delete(deckId)
   prepareWork.delete(deckId)
   ready.delete(deckId)
+  notify(deckId)
 }
 
-async function build(deckId: string, api: DocxSource): Promise<PreparedDocx | null> {
-  const doc = await parseDocx(deckId, api)
-  if (!doc) return null
-
-  const box = contentBox(doc)
-  const columns = columnLayout(doc)
-  // Blocks are measured at one column's width, not the page's: in a two-column
-  // section a paragraph wraps at roughly half the width, so measuring it wider would
-  // report it shorter than it draws and pack the page with content that overflows.
-  const heights = await measureBlocks(doc.blocks, columns.width)
-  const pages = paginateBlocks(doc.blocks, heights, box.height, columns.count)
-
-  const byBlock = new Map<DocxBlock, number>()
-  doc.blocks.forEach((block, index) => byBlock.set(block, heights[index] ?? 0))
-
-  return {
-    deckId,
-    document: doc,
-    pages,
-    pageSizes: pages.map((page) => ({
-      width: doc.pageSize.width,
-      height: pageHeight(page, doc, byBlock)
-    }))
+/**
+ * Subscribe to metric corrections for one deck.
+ *
+ * The engine's first pagination is an estimate until fonts and page DOM settle;
+ * the viewer reports the settled page count through `onPageCountChange` and this
+ * is how every other mounted view learns about it.
+ */
+export function subscribeDocx(deckId: string, listener: () => void): () => void {
+  let set = listeners.get(deckId)
+  if (!set) {
+    set = new Set()
+    listeners.set(deckId, set)
+  }
+  set.add(listener)
+  return () => {
+    set?.delete(listener)
+    if (set && set.size === 0) listeners.delete(deckId)
   }
 }
 
 /**
- * Measure every block at the page's content width.
+ * Record the page count the live viewer settled on.
  *
- * The blocks are rendered once into a hidden host with the real content width and
- * the same class names the visible page uses, so the measurement sees exactly the
- * layout the reader will. Without a DOM there is nothing to measure, and the caller
- * then falls back to the page breaks the author wrote.
+ * The engine refines its estimate after the page DOM is measured. The pager must
+ * use that number, not the estimate: a document that reports 315 pages before the
+ * final layout has settled would leave the reader unable to reach its end.
  */
-async function measureBlocks(blocks: DocxBlock[], contentWidth: number): Promise<number[]> {
-  const hostDocument = globalThis.document
-  if (!hostDocument || blocks.length === 0) return []
+export function notePageCount(deckId: string, pageCount: number): void {
+  const current = ready.get(deckId)
+  if (!current) return
+  const count = Math.max(1, Math.floor(pageCount))
+  if (count === current.pages.length) return
 
-  const host = hostDocument.createElement('div')
-  host.className = 'docx-measure'
-  host.style.width = contentWidth + 'px'
-  hostDocument.body.appendChild(host)
+  const fallback = current.pageSizes[0] ?? EMPTY_PAGE
+  const pageSizes = Array.from({ length: count }, (_, index) => current.pageSizes[index] ?? fallback)
+  ready.set(deckId, {
+    ...current,
+    pages: Array.from({ length: count }, (_, index) => ({ index })),
+    pageSizes
+  })
+  notify(deckId)
+}
 
-  const root = createRoot(host)
-  try {
-    root.render(createElement(DocxBlocks, { blocks }))
-    // One frame for the render to commit and one for layout to settle: a font that
-    // arrives between the two would otherwise be measured at its fallback metrics.
-    await nextFrame()
-    await nextFrame()
+/** Build the prepared view from a parsed document. */
+function describe(deckId: string, parsed: ParsedDocxDocument): PreparedDocx {
+  const model: DocModel = parsed.model
+  const layout = safeLayout(model)
+  const pageCount = countPages(parsed)
+  const pageSizes = Array.from({ length: pageCount }, () => ({
+    width: layout.width,
+    height: layout.height
+  }))
 
-    const container = host.querySelector('.docx-blocks')
-    const children = container ? Array.from(container.children) : []
-    return blocks.map((_, index) => {
-      const el = children[index] as HTMLElement | undefined
-      if (!el) return 0
-      // Margins sit outside the border box, and Word's space before and after is
-      // part of a block's footprint; a split that ignored them would overflow.
-      const style = getComputedStyle(el)
-      return (
-        el.getBoundingClientRect().height +
-        (parseFloat(style.marginTop) || 0) +
-        (parseFloat(style.marginBottom) || 0)
-      )
-    })
-  } catch {
-    return []
-  } finally {
-    root.unmount()
-    host.remove()
+  return {
+    deckId,
+    parsed,
+    document: {
+      hasComplexObjects: hasUndrawableContent(model),
+      pageSize: { width: layout.width, height: layout.height }
+    },
+    pages: Array.from({ length: pageCount }, (_, index) => ({ index })),
+    pageSizes
   }
 }
 
-function nextFrame(): Promise<void> {
-  return new Promise((resolve) => {
-    if (typeof requestAnimationFrame === 'function') requestAnimationFrame(() => resolve())
-    else setTimeout(resolve, 0)
-  })
+function safeLayout(model: DocModel): { width: number; height: number } {
+  try {
+    const layout = resolveDocumentLayout(model)
+    const width = layout.pageWidthPx > 0 ? layout.pageWidthPx : EMPTY_PAGE.width
+    const height = layout.pageHeightPx > 0 ? layout.pageHeightPx : EMPTY_PAGE.height
+    return { width, height }
+  } catch {
+    return { ...EMPTY_PAGE }
+  }
+}
+
+/**
+ * The engine's pagination pass, without rasterising anything.
+ *
+ * `createDocxThumbnailRenderer` runs the same segmentation the viewer runs and
+ * exposes the resulting page count before any page is mounted. The renderer is
+ * disposed immediately: it exists here only to count, and holding it would keep an
+ * offscreen React root alive for a document no thumbnail asked for.
+ */
+function countPages(parsed: ParsedDocxDocument): number {
+  try {
+    const renderer = createDocxThumbnailRenderer(parsed)
+    const count = Math.max(1, Math.floor(renderer.pageCount))
+    renderer.dispose()
+    return count
+  } catch {
+    return 1
+  }
+}
+
+/**
+ * Whether the engine reported content it cannot draw.
+ *
+ * Ordinary pictures and tables are supported, so this looks for the formats the
+ * old renderer singled out - vector metafiles and TIFF - in the engine's own
+ * warning list rather than flagging any document with an image.
+ */
+function hasUndrawableContent(model: DocModel): boolean {
+  const warnings = model.metadata?.warnings ?? []
+  return warnings.some((warning) =>
+    /(emf|wmf|tiff|metafile)/i.test(warning)
+  )
+}
+
+function notify(deckId: string): void {
+  const set = listeners.get(deckId)
+  if (!set) return
+  for (const listener of [...set]) {
+    try {
+      listener()
+    } catch {
+      // A listener that throws must not keep the other mounted views stale.
+    }
+  }
 }

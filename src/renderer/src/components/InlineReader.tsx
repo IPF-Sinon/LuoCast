@@ -6,7 +6,7 @@ import { useAppStore } from '../store'
 import { PALM_DEFAULT } from '../lib/palm'
 import { platform } from '../platform/api'
 import { RenderQueue } from '../lib/render'
-import { DocxColumnPage } from './DocxView'
+import { DocxReader } from './DocxView'
 import { SheetView } from './SheetView'
 import {
   NativePageCanvas,
@@ -117,9 +117,6 @@ export function InlineReader({
 
   const renderPage = useCallback(
     (index: number, box: PageBox): ReactNode => {
-      if (category === 'docx') {
-        return tab.deckId ? <DocxColumnPage deckId={tab.deckId} pageIndex={index} box={box} /> : null
-      }
       if (category === 'xls') {
         // The grid scrolls itself, so it is drawn at the box width rather than scaled into it.
         return tab.deckId ? (
@@ -166,7 +163,10 @@ export function InlineReader({
     [category, tab.deckId, tab.filePath, tab.pptxParsed, tab.pdfDoc, tab.tabId, isNative, tool, penColor, penWidth, strokesOf, commitStroke, queue]
   )
 
-  const currentStrokes = strokesOf(tab.currentPage)
+  // The engine's pagination is not the old one's, so ink stored by page index would
+  // be a page off. It is left untouched on disk and the reader says why it is hidden.
+  const legacyInk = category === 'docx' && tab.ink.some((page) => page.strokes.length > 0)
+  const currentStrokes = category === 'docx' ? [] : strokesOf(tab.currentPage)
 
   /**
    * A spreadsheet is its own workspace, not a page in a document column.
@@ -203,27 +203,46 @@ export function InlineReader({
 
   return (
     <div className="inline-reader" data-testid="inline-reader" data-category={category}>
-      <SingleColumnView
-        category={category}
-        binding={binding}
-        pageCount={tab.pageCount}
-        pageSizes={tab.pageSizes}
-        renderPage={renderPage}
-        strokesOf={strokesOf}
-        drawing={tool === 'pen' || tool === 'eraser'}
-        tool={tool === 'eraser' ? 'eraser' : 'pen'}
-        color={penColor}
-        widthPx={penWidth}
-        palmThreshold={PALM_DEFAULT}
-        eraserSize={eraserSize}
-        onCommitStroke={commitStroke}
-        initialPage={tab.currentPage}
-        onVisiblePage={(page) => useAppStore.getState().setPage(tab.tabId, page)}
-        onStrokeStart={() => setExpanded(false)}
-        // A sheet owns its ink; without this the same stroke was drawn twice.
-        selfAnnotating={category === 'xls'}
-        controllerRef={columnRef}
-      />
+      {category === 'docx' && tab.deckId ? (
+        // One engine session for the whole document: it paginates once and keeps only
+        // the nearby pages mounted, which is what the old per-page renderer could not do.
+        <DocxReader
+          key={tab.deckId}
+          deckId={tab.deckId}
+          initialPage={tab.currentPage}
+          onVisiblePage={(page) => {
+            if (page !== tab.currentPage) useAppStore.getState().setPage(tab.tabId, page)
+          }}
+        />
+      ) : (
+        <SingleColumnView
+          category={category}
+          binding={binding}
+          pageCount={tab.pageCount}
+          pageSizes={tab.pageSizes}
+          renderPage={renderPage}
+          strokesOf={strokesOf}
+          drawing={tool === 'pen' || tool === 'eraser'}
+          tool={tool === 'eraser' ? 'eraser' : 'pen'}
+          color={penColor}
+          widthPx={penWidth}
+          palmThreshold={PALM_DEFAULT}
+          eraserSize={eraserSize}
+          onCommitStroke={commitStroke}
+          initialPage={tab.currentPage}
+          onVisiblePage={(page) => useAppStore.getState().setPage(tab.tabId, page)}
+          onStrokeStart={() => setExpanded(false)}
+          // A sheet owns its ink; without this the same stroke was drawn twice.
+          selfAnnotating={category === 'xls'}
+          controllerRef={columnRef}
+        />
+      )}
+
+      {legacyInk ? (
+        <div className="docx-ink-notice" role="status" data-testid="docx-ink-notice">
+          旧版手写批注按旧分页坐标保存，新 DOCX 引擎的页码不同，已隐藏以免落在错误的段落上；新引擎下暂不支持页上手写。
+        </div>
+      ) : null}
 
       {/* The reading position, kept small: the page is what matters. */}
       {!boardOpen && (

@@ -1,90 +1,141 @@
 /**
  * The native Word document view.
  *
- * Two shapes share one implementation:
+ * Two shapes share one engine:
  *
- * - page: one page of the document, scaled to fit its box. This is what the
- *   preview stage draws, and it is the same page the reading column draws, so a
- *   reader who switches views sees the same text at the same place.
- * - column: the whole document as one continuous column of pages, which is how
- *   the reading mode wants a document to read.
+ * - page: one page of the document, fitted to its box. The preview stage, the
+ *   playback stage and the thumbnail rail draw this shape.
+ * - reader: the whole document as a continuous, virtualised column, which is what
+ *   the reading workspace wants.
  *
- * The pages are not rasterised. Word's content is text and tables, so it is drawn
- * as HTML at the authored page size and scaled with a single transform, exactly
- * the way the native slide view works: text stays sharp at any zoom and can be
- * selected, which a bitmap could not.
+ * Rendering is the official `@extend-ai/react-docx` viewer in read-only mode. The
+ * pages are HTML, not bitmaps: text stays sharp at any zoom and can be selected,
+ * and an offscreen page is a placeholder rather than a mounted subtree.
  */
 
-import { useLayoutEffect, useRef, useState } from 'react'
-import type { DocxPage } from '../lib/docx/types'
-import { DocxBlocks } from '../lib/docx/blocks'
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import {
+  DocxEditorViewer,
+  useDocxEditor,
+  useDocxPagination
+} from '@extend-ai/react-docx'
+import { useAppStore } from '../store'
+import { notePageCount, type PreparedDocx } from '../lib/docx/registry'
 import { useDocx } from '../lib/docx/use-docx'
+import '../styles/docx.css'
 
-interface PageFrameProps {
-  page: DocxPage
-  /** Paper box in px. */
+interface PageBox {
   width: number
   height: number
-  /** Scale applied to the authored page. 1 draws it at 96 DPI. */
-  scale: number
-  /** Padding inside the paper, from the document's margins. */
-  inset: { top: number; right: number; bottom: number; left: number }
-  /** Column layout of the section this page belongs to. */
-  columns?: { count: number; space: number }
+}
+
+/** Compare the paper boxes the rest of the app stores against the engine's. */
+function samePageSizes(
+  left: Array<{ width: number; height: number }>,
+  right: Array<{ width: number; height: number }>
+): boolean {
+  if (left.length !== right.length) return false
+  for (let index = 0; index < left.length; index += 1) {
+    const a = left[index]
+    const b = right[index]
+    if (!a || !b) return false
+    if (Math.abs(a.width - b.width) > 0.5 || Math.abs(a.height - b.height) > 0.5) return false
+  }
+  return true
 }
 
 /**
- * One page of paper with its content laid out at the authored size.
+ * Push the engine's page count and paper boxes into the tab.
  *
- * The paper is sized in real pixels and the content is placed inside the margins,
- * so a page scaled down still has its text at the same relative position as a page
- * drawn at 100%.
+ * The pager, the reading column and the badge all read `tab.pageCount`; the old
+ * renderer wrote it before the view mounted, but the engine's first count is an
+ * estimate and its settled count arrives from the live viewer. This keeps the two
+ * from disagreeing after the first paint.
  */
-export function DocxPageFrame({ page, width, height, scale, inset, columns }: PageFrameProps) {
-  // The text column is the paper minus its margins. It used to be the full page width, so
-  // once scaled it was wider than the space between the margins and the right-hand text ran
-  // past the paper edge and was clipped by overflow: hidden. A floor keeps a document with
-  // absurd margins from producing a negative width and collapsing.
-  const contentWidth = Math.max(120, width - inset.left - inset.right)
-  // A multi-column section flows down one column and then the next. CSS columns do
-  // exactly that, so the blocks are drawn as one flow with a column count rather than
-  // being split here: the browser balances them the way Word does, and text keeps
-  // wrapping at the column width the pager measured.
-  const columnCount = Math.max(1, Math.floor(columns?.count ?? 1))
+function useDocxTabMetrics(deckId: string, prepared: PreparedDocx | null): void {
+  useEffect(() => {
+    if (!prepared) return
+    const count = prepared.pages.length
+    const state = useAppStore.getState()
+    const targets = state.tabs.filter((tab) => tab.deckId === deckId)
+    if (targets.length === 0) return
+    const stale = targets.some(
+      (tab) => tab.pageCount !== count || !samePageSizes(tab.pageSizes, prepared.pageSizes)
+    )
+    if (!stale) return
+    useAppStore.setState((current) => ({
+      tabs: current.tabs.map((tab) =>
+        tab.deckId === deckId
+          ? {
+              ...tab,
+              pageCount: count,
+              pageSizes: prepared.pageSizes,
+              currentPage: Math.min(tab.currentPage, Math.max(0, count - 1))
+            }
+          : tab
+      )
+    }))
+  }, [deckId, prepared])
+}
+
+interface SinglePageProps {
+  deckId: string
+  prepared: PreparedDocx
+  pageIndex: number
+  box: PageBox
+  /** Scale applied to the authored page. 1 draws it at 96 DPI. */
+  scale: number
+  onDoubleClick?: () => void
+}
+
+/**
+ * One engine page.
+ *
+ * `pageIndexes` is a hard mount set: the engine keeps every other page as a
+ * metadata-only placeholder, so a thumbnail rail with a hundred buttons still
+ * holds exactly one live page per mounted thumbnail. The spacer the engine emits
+ * for the pages above the requested one is hidden by docx.css, which puts page N
+ * at the top-left of this box.
+ */
+function DocxSinglePage({
+  deckId,
+  prepared,
+  pageIndex,
+  box,
+  scale,
+  onDoubleClick
+}: SinglePageProps) {
+  const editor = useDocxEditor({ document: prepared.parsed })
+  useDocxTabMetrics(deckId, prepared)
+
+  const handlePageCount = useCallback(
+    (count: number) => {
+      notePageCount(deckId, count)
+    },
+    [deckId]
+  )
+
   return (
     <div
       className="docx-page"
       data-testid="docx-page"
-      style={{
-        width: width * scale,
-        height: height * scale,
-        paddingTop: inset.top * scale,
-        paddingRight: inset.right * scale,
-        paddingBottom: inset.bottom * scale,
-        paddingLeft: inset.left * scale
-      }}
+      data-page-index={pageIndex}
+      style={{ width: box.width * scale, height: box.height * scale }}
     >
-      <div
-        className="docx-page-body"
-        style={{
-          // Laid out at its authored width and scaled, so line breaks land where Word put
-          // them rather than where the box happens to be.
-          width: contentWidth,
-          ...(columnCount > 1
-            ? {
-                columnCount: String(columnCount),
-                columnGap: (columns?.space ?? 0) + 'px',
-                columnFill: 'auto' as const,
-                // A page of columns is one page tall; the content must not spill into
-                // a phantom extra column beyond the page.
-                height: Math.max(1, height - inset.top - inset.bottom)
-              }
-            : {}),
-          transform: scale === 1 ? undefined : 'scale(' + scale + ')',
-          transformOrigin: 'top left'
-        }}
-      >
-        <DocxBlocks blocks={page.blocks} />
+      <div className="docx-scale" onDoubleClick={onDoubleClick} role="presentation">
+        <DocxEditorViewer
+          editor={editor}
+          className="docx-page-canvas"
+          mode="read-only"
+          pageIndexes={[pageIndex]}
+          pageVirtualization={{ enabled: false }}
+          deferInitialPaginationPaint={false}
+          pageBackgroundColor="#ffffff"
+          pageGapBackgroundColor="transparent"
+          zoom={scale * 100}
+          style={{ width: box.width, gap: 0 }}
+          onPageCountChange={handlePageCount}
+        />
       </div>
     </div>
   )
@@ -104,8 +155,8 @@ export interface DocxViewProps {
 /**
  * One page of a Word document, fitted into the space it is given.
  *
- * The page is drawn at its authored size and scaled to fit, which keeps every
- * glyph's proportion fixed no matter how large the window is. The document is
+ * The engine lays the page out at its authored size and the box scales it, so every
+ * glyph keeps its proportion no matter how large the window is. The document is
  * parsed and paginated once per deck and shared, so paging through a long file
  * costs a re-render rather than a re-parse.
  */
@@ -146,24 +197,21 @@ export function DocxView({ deckId, pageIndex, fit = false, fixedScale, onDoubleC
     )
   }
 
-  const page = prepared.pages[Math.max(0, Math.min(pageIndex, prepared.pages.length - 1))]
-  const box = prepared.pageSizes[page?.index ?? 0] ?? prepared.pageSizes[0]
+  const total = prepared.pages.length
+  const index = Math.max(0, Math.min(pageIndex, total - 1))
+  const box = prepared.pageSizes[index] ?? prepared.pageSizes[0] ?? { width: 794, height: 1123 }
   const scale = fixedScale ?? (fit ? measured : 1)
 
   return (
     <div className="docx-stage" ref={holderRef} data-testid="docx-stage" data-ready="true">
-      <div className="docx-scale" onDoubleClick={onDoubleClick} role="presentation">
-        {page ? (
-          <DocxPageFrame
-            page={page}
-            width={box.width}
-            height={box.height}
-            scale={scale}
-            inset={prepared.document.margin}
-            columns={prepared.document.columns}
-          />
-        ) : null}
-      </div>
+      <DocxSinglePage
+        deckId={deckId}
+        prepared={prepared}
+        pageIndex={index}
+        box={box}
+        scale={scale}
+        onDoubleClick={onDoubleClick}
+      />
     </div>
   )
 }
@@ -186,20 +234,150 @@ export function DocxColumnPage({ deckId, pageIndex, box }: DocxColumnProps) {
   const prepared = useDocx(deckId, true)
   if (!prepared) return null
 
-  const page = prepared.pages[pageIndex]
-  const paper = prepared.pageSizes[pageIndex]
-  if (!page || !paper || paper.width <= 0) return null
+  const total = prepared.pages.length
+  const index = Math.max(0, Math.min(pageIndex, total - 1))
+  const paper = prepared.pageSizes[index] ?? prepared.pageSizes[0]
+  if (!paper || paper.width <= 0) return null
 
   const scale = box.width > 0 ? box.width / paper.width : 1
   return (
     <div className="docx-column-page" data-testid="docx-column-page">
-      <DocxPageFrame
-        page={page}
-        width={paper.width}
-        height={paper.height}
+      <DocxSinglePage
+        deckId={deckId}
+        prepared={prepared}
+        pageIndex={index}
+        box={paper}
         scale={scale}
-        inset={prepared.document.margin}
-        columns={prepared.document.columns}
+      />
+    </div>
+  )
+}
+
+export interface DocxReaderProps {
+  deckId: string
+  /** Zero-based page the reader should land on. */
+  initialPage: number
+  onVisiblePage: (pageIndex: number) => void
+}
+
+/**
+ * The whole document in the reading workspace.
+ *
+ * One viewer instance per document, not one per page: the engine's own page
+ * virtualisation then keeps only the nearby pages mounted, and its scroll position
+ * is the reading position the host stores. The old column mounted a renderer per
+ * page and measured every page before it could show anything.
+ */
+export function DocxReader({ deckId, initialPage, onVisiblePage }: DocxReaderProps) {
+  const prepared = useDocx(deckId, true)
+  if (!prepared) {
+    return (
+      <div className="docx-reader" data-testid="docx-reader" data-ready="false">
+        <p className="docx-loading">正在解析文档…</p>
+      </div>
+    )
+  }
+  return (
+    <DocxReaderSurface
+      deckId={deckId}
+      prepared={prepared}
+      initialPage={initialPage}
+      onVisiblePage={onVisiblePage}
+    />
+  )
+}
+
+interface ReaderSurfaceProps {
+  deckId: string
+  prepared: PreparedDocx
+  initialPage: number
+  onVisiblePage: (pageIndex: number) => void
+}
+
+function DocxReaderSurface({ deckId, prepared, initialPage, onVisiblePage }: ReaderSurfaceProps) {
+  const editor = useDocxEditor({ document: prepared.parsed })
+  const { pagination } = useDocxPagination(editor)
+  const [scrollElement, setScrollElement] = useState<HTMLDivElement | null>(null)
+  const jumped = useRef(false)
+  const lastReported = useRef(initialPage)
+  const visibleRef = useRef(onVisiblePage)
+  useDocxTabMetrics(deckId, prepared)
+
+  useEffect(() => {
+    visibleRef.current = onVisiblePage
+  }, [onVisiblePage])
+
+  const scrollToPage = useCallback(
+    (pageIndex: number): void => {
+      if (!scrollElement) return
+      const mounted = scrollElement.querySelector(
+        '[data-docx-page-wrapper][data-index="' + pageIndex + '"]'
+      ) as HTMLElement | null
+      if (mounted) {
+        const containerTop = scrollElement.getBoundingClientRect().top
+        scrollElement.scrollTop =
+          mounted.getBoundingClientRect().top - containerTop + scrollElement.scrollTop
+        return
+      }
+      const page = prepared.pageSizes[pageIndex] ?? prepared.pageSizes[0]
+      if (!page || page.width <= 0) return
+      const scale = scrollElement.clientWidth > 0 ? scrollElement.clientWidth / page.width : 1
+      // 28px is the engine's default gap between pages; the estimate only has to land
+      // close enough for the virtualiser to mount the right window.
+      scrollElement.scrollTop = Math.max(0, pageIndex * (page.height * scale + 28))
+    },
+    [scrollElement, prepared]
+  )
+
+  // The engine starts at page 1. A reopened tab asks for the page the reader left
+  // on, which is a zero-based index, so the scroller is placed once rather than
+  // hidden behind a 1-based conversion at the call site.
+  useLayoutEffect(() => {
+    if (!scrollElement || jumped.current || prepared.pageSizes.length === 0) return
+    scrollToPage(initialPage)
+    lastReported.current = initialPage
+    jumped.current = true
+  }, [scrollElement, initialPage, prepared, scrollToPage])
+
+  useEffect(() => {
+    if (!jumped.current) return
+    // The controller reports pages one-based; the app stores them zero-based.
+    const page = Math.max(0, pagination.currentPage - 1)
+    if (page === lastReported.current) return
+    lastReported.current = page
+    visibleRef.current(page)
+  }, [pagination.currentPage])
+
+  // A pager button changes the host's page without scrolling the reader. Only an
+  // external change is followed: a page the reader scrolled to is already reported
+  // above, and scrolling there again would fight the gesture.
+  useEffect(() => {
+    if (!jumped.current || initialPage === lastReported.current) return
+    lastReported.current = initialPage
+    scrollToPage(initialPage)
+  }, [initialPage, scrollToPage])
+
+  const virtualization = useMemo(
+    () => ({ enabled: true, overscan: 2, scrollElement }),
+    [scrollElement]
+  )
+
+  return (
+    <div
+      className="docx-reader"
+      data-testid="docx-reader"
+      data-ready="true"
+      ref={setScrollElement}
+    >
+      <DocxEditorViewer
+        editor={editor}
+        className="docx-reader-viewer"
+        mode="read-only"
+        defaultZoom="fit-width"
+        pageVirtualization={virtualization}
+        pageBackgroundColor="#ffffff"
+        pageGapBackgroundColor="#e8edf3"
+        onPageCountChange={(count) => notePageCount(deckId, count)}
       />
     </div>
   )

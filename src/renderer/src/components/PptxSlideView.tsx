@@ -13,9 +13,34 @@ import type {
 } from '../lib/pptx/types'
 import { evaluateStep } from '../lib/pptx/animations'
 import { adaptMedia, pauseMedia } from '../lib/pptx/media-adapter'
-import { syncOverlay, unmirrorText } from '../lib/pptx/rpv-overlay'
+import { syncOverlay } from '../lib/pptx/rpv-overlay'
 import type { HighlightScanner, HighlightRun } from '../lib/pptx/highlight-scan'
 import { ReactPptxViewer, type ParsedPresentation } from '@extend-ai/react-pptx'
+import {
+  HANDLES,
+  constrainTransform,
+  describeTransform,
+  handleCursor,
+  handlePoints,
+  isIdentityTransform,
+  mergeElementTransforms,
+  normaliseTransform,
+  pointerAngleDegrees,
+  resizeTransform,
+  rotateTransform,
+  rotationDeltaDegrees,
+  rotationHandlePoint,
+  roundTo,
+  sameTransform,
+  transformOf,
+  transformStyleOf,
+  type ElementTransform,
+  type GestureHandle,
+  type TransformHandle
+} from '../lib/element-transform'
+
+/** Points to CSS pixels at 96 dpi, the unit both the deck and the library measure in. */
+const EMU_PER_PX = 914400 / 96
 
 // The viewer rebuilds its adapter when this prop changes identity. In particular,
 // the overlay's render tick must not turn a finished slide into another rebuild.
@@ -93,6 +118,36 @@ interface PptxSlideViewProps {
   moveEnabled?: boolean
   /** Called once, on release, with the node and its offset before and after. */
   onMoveCommit?: (nodeId: string, from: { x: number; y: number }, to: { x: number; y: number }) => void
+  /**
+   * Where the presenter has moved, resized or turned each shape, in slide pixels.
+   *
+   * Composed from the shape as authored, so replaying the same map — after a repaint, a
+   * page flip, a window resize — draws the same page. Keyed by the same node id the
+   * library puts on each shape.
+   */
+  elementTransforms?: Record<string, ElementTransform>
+  /**
+   * True when the eight resize grips and the rotation grip may appear.
+   *
+   * Off by default: this is a setting, and a show that never asked for it must look and
+   * behave exactly as it did before. Accepted as a prop rather than read from settings
+   * here, so a thumbnail or a preview can pass its own value.
+   */
+  allowElementTransform?: boolean
+  /** Called once, on release, with the shape's transform before and after. */
+  onTransformCommit?: (
+    nodeId: string,
+    before: ElementTransform | null,
+    after: ElementTransform | null
+  ) => void
+  /**
+   * Which tab and page this view is bound to, such as "tab-3:7".
+   *
+   * A gesture belongs to the page it began on. Without this, releasing the pointer after
+   * a page turn committed the drag to whatever page happened to be current — the present
+   * shape of a slide nobody was looking at.
+   */
+  sessionKey?: string
 }
 
 /**
@@ -122,7 +177,11 @@ export function PptxSlideView({
   highlights,
   elementOffsets,
   moveEnabled = false,
-  onMoveCommit
+  onMoveCommit,
+  elementTransforms,
+  allowElementTransform = false,
+  onTransformCommit,
+  sessionKey
 }: PptxSlideViewProps): React.JSX.Element {
   const renderedSlide = useRef<{ index: number; element: HTMLElement } | null>(null)
   const stageRef = useRef<HTMLDivElement | null>(null)
@@ -246,11 +305,6 @@ export function PptxSlideView({
    * time — its navigation would jump the slide without advancing the host's click steps.
    */
   function routeLink(event: ReactMouseEvent<HTMLDivElement>): boolean {
-    if (justDragged.current) {
-      // The click that follows a drop is not a request to follow a link.
-      justDragged.current = false
-      return false
-    }
     if (inkActive || event.button !== 0) return false
     if (!(event.target instanceof Element)) return false
 
@@ -288,48 +342,160 @@ export function PptxSlideView({
     routeLink(event as unknown as ReactMouseEvent<HTMLDivElement>)
   }
 
-  /** Baseline left/top of each node, captured before any offset is applied. */
-  const baselines = useRef(new WeakMap<HTMLElement, { left: string; top: string }>())
+  /** Baseline styles of each node, captured before any transform is applied. */
+  const baselines = useRef(new WeakMap<HTMLElement, NodeBaseline>())
   /** Set for one click after a drag, so a drop on a link does not also navigate. */
   const justDragged = useRef(false)
-  const drag = useRef<{
-    node: HTMLElement
-    id: string
-    startX: number
-    startY: number
-    from: { x: number; y: number }
-    scale: number
-    moved: boolean
-    pointerId: number
-  } | null>(null)
+  /**
+   * The one gesture in flight, if any.
+   *
+   * One at a time on purpose: a second finger on the same slide used to take the shape
+   * from the first, and the shape then followed whichever finger moved last. The gesture
+   * also remembers the tab:page it began on and the render it began in, so a release that
+   * arrives after a page turn or a library repaint is dropped instead of landing on a
+   * shape that belongs to something else.
+   */
+  const gesture = useRef<TransformGesture | null>(null)
+  /** Bumped by every library render, so a gesture knows its shape is still that shape. */
+  const renderGeneration = useRef(0)
+  const sessionKeyRef = useRef(sessionKey ?? '')
+  sessionKeyRef.current = sessionKey ?? ''
+  const allowTransformRef = useRef(allowElementTransform)
+  allowTransformRef.current = allowElementTransform
+  const transformsRef = useRef<Record<string, ElementTransform>>({})
+
+  const transforms = useMemo(
+    () => mergeElementTransforms(elementTransforms, elementOffsets),
+    [elementTransforms, elementOffsets]
+  )
+  // The library stores onSlideRendered and calls it from its own effect; the pointer
+  // handlers that paint the grips are created earlier in the same turn. A ref is what
+  // lets both read this render's map instead of a stale closure.
+  transformsRef.current = transforms
+
+  /** The shape whose grips are showing, if any. */
+  const [selected, setSelected] = useState<string | null>(null)
+  const selectedRef = useRef<string | null>(null)
+  selectedRef.current = selected
+  const overlayRef = useRef<HTMLDivElement | null>(null)
 
   /**
-   * Put every dragged element where the presenter left it.
+   * The style a node had before this component touched it.
    *
-   * Written as `left`/`top` from the node's authored position rather than appended to
-   * `transform`: the library and its animations own `transform`, so composing there would
-   * both accumulate across renders and fight a fly-in or a flip.
+   * Captured per element, because the library recreates its nodes on every render. A node
+   * that already carries our writes was reused instead, so those writes are cleared first:
+   * otherwise the second capture would take a transformed value for the authored one and
+   * the shape would fold into itself a little further on every repaint.
    */
-  function applyElementOffsets(root: HTMLElement): void {
-    const offsets = elementOffsets ?? {}
+  function baselineOf(node: HTMLElement): NodeBaseline {
+    const cached = baselines.current.get(node)
+    if (cached) return cached
+    if (node.dataset.luocastTransform) {
+      node.style.removeProperty('rotate')
+      node.style.removeProperty('scale')
+      delete node.dataset.luocastTransform
+    }
+    const baseline: NodeBaseline = {
+      left: node.style.left,
+      top: node.style.top,
+      rotate: node.style.getPropertyValue('rotate'),
+      scale: node.style.getPropertyValue('scale')
+    }
+    baselines.current.set(node, baseline)
+    return baseline
+  }
+
+  /**
+   * Write one shape's transform, always composed from the authored baseline.
+   *
+   * Nothing is appended to the current style, which is what makes a replay idempotent and
+   * what keeps a shape still while the animation engine animates it. Position stays on
+   * `left`/`top` — the authored value is a percentage, so the offset is added in the same
+   * unit with calc(). Scale and rotation go to the independent `scale`/`rotate`
+   * properties, which compose with the `transform` the library and its animations own.
+   */
+  function writeTransform(node: HTMLElement, transform: ElementTransform | null): void {
+    const baseline = baselineOf(node)
+    if (!transform || isIdentityTransform(transform)) {
+      const left = offsetValue(baseline.left, 0)
+      const top = offsetValue(baseline.top, 0)
+      node.style.left = left
+      node.style.top = top
+      restoreStyle(node, 'rotate', baseline.rotate)
+      restoreStyle(node, 'scale', baseline.scale)
+      delete node.dataset.luocastTransform
+      return
+    }
+    node.style.left = offsetValue(baseline.left, transform.x)
+    node.style.top = offsetValue(baseline.top, transform.y)
+    const css = transformStyleOf(transform)
+    if (css) {
+      node.style.setProperty('rotate', css.rotate)
+      node.style.setProperty('scale', css.scale)
+      node.style.transformOrigin = 'center'
+    } else {
+      restoreStyle(node, 'rotate', baseline.rotate)
+      restoreStyle(node, 'scale', baseline.scale)
+    }
+    node.dataset.luocastTransform = describeTransform(transform)
+  }
+
+  /**
+   * Put every shape where the presenter left it.
+   *
+   * Replayed from the authored baseline on every call, so running it on a repaint, a page
+   * flip or the end of an animation draws the same page rather than a drifting one.
+   */
+  function applyElementTransforms(root: HTMLElement): void {
+    const map = transformsRef.current
     for (const node of Array.from(root.querySelectorAll<HTMLElement>('[data-rpv-node-id]'))) {
       const id = node.dataset.rpvNodeId ?? ''
-      const offset = offsets[id]
-      let baseline = baselines.current.get(node)
-      if (!baseline) {
-        baseline = { left: node.style.left, top: node.style.top }
-        baselines.current.set(node, baseline)
-      }
-      if (!offset || (offset.x === 0 && offset.y === 0)) {
-        if (node.style.left !== baseline.left) node.style.left = baseline.left
-        if (node.style.top !== baseline.top) node.style.top = baseline.top
-        continue
-      }
-      // The authored position is a percentage of the slide, so the delta is added in the
-      // same unit by converting slide pixels to a percentage of the slide's own size.
-      node.style.left = 'calc(' + baseline.left + ' + ' + offset.x + 'px)'
-      node.style.top = 'calc(' + baseline.top + ' + ' + offset.y + 'px)'
+      writeTransform(node, map[id] ? transformOf(map[id]) : null)
     }
+  }
+
+  /** The node carrying one id, or null when this render does not have it. */
+  function nodeFor(id: string): HTMLElement | null {
+    const root = renderedSlide.current?.element
+    if (!root) return null
+    const escaped =
+      typeof CSS !== 'undefined' && typeof CSS.escape === 'function' ? CSS.escape(id) : id
+    return root.querySelector<HTMLElement>('[data-rpv-node-id="' + escaped + '"]')
+  }
+
+  /**
+   * The slide's own scale, and its size in slide pixels.
+   *
+   * The scale is what turns a pointer movement in screen pixels into the slide pixels a
+   * transform is stored in. It is measured from the slide element rather than from the
+   * stage because the library fits the page inside the stage, often with letterboxing.
+   */
+  function slideMetrics(): { scale: number; bounds: { width: number; height: number } } {
+    const root = renderedSlide.current?.element
+    const natural = presentation?.document?.size
+    const width = (natural?.widthEmu ?? 0) / EMU_PER_PX
+    const height = (natural?.heightEmu ?? 0) / EMU_PER_PX
+    const slideEl = root?.closest<HTMLElement>('[data-rpv-slide-index]') ?? root
+    const rect = slideEl?.getBoundingClientRect()
+    const scale = rect && rect.width > 0 && width > 0 ? rect.width / width : 1
+    return { scale: scale > 0 ? scale : 1, bounds: { width: width || 1280, height: height || 720 } }
+  }
+
+  /**
+   * A node's size as authored, in slide pixels.
+   *
+   * offsetWidth/Height are layout values: they ignore the zoom the slide is drawn at and
+   * the scale this feature applies, which is exactly the box a handle has to work in.
+   */
+  function measureBox(node: HTMLElement): { width: number; height: number } {
+    const width = node.offsetWidth
+    const height = node.offsetHeight
+    if (width > 0 && height > 0) return { width, height }
+    // jsdom and an unstyled node report no layout; fall back to the drawn box, undoing
+    // the page zoom so the two measurements mean the same thing.
+    const rect = node.getBoundingClientRect()
+    const { scale } = slideMetrics()
+    return { width: rect.width / scale, height: rect.height / scale }
   }
 
   /** The outermost movable node under the pointer, so a grouped object moves as a whole. */
@@ -344,76 +510,265 @@ export function PptxSlideView({
     }
   }
 
-  function onMovePointerDown(event: ReactPointerEvent<HTMLDivElement>): void {
-    justDragged.current = false
-    if (!moveEnabled || inkActive || event.button !== 0) return
-    if (!(event.target instanceof Element)) return
-    if (
-      event.target.closest(
-        'a, [role="link"], button, input, video, audio, .luocast-media-veil, .luocast-audio-panel'
-      )
-    ) {
+  /** The handle under the pointer, if the pointer landed on one. */
+  function handleUnder(target: Element): GestureHandle | null {
+    const element = target.closest<HTMLElement>('[data-transform-handle]')
+    const value = element?.dataset.transformHandle
+    if (!value) return null
+    if (value === 'rotate') return 'rotate'
+    return (HANDLES as readonly string[]).includes(value) ? (value as TransformHandle) : null
+  }
+
+  /**
+   * Paint the grips around the selected shape.
+   *
+   * The grips are host-drawn in stage pixels rather than inside the shape. At a show zoom
+   * of 40% a grip drawn in slide pixels is four pixels wide and impossible to hit, and
+   * inside a rotated shape they would turn with it and stop pointing where the hand is.
+   */
+  function paintHandles(): void {
+    const overlay = overlayRef.current
+    const id = selectedRef.current
+    if (!overlay || !allowTransformRef.current || !id) return
+    const node = nodeFor(id)
+    if (!node) {
+      // The shape is gone — a page turned, or the library repainted without it. Leaving
+      // the grips floating over the page would offer a drag that changes nothing.
+      overlay.dataset.empty = 'true'
+      overlay.style.display = 'none'
       return
     }
-    const root = renderedSlide.current?.element
-    const node = outermostNode(event.target)
-    if (!root || !node || !root.contains(node)) return
-    const slide = root.closest<HTMLElement>('[data-rpv-slide-index]') ?? root
-    const rect = slide.getBoundingClientRect()
-    const natural = presentation?.document?.size
-    const naturalWidth = (natural?.widthEmu ?? 0) / (914400 / 96)
-    const scale = naturalWidth > 0 && rect.width > 0 ? rect.width / naturalWidth : 1
-    const id = node.dataset.rpvNodeId ?? ''
-    drag.current = {
-      node,
-      id,
-      startX: event.clientX,
-      startY: event.clientY,
-      from: elementOffsets?.[id] ?? { x: 0, y: 0 },
-      scale: scale > 0 ? scale : 1,
-      moved: false,
-      pointerId: event.pointerId
+    overlay.dataset.empty = 'false'
+    overlay.style.display = ''
+    const stage = stageRef.current
+    const rect = node.getBoundingClientRect()
+    const stageRect = stage?.getBoundingClientRect()
+    const box = {
+      left: rect.left - (stageRect?.left ?? 0),
+      top: rect.top - (stageRect?.top ?? 0),
+      width: rect.width,
+      height: rect.height
+    }
+    const rotation = transformOf(transformsRef.current[id]).rotationDeg
+    const points = handlePoints(box)
+    for (const handle of HANDLES) {
+      const element = overlay.querySelector<HTMLElement>('[data-transform-handle="' + handle + '"]')
+      if (!element) continue
+      element.style.left = points[handle].x + 'px'
+      element.style.top = points[handle].y + 'px'
+      element.style.cursor = handleCursor(handle, rotation)
+    }
+    const grip = rotationHandlePoint(box)
+    const rotate = overlay.querySelector<HTMLElement>('[data-transform-handle="rotate"]')
+    if (rotate) {
+      rotate.style.left = grip.x + 'px'
+      rotate.style.top = grip.y + 'px'
+    }
+    // The leader connects the grip to the shape's top edge, so the rotation grip above
+    // the page is never read as a handle that belongs to something else.
+    const leader = overlay.querySelector<HTMLElement>('[data-transform-leader]')
+    if (leader) {
+      leader.style.left = grip.x + 'px'
+      leader.style.top = grip.y + 'px'
+      leader.style.height = Math.max(0, box.top - grip.y) + 'px'
+    }
+    const frame = overlay.querySelector<HTMLElement>('[data-transform-frame]')
+    if (frame) {
+      frame.style.left = box.left + 'px'
+      frame.style.top = box.top + 'px'
+      frame.style.width = box.width + 'px'
+      frame.style.height = box.height + 'px'
     }
   }
 
-  function onMovePointerMove(event: ReactPointerEvent<HTMLDivElement>): void {
-    const active = drag.current
+  /** True while a gesture started on this page, in this render, may still commit. */
+  function gestureStillValid(active: TransformGesture): boolean {
+    return (
+      active.sessionKey === sessionKeyRef.current &&
+      active.generation === renderGeneration.current
+    )
+  }
+
+  function onPointerDownCapture(event: ReactPointerEvent<HTMLDivElement>): void {
+    justDragged.current = false
+    if (inkActive || event.button !== 0) return
+    if (!(event.target instanceof Element)) return
+    // One gesture at a time. A second finger arriving mid-drag is ignored rather than
+    // merged: two pointers writing one transform is how a shape jumps between fingers.
+    if (gesture.current) return
+    const target = event.target
+    const handle = allowTransformRef.current ? handleUnder(target) : null
+    let node: HTMLElement | null = null
+    if (handle) {
+      node = selectedRef.current ? nodeFor(selectedRef.current) : null
+      if (!node) return
+    } else {
+      if (
+        target.closest(
+          'a, [role="link"], button, input, video, audio, .luocast-media-veil, .luocast-audio-panel'
+        )
+      ) {
+        return
+      }
+      node = outermostNode(target)
+      if (!node) {
+        // A click on the page itself puts the grips away: that is the presenter saying
+        // they are done with this shape.
+        if (allowTransformRef.current) setSelected(null)
+        return
+      }
+      const root = renderedSlide.current?.element
+      if (!root || !root.contains(node)) return
+      if (allowTransformRef.current) {
+        const nodeId = node.dataset.rpvNodeId ?? ''
+        if (nodeId && nodeId !== selectedRef.current) setSelected(nodeId)
+      }
+      // Grips are the only way to change a shape while moving is off; having selected it,
+      // there is no drag to start.
+      if (!moveEnabled) return
+    }
+    const id = node.dataset.rpvNodeId ?? ''
+    if (!id) return
+    const metrics = slideMetrics()
+    const start = transformOf(transformsRef.current[id])
+    const rect = node.getBoundingClientRect()
+    const center = { x: rect.left + rect.width / 2, y: rect.top + rect.height / 2 }
+    gesture.current = {
+      mode: handle === 'rotate' ? 'rotate' : handle ? 'resize' : 'move',
+      pointerId: event.pointerId,
+      node,
+      nodeId: id,
+      handle,
+      startX: event.clientX,
+      startY: event.clientY,
+      start,
+      last: start,
+      box: measureBox(node),
+      scale: metrics.scale,
+      anchor: { x: node.offsetLeft, y: node.offsetTop },
+      bounds: metrics.bounds,
+      center,
+      startAngle: pointerAngleDegrees(center, { x: event.clientX, y: event.clientY }),
+      sessionKey: sessionKeyRef.current,
+      generation: renderGeneration.current,
+      moved: false
+    }
+    // The capture is what keeps a drag alive when the pointer leaves the shape, the slide
+    // or the window. Without it the up happened outside the listener and a shape could be
+    // left stuck halfway through a resize.
+    capturePointer(event.currentTarget, event.pointerId)
+  }
+
+  function onPointerMoveCapture(event: ReactPointerEvent<HTMLDivElement>): void {
+    const active = gesture.current
     if (!active || active.pointerId !== event.pointerId) return
-    const dx = (event.clientX - active.startX) / active.scale
-    const dy = (event.clientY - active.startY) / active.scale
-    if (!active.moved && Math.abs(dx) < 4 && Math.abs(dy) < 4) return
+    if (!gestureStillValid(active)) {
+      cancelGesture(active.pointerId)
+      return
+    }
+    const dx = event.clientX - active.startX
+    const dy = event.clientY - active.startY
+    // A grip answers a one-pixel nudge; moving a shape keeps a small dead zone so a
+    // slightly shaky click does not shove a title off its place.
+    const threshold = active.mode === 'move' ? 3 : 1
+    if (!active.moved && Math.abs(dx) < threshold && Math.abs(dy) < threshold) return
     active.moved = true
     // Suppress the click a drag would otherwise deliver to a link underneath.
     event.preventDefault()
-    const next = { x: Math.round(active.from.x + dx), y: Math.round(active.from.y + dy) }
-    // Only the dragged node is touched while the pointer moves. Re-applying every offset
-    // walked the whole slide on each pointermove, which is what made a drag feel heavy.
-    const baseline = baselines.current.get(active.node) ?? {
-      left: active.node.style.left,
-      top: active.node.style.top
+    let next: ElementTransform
+    if (active.mode === 'rotate') {
+      const delta = rotationDeltaDegrees(
+        active.center,
+        { x: active.startX, y: active.startY },
+        { x: event.clientX, y: event.clientY }
+      )
+      // Shift snaps to 15 degrees, the step PowerPoint uses.
+      next = rotateTransform(active.start, delta, { snap: event.shiftKey })
+    } else if (active.mode === 'resize' && active.handle && active.handle !== 'rotate') {
+      next = resizeTransform(
+        active.start,
+        active.handle,
+        { dx: dx / active.scale, dy: dy / active.scale },
+        active.box
+      )
+      next = constrainTransform(next, active.box, active.bounds, active.anchor)
+    } else {
+      next = constrainTransform(
+        normaliseTransform({
+          ...active.start,
+          x: active.start.x + dx / active.scale,
+          y: active.start.y + dy / active.scale
+        }),
+        active.box,
+        active.bounds,
+        active.anchor
+      )
     }
-    baselines.current.set(active.node, baseline)
-    if (baseline) {
-      active.node.style.left = 'calc(' + baseline.left + ' + ' + next.x + 'px)'
-      active.node.style.top = 'calc(' + baseline.top + ' + ' + next.y + 'px)'
-    }
-    active.node.dataset.rpvDragX = String(next.x)
-    active.node.dataset.rpvDragY = String(next.y)
+    active.last = next
+    // Only the shape being dragged is written per frame. Re-applying the whole slide on
+    // every pointermove is what made a drag feel heavy.
+    writeTransform(active.node, next)
+    paintHandles()
   }
 
-  function endMove(event: ReactPointerEvent<HTMLDivElement>): void {
-    const active = drag.current
+  function onPointerUpCapture(event: ReactPointerEvent<HTMLDivElement>): void {
+    const active = gesture.current
     if (!active || active.pointerId !== event.pointerId) return
-    drag.current = null
-    if (active.moved) justDragged.current = true
-    const x = Number(active.node.dataset.rpvDragX ?? active.from.x)
-    const y = Number(active.node.dataset.rpvDragY ?? active.from.y)
-    if (!active.moved || (x === active.from.x && y === active.from.y)) {
-      // A plain click, or a drag that ended where it started: nothing to record.
-      applyElementOffsets(renderedSlide.current?.element ?? active.node.parentElement!)
+    // Cleared before the capture is released: releasing fires lostpointercapture, and
+    // that handler treats a live gesture as a cancellation.
+    gesture.current = null
+    releasePointer(event.currentTarget, event.pointerId)
+    if (!gestureStillValid(active) || !active.moved) {
+      // A page turn, a repaint, or a plain click: nothing changed, so nothing commits.
+      writeTransform(active.node, active.start)
+      paintHandles()
       return
     }
-    onMoveCommit?.(active.id, active.from, { x, y })
+    justDragged.current = true
+    if (sameTransform(active.start, active.last)) {
+      writeTransform(active.node, active.last)
+      return
+    }
+    const before = isIdentityTransform(active.start) ? null : active.start
+    const after = isIdentityTransform(active.last) ? null : active.last
+    writeTransform(active.node, active.last)
+    onTransformCommit?.(active.nodeId, before, after)
+    // A caller that only knows about moving still gets the x/y pair it understands.
+    if (onMoveCommit && active.mode === 'move') {
+      onMoveCommit(active.nodeId, { x: active.start.x, y: active.start.y }, {
+        x: active.last.x,
+        y: active.last.y
+      })
+    }
+  }
+
+  /**
+   * Put a shape back and record nothing.
+   *
+   * A pointercancel is the browser taking the pointer back — a palm, a scroll, an app
+   * switch. Committing there would write a change the presenter never finished, as an
+   * undo step they could not place. lostpointercapture lands here too after a normal
+   * release, but the gesture is already gone by then.
+   */
+  function cancelGesture(pointerId: number): void {
+    const active = gesture.current
+    if (!active || active.pointerId !== pointerId) return
+    gesture.current = null
+    writeTransform(active.node, active.start)
+    paintHandles()
+  }
+
+  /** The click that follows a drop belongs to the drop, not to the link under it. */
+  function onClickCapture(event: ReactMouseEvent<HTMLDivElement>): void {
+    if (justDragged.current) {
+      justDragged.current = false
+      // Capture phase, and stopping here: the library binds its own click listener on the
+      // shape underneath and would navigate a second time on top of the host's decision.
+      event.preventDefault()
+      event.stopPropagation()
+      return
+    }
+    routeLink(event)
   }
 
   // A slide that is replaced must not keep playing: the same element is reused for the
@@ -435,11 +790,15 @@ export function PptxSlideView({
       onTrigger,
       highlights: runHighlights
     })
-    unmirrorText(root)
+    // Text un-mirroring and script sizing are the library's own from 0.6.5. A second pass
+    // here would halve a superscript twice and mirror flipped text back again.
     // Media shapes get a host-drawn start control instead of the library's plain
     // controls, and an audio shape keeps its authored icon.
     adaptMedia(root)
-    applyElementOffsets(root)
+    applyElementTransforms(root)
+    // A repaint recreates the shapes, so the grips have to be measured again around the
+    // selected one; they are not library DOM and are never recreated with it.
+    paintHandles()
   }
 
   // An animation step can change without the viewer replacing the slide DOM.
@@ -454,6 +813,18 @@ export function PptxSlideView({
       rendered.element.style.visibility = 'hidden'
     }
   })
+
+  // Transforms and the selection can change without the viewer repainting, so the grips
+  // are measured again after every render rather than only on a library render.
+  useLayoutEffect(() => {
+    paintHandles()
+  })
+
+  // A selection belongs to one page. Turning the page must not leave grips around a shape
+  // that merely shares an id with the one that was selected.
+  useEffect(() => {
+    setSelected(null)
+  }, [slide.index, presentation])
 
   if (!presentation) {
     // No parsed deck: nothing can be drawn. Saying so beats an empty white box that looks
@@ -473,18 +844,23 @@ export function PptxSlideView({
       onDoubleClick={onDoubleClick}
       // Capture phase, because the viewer binds its own click listener on the shape and
       // calls preventDefault() there; a bubble-phase handler here never fires for a link.
-      onClickCapture={routeLink}
+      // It is also where the click that follows a drag is stopped, before the link sees it.
+      onClickCapture={onClickCapture}
       onKeyDownCapture={routeLinkKey}
-      // Pointer capture on the stage, so a drag that leaves the shape still ends cleanly.
-      onPointerDownCapture={onMovePointerDown}
-      onPointerMoveCapture={onMovePointerMove}
-      onPointerUpCapture={endMove}
-      onPointerCancelCapture={endMove}
+      // Pointer capture on the stage: a drag that leaves the shape, the slide or the
+      // window still reports its moves and its release here, so a shape can never be left
+      // halfway through a gesture.
+      onPointerDownCapture={onPointerDownCapture}
+      onPointerMoveCapture={onPointerMoveCapture}
+      onPointerUpCapture={onPointerUpCapture}
+      onPointerCancelCapture={(event) => cancelGesture(event.pointerId)}
+      onLostPointerCapture={(event) => cancelGesture(event.pointerId)}
       data-move-enabled={moveEnabled ? 'true' : 'false'}
+      data-transform-enabled={allowElementTransform ? 'true' : 'false'}
       style={{
         cursor: moveEnabled ? 'grab' : undefined,
         // Without this a touch or pen drag is claimed by the browser for panning.
-        touchAction: moveEnabled ? 'none' : undefined
+        touchAction: moveEnabled || allowElementTransform ? 'none' : undefined
       }}
     >
       <ReactPptxViewer
@@ -503,6 +879,10 @@ export function PptxSlideView({
           if (index !== slide.index) onNavigateSlide?.(index)
         }}
         onSlideRendered={(index, element) => {
+          // Every render is a new generation of the DOM. A gesture that began in an older
+          // one is holding an element the library has already replaced, so it must not
+          // commit a transform to a node that is no longer on screen.
+          renderGeneration.current += 1
           renderedSlide.current = { index, element }
           if (index === slide.index) {
             // The element is reused across slides, so a previous page may have left it
@@ -531,8 +911,166 @@ export function PptxSlideView({
           ...(inkActive ? { pointerEvents: 'none' as const } : {})
         }}
       />
+      {/*
+        The grips are host DOM, so they sit beside the viewer rather than inside the slide.
+        The overlay covers the stage and lets every pointer through; only the grips
+        themselves take one. They are absent unless the setting allows transforming, so a
+        show that never asked for this looks exactly as it did before.
+      */}
+      {allowElementTransform && selected ? (
+        <div
+          ref={overlayRef}
+          className="element-transform-overlay"
+          data-testid="element-transform-overlay"
+          data-empty="false"
+          style={{ position: 'absolute', inset: 0, pointerEvents: 'none', zIndex: 2 }}
+        >
+          <div
+            data-transform-frame
+            style={{
+              position: 'absolute',
+              border: '1px solid #2563EB',
+              boxSizing: 'border-box',
+              pointerEvents: 'none'
+            }}
+          />
+          <div
+            data-transform-leader
+            style={{
+              position: 'absolute',
+              width: '1px',
+              background: '#2563EB',
+              transform: 'translateX(-0.5px)',
+              pointerEvents: 'none'
+            }}
+          />
+          {([...HANDLES, 'rotate'] as GestureHandle[]).map((handle) => (
+            <div
+              key={handle}
+              data-transform-handle={handle}
+              role="presentation"
+              style={
+                handle === 'rotate'
+                  ? {
+                      position: 'absolute',
+                      width: '12px',
+                      height: '12px',
+                      marginLeft: '-6px',
+                      marginTop: '-6px',
+                      borderRadius: '50%',
+                      background: '#ffffff',
+                      border: '2px solid #2563EB',
+                      cursor: 'grab',
+                      pointerEvents: 'auto',
+                      touchAction: 'none'
+                    }
+                  : {
+                      position: 'absolute',
+                      width: '10px',
+                      height: '10px',
+                      marginLeft: '-5px',
+                      marginTop: '-5px',
+                      borderRadius: '2px',
+                      background: '#ffffff',
+                      border: '1px solid #2563EB',
+                      pointerEvents: 'auto',
+                      touchAction: 'none'
+                    }
+              }
+            />
+          ))}
+        </div>
+      ) : null}
     </div>
   )
+}
+
+/** The styles a node had before this component touched it. */
+interface NodeBaseline {
+  left: string
+  top: string
+  rotate: string
+  scale: string
+}
+
+/**
+ * One gesture in flight.
+ *
+ * It carries everything needed to finish or abandon itself without consulting React
+ * state: the element, the transform it started from, the box and the scale the pointer is
+ * measured against, and the tab:page and render generation it belongs to.
+ */
+interface TransformGesture {
+  mode: 'move' | 'resize' | 'rotate'
+  pointerId: number
+  node: HTMLElement
+  nodeId: string
+  handle: GestureHandle | null
+  startX: number
+  startY: number
+  /** The transform the shape had when the gesture began. */
+  start: ElementTransform
+  /** The transform of the last frame written; what a release would commit. */
+  last: ElementTransform
+  /** The shape as authored, in slide pixels. */
+  box: { width: number; height: number }
+  /** Screen pixels per slide pixel. */
+  scale: number
+  /** Where the deck put the shape, for keeping it on the page. */
+  anchor: { x: number; y: number }
+  bounds: { width: number; height: number }
+  /** Rotation only: the shape's centre and the pointer's angle at the start. */
+  center: { x: number; y: number }
+  startAngle: number
+  sessionKey: string
+  generation: number
+  moved: boolean
+}
+
+/**
+ * Take the pointer capture, when the environment has it.
+ *
+ * jsdom and old webviews have no setPointerCapture; the drag still works there, it just
+ * stops reporting once the pointer leaves the stage.
+ */
+function capturePointer(target: Element, pointerId: number): void {
+  const element = target as Element & { setPointerCapture?: (id: number) => void }
+  if (typeof element.setPointerCapture !== 'function') return
+  try {
+    element.setPointerCapture(pointerId)
+  } catch {
+    // The pointer may already be gone, which is not an error worth surfacing.
+  }
+}
+
+/** Let the pointer go, so the browser can deliver it to whatever comes next. */
+function releasePointer(target: Element, pointerId: number): void {
+  const element = target as Element & { releasePointerCapture?: (id: number) => void }
+  if (typeof element.releasePointerCapture !== 'function') return
+  try {
+    element.releasePointerCapture(pointerId)
+  } catch {
+    // Releasing a capture that was never taken is harmless.
+  }
+}
+
+/** Put a style property back the way the library had it, or remove it if it had none. */
+function restoreStyle(node: HTMLElement, property: string, value: string): void {
+  if (value) node.style.setProperty(property, value)
+  else node.style.removeProperty(property)
+}
+
+/**
+ * A slide-pixel offset added to the authored position.
+ *
+ * The authored left/top is a percentage of the slide, so the offset is added in the same
+ * unit with calc(); writing a bare px there would throw the percentage away.
+ */
+function offsetValue(baseline: string, pixels: number): string {
+  const value = roundTo(pixels)
+  if (!baseline) return value === 0 ? '' : value + 'px'
+  if (value === 0) return baseline
+  return 'calc(' + baseline + ' + ' + value + 'px)'
 }
 
 /** Where a click on one shape goes, in terms the host understands. */

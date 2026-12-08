@@ -27,6 +27,11 @@
     "tests/unit/sheet-window.test.ts",
     "tests/unit/sheet-grid.test.ts",
     "tests/unit/board-side-nav.test.ts",
-    "tests/unit/pptx-flip-placeholder.test.ts"
+    "tests/unit/pptx-flip-placeholder.test.ts",
+    "tests/unit/snapshot-capture.test.ts",
+    "tests/unit/element-transform.test.ts",
+    "tests/unit/element-transform-session.test.ts",
+    "tests/unit/element-transform-pointer.test.ts",
+    "tests/unit/snapshot-state.test.ts"
   ]
 }

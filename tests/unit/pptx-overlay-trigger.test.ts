@@ -150,9 +150,12 @@ describe('PPTX viewer integration', () => {
       }
 
       await render(0)
-      expect(container.querySelector('span')?.style.fontSize).toBe('13.6pt')
+      // 0.6.5 scales a superscript at the source (two thirds of the run size), so the host
+      // overlay must leave the run's size alone. It used to shrink 20pt to 13.6pt here,
+      // which after the upgrade would halve the same script twice.
+      expect(container.querySelector('span')?.style.fontSize).toBe('20pt')
       await render(56)
-      expect(container.querySelector('span')?.style.fontSize).toBe('13.6pt')
+      expect(container.querySelector('span')?.style.fontSize).toBe('20pt')
       expect(onNavigateSlide).not.toHaveBeenCalled()
       container.querySelector<HTMLElement>('[role="link"]')?.click()
       expect(onNavigateSlide).toHaveBeenCalledExactlyOnceWith(2)

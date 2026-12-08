@@ -1,6 +1,7 @@
 import { StrictMode } from 'react'
 import { createRoot } from 'react-dom/client'
 import { setWasmSource } from '@extend-ai/react-pptx'
+import { setWasmSource as setDocxWasmSource } from '@extend-ai/react-docx'
 import App from './App'
 import { ErrorBoundary } from './components/ErrorBoundary'
 import './styles/tokens.css'
@@ -22,6 +23,11 @@ import './styles/app.css'
  * reach for a CDN.
  */
 setWasmSource(new URL('./assets/pptx/pptx_wasm_bg.wasm', window.location.href).toString())
+
+// The Word engine ships its own parser and resolves it lazily in the same way. Pointed at
+// the copy beside the bundle for the same reason: no network, no CDN, no bare relative
+// path that would land on a route the shell does not serve.
+setDocxWasmSource(new URL('./assets/docx/docx_wasm_bg.wasm', window.location.href).toString())
 
 const container = document.getElementById('root')
 if (!container) throw new Error('root container missing')

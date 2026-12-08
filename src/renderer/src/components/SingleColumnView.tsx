@@ -371,8 +371,13 @@ export function SingleColumnView(props: SingleColumnViewProps) {
     const pending = pendingScroll.current
     if (!scroller || !pending) return
     pendingScroll.current = null
-    scroller.scrollLeft = Math.max(0, pending.left)
-    scroller.scrollTop = Math.max(0, pending.top)
+    // Clamped to what the track can actually scroll. A zoom out narrows the track, and the
+    // offset the zoom asked for can then be past the end of the content — which showed as
+    // a blank strip beside the column that nothing could scroll away.
+    const maxLeft = Math.max(0, scroller.scrollWidth - scroller.clientWidth)
+    const maxTop = Math.max(0, scroller.scrollHeight - scroller.clientHeight)
+    scroller.scrollLeft = clamp(pending.left, 0, maxLeft)
+    scroller.scrollTop = clamp(pending.top, 0, maxTop)
     recordAnchor()
   }, [zoom, recordAnchor])
 

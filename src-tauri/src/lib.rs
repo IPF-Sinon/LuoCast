@@ -19,6 +19,7 @@
 //! - settings     persisted preferences
 //! - ink          per-deck annotations
 //! - open_progress  staged open events, keyed by file path
+//! - snapshot     one slide as a PNG, or as a one-picture HTML page
 //! - commands     the IPC surface
 
 pub mod commands;
@@ -31,6 +32,7 @@ pub mod open_progress;
 pub mod paths;
 pub mod protocol;
 pub mod settings;
+pub mod snapshot;
 pub mod spreadsheet;
 pub mod types;
 pub mod updater;
@@ -159,6 +161,9 @@ pub fn run() {
             commands::open_in_wps,
             commands::pick_wps_executable,
             commands::report_ready,
+            // Saving a snapshot owns its own dialog, its own template and its own
+            // byte-level checks, so the command lives with them rather than here.
+            crate::snapshot::save_slide_snapshot,
             commands::get_autostart,
             commands::set_autostart,
             commands::reset_window_layout,

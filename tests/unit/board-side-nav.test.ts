@@ -115,7 +115,9 @@ describe('the side nav structure', () => {
     expect(tile).toMatch(/border-radius:\s*12px/)
     // Tinted rather than dark: white glyphs on a pale slide were invisible.
     expect(tile).toMatch(/color-mix\(in srgb, var\(--toolbar-accent, var\(--accent\)\)/)
-    expect(tile).toMatch(/backdrop-filter:\s*blur\(12px\)/)
+    // No backdrop filter: the tile's alpha is the opacity setting, and a blur behind it
+    // made the same tile dense over a photo and clear over a white slide.
+    expect(tile).not.toMatch(/backdrop-filter/)
     // Dark text, not white.
     expect(tile).toMatch(/color:\s*#1f2937/)
   })

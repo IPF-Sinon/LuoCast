@@ -1,121 +1,163 @@
 // @vitest-environment jsdom
-import { describe, expect, it } from 'vitest'
+import { beforeAll, describe, expect, it } from 'vitest'
 import { join } from 'node:path'
-import { openZipVfs, type ZipVfs } from '../helpers/zip-vfs'
-import { forgetDocx, preparedDocx, prepareDocx } from '../../src/renderer/src/lib/docx/registry'
+import { readFileSync } from 'node:fs'
+import {
+  forgetDocx,
+  notePageCount,
+  preparedDocx,
+  prepareDocx,
+  subscribeDocx,
+  type PreparedDocx
+} from '../../src/renderer/src/lib/docx/registry'
 
 /**
- * The whole document pipeline, from the host part reader to laid-out pages.
+ * The DOCX session, from the host's original bytes to the engine's page count.
  *
- * This is the path the app actually takes: fetch word/document.xml and its sibling
- * parts through the injected URL builder, parse them, measure the blocks and split
- * them into pages. jsdom has no layout engine, so every measured height is zero;
- * that is the case the paginator must survive without inventing pages, and it is
- * why the assertions here are about page count and page boxes rather than heights.
+ * The engine reads the whole archive rather than individual archive parts, so the
+ * host route here is deck://<id>/raw. Parsing happens once per deck and the page
+ * count comes from the engine's pagination pass, not from a parser-side guess.
+ *
+ * The first WASM parse in jsdom takes longer than the default test timeout; the
+ * shared preparation below pays for it once.
  */
 const FIXTURE = join(process.cwd(), 'tests', 'fixtures', 'deck-docx.docx')
+const BYTES = new Uint8Array(readFileSync(FIXTURE))
+const TIMEOUT = 90000
 
-/** Serve the fixture's entries through a stubbed fetch, the way the shell does. */
-function stubFetch(vfs: ZipVfs): () => void {
+const api = () => ({
+  pptxUrl: (deckId: string, part: string) => 'http://pptx.localhost/' + deckId + '/' + part,
+  deckUrl: (deckId: string) => 'http://deck.localhost/' + deckId + '/deck.pdf'
+})
+
+interface FetchState {
+  calls: number
+}
+
+/** Serve the fixture through the raw route, the way the shell serves a native deck. */
+function stubFetch(bytes: Uint8Array | null): { state: FetchState; restore: () => void } {
   const real = globalThis.fetch
+  const state: FetchState = { calls: 0 }
   globalThis.fetch = (async (input: RequestInfo | URL) => {
-    // The shell serves http://pptx.localhost/<deckId>/<part>, so the part is
-    // everything after the deck id.
+    state.calls += 1
     const url = String(input)
-    const afterHost = url.slice(url.indexOf('//') + 2)
-    const segments = afterHost.split('/')
-    const part = segments.slice(2).join('/')
-    const text = vfs.readText(part)
+    if (!bytes || !url.endsWith('/raw')) {
+      return { ok: false, arrayBuffer: async () => new ArrayBuffer(0) } as Response
+    }
     return {
-      ok: text !== null,
-      text: async () => text ?? ''
+      ok: true,
+      arrayBuffer: async () =>
+        bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength)
     } as Response
   }) as typeof fetch
-  return () => {
-    globalThis.fetch = real
+  return {
+    state,
+    restore: () => {
+      globalThis.fetch = real
+    }
   }
 }
 
+let prepared: PreparedDocx
+let sharedFetch: FetchState
+
+beforeAll(async () => {
+  const stub = stubFetch(BYTES)
+  sharedFetch = stub.state
+  try {
+    forgetDocx('deck-a')
+    const value = await prepareDocx('deck-a', api())
+    if (!value) throw new Error('fixture did not prepare')
+    prepared = value
+  } finally {
+    stub.restore()
+  }
+}, TIMEOUT)
+
 describe('preparing a document', () => {
-  it('reads every part through the host URL and paginates the result', async () => {
-    const vfs = openZipVfs(FIXTURE)
-    const restore = stubFetch(vfs)
-    try {
-      forgetDocx('deck-a')
-      const prepared = await prepareDocx('deck-a', {
-        pptxUrl: (id, part) => 'http://pptx.localhost/' + id + '/' + part
-      })
-
-      expect(prepared).not.toBeNull()
-      expect(prepared!.deckId).toBe('deck-a')
+  it(
+    'reads the original bytes and reports the engine page count',
+    () => {
+      expect(prepared.deckId).toBe('deck-a')
       // One authored page break, so two pages of content.
-      expect(prepared!.pages).toHaveLength(2)
-      expect(prepared!.pageSizes).toHaveLength(2)
+      expect(prepared.pages).toHaveLength(2)
+      expect(prepared.pageSizes).toHaveLength(2)
+      expect(sharedFetch.calls).toBe(1)
+      expect(prepared.parsed.model.nodes.length).toBeGreaterThan(4)
+    },
+    TIMEOUT
+  )
 
-      // The first page holds the heading, the body, the lists and the table; the
-      // second holds only the text after the break.
-      expect(prepared!.pages[0].blocks.length).toBeGreaterThan(4)
-      expect(prepared!.pages[1].blocks).toHaveLength(1)
-    } finally {
-      restore()
-      vfs.close()
-    }
-  })
+  it(
+    'reports the authored A4 page box for every page',
+    () => {
+      for (const page of prepared.pageSizes) {
+        expect(Math.round(page.width)).toBe(794)
+        expect(Math.round(page.height)).toBe(1123)
+      }
+    },
+    TIMEOUT
+  )
 
-  it('reports the page box the document was authored on', async () => {
-    const vfs = openZipVfs(FIXTURE)
-    const restore = stubFetch(vfs)
-    try {
-      forgetDocx('deck-b')
-      const prepared = await prepareDocx('deck-b', {
-        pptxUrl: (id, part) => 'http://pptx.localhost/' + id + '/' + part
+  it(
+    'parses once, however many components ask',
+    async () => {
+      const stub = stubFetch(BYTES)
+      try {
+        forgetDocx('deck-c')
+        const [first, second] = await Promise.all([
+          prepareDocx('deck-c', api()),
+          prepareDocx('deck-c', api())
+        ])
+        expect(first).toBe(second)
+        const afterFirst = stub.state.calls
+        // A third caller gets the memoised result without touching the archive.
+        await prepareDocx('deck-c', api())
+        expect(stub.state.calls).toBe(afterFirst)
+        expect(preparedDocx('deck-c')).not.toBeNull()
+      } finally {
+        stub.restore()
+      }
+    },
+    TIMEOUT
+  )
+
+  it(
+    'returns null for a deck with no original bytes',
+    async () => {
+      const stub = stubFetch(null)
+      try {
+        forgetDocx('deck-d')
+        const value = await prepareDocx('deck-d', api())
+        // Nothing to draw: the caller converts instead of showing a blank stage.
+        expect(value).toBeNull()
+      } finally {
+        stub.restore()
+      }
+    },
+    TIMEOUT
+  )
+})
+
+describe('the live viewer correcting the page count', () => {
+  it(
+    'replaces the estimate and tells every mounted view',
+    () => {
+      let notified = 0
+      const off = subscribeDocx('deck-a', () => {
+        notified += 1
       })
-      // A4 in px, within the rounding of a twip conversion.
-      expect(Math.round(prepared!.pageSizes[0].width)).toBe(794)
-      expect(Math.round(prepared!.pageSizes[0].height)).toBe(1123)
-    } finally {
-      restore()
-      vfs.close()
-    }
-  })
 
-  it('parses once, however many components ask', async () => {
-    const vfs = openZipVfs(FIXTURE)
-    const restore = stubFetch(vfs)
-    let fetches = 0
-    const realFetch = globalThis.fetch
-    globalThis.fetch = ((input: RequestInfo | URL) => {
-      fetches++
-      return realFetch(input)
-    }) as typeof fetch
-    try {
-      forgetDocx('deck-c')
-      const api = { pptxUrl: (id: string, part: string) => 'http://pptx.localhost/' + id + '/' + part }
-      const [first, second] = await Promise.all([prepareDocx('deck-c', api), prepareDocx('deck-c', api)])
-      expect(first).toBe(second)
-      const afterFirst = fetches
-      // A third caller gets the memoised result without touching the archive.
-      await prepareDocx('deck-c', api)
-      expect(fetches).toBe(afterFirst)
-      expect(preparedDocx('deck-c')).not.toBeNull()
-    } finally {
-      globalThis.fetch = restore
-      vfs.close()
-    }
-  })
+      notePageCount('deck-a', 3)
+      expect(preparedDocx('deck-a')!.pages).toHaveLength(3)
+      expect(preparedDocx('deck-a')!.pageSizes).toHaveLength(3)
+      expect(notified).toBe(1)
 
-  it('returns null for an archive that holds no document part', async () => {
-    const real = globalThis.fetch
-    globalThis.fetch = (async () => ({ ok: false, text: async () => '' }) as Response) as typeof fetch
-    try {
-      forgetDocx('deck-d')
-      const prepared = await prepareDocx('deck-d', {
-        pptxUrl: (id, part) => 'http://pptx.localhost/' + id + '/' + part
-      })
-      // Nothing to draw: the caller converts instead of showing a blank stage.
-      expect(prepared).toBeNull()
-    } finally {
-      globalThis.fetch = real
-    }
-  })
+      // The same count is not a change, so it must not trigger a render storm.
+      notePageCount('deck-a', 3)
+      expect(notified).toBe(1)
+      off()
+    },
+    TIMEOUT
+  )
 })

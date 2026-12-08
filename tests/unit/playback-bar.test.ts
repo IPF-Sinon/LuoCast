@@ -20,6 +20,7 @@ import { readCode, readSource } from '../helpers/source'
 // the worst way for a test to be wrong.
 
 const readerCss = readCode('src/renderer/src/styles/reader.css')
+const playbackCss = readCode('src/renderer/src/styles/playback.css')
 const playback = readSource('src/renderer/src/pages/Playback.tsx')
 const toolbar = readSource('src/renderer/src/components/PlayToolbar.tsx')
 const sheets = readSource('src/renderer/src/components/Sheets.tsx')
@@ -91,13 +92,16 @@ describe('the bar is smaller, more transparent and follows the theme', () => {
     expect(body).toMatch(/padding:\s*0 6px\s*;/)
   })
 
-  it('has 32px buttons and a 40px end button', () => {
+  it('has 32px buttons, and the end button is one of them', () => {
     const buttons = ruleBody(readerCss, '.tool-btn,\n.tool-end')
     expect(buttons).toMatch(/width:\s*32px\s*;/)
     expect(buttons).toMatch(/height:\s*32px\s*;/)
-    const end = ruleBody(readerCss, '.tool-end')
-    expect(end).toMatch(/width:\s*40px\s*;/)
-    expect(end).toMatch(/height:\s*40px\s*;/)
+    // The end button used to be a 40px red disc floating beside the bar. It is a button
+    // inside the bar now, so it carries the bar's own metrics and only its glyph turns
+    // red on hover — there is no standalone .tool-end surface rule left.
+    const end = ruleBody(readerCss, '.tool-btn.tool-end:hover:not(:disabled)')
+    expect(end).toMatch(/color:\s*#fca5a5/)
+    expect(end).not.toMatch(/rgba\(220,\s*38,\s*38/)
   })
 
   it('takes its background from the pre-blended chrome colour', () => {
@@ -105,13 +109,58 @@ describe('the bar is smaller, more transparent and follows the theme', () => {
     // would harden it again.
     const body = ruleBody(readerCss, '.tool-cluster')
     expect(body).toMatch(/background:\s*var\(--toolbar-bg/)
-    expect(body).toMatch(/backdrop-filter:\s*blur\(16px\) saturate\(1\.4\)/)
   })
 
-  it('tints the selected tool with the theme colour instead of a hard-coded blue', () => {
+  it('is a plain translucent surface, with no backdrop filter on it', () => {
+    // The frosted version re-mixed whatever was behind the bar, so the same 40% setting
+    // came out denser over a photo than over a white slide. Every transparent control now
+    // uses the same recipe: pre-blended colour, themed hairline, shadow.
+    const body = ruleBody(readerCss, '.tool-cluster')
+    expect(body).not.toMatch(/backdrop-filter/)
+    expect(body).not.toMatch(/saturate/)
+  })
+
+  it('says "selected" with the theme colour, not a solid accent disc', () => {
+    // A filled pill was the one control the opacity setting could not reach, sitting next
+    // to buttons that followed their own background alpha.
     const body = ruleBody(readerCss, ".tool-btn[data-active='true']")
-    expect(body).toMatch(/background:\s*var\(--toolbar-accent, var\(--accent\)\)\s*;/)
+    expect(body).toMatch(/background:\s*var\(--toolbar-bg-strong/)
+    expect(body).toMatch(/box-shadow:\s*inset 0 0 0 1px var\(--toolbar-accent-border/)
+    expect(body).not.toMatch(/background:\s*var\(--toolbar-accent\)\s*;/)
     expect(body).not.toMatch(/rgba\(59,\s*130,\s*246/)
+  })
+
+  it('does not raise a surface alpha on hover', () => {
+    // Hover is a tint change at the same alpha. Raising it made a 40% bar look 48% under
+    // the pointer, so the slider stopped meaning what it showed the moment the pointer
+    // arrived.
+    const app = readCode('src/renderer/src/App.tsx')
+    expect(app).toMatch(/'--toolbar-bg-hover',\s*rgba\(mix\(accentRgb, dark, 0\.5\), alpha\)/)
+    expect(app).not.toMatch(/alpha \+ 0\.08/)
+    expect(app).not.toMatch(/sideAlpha \+ 0\.08/)
+  })
+
+  it('keeps one continuous bar, with nothing floating beside it', () => {
+    expect(toolbar).toMatch(/className="tool-btn tool-end"/)
+    expect(toolbar).not.toMatch(/className="tool-collapse"/)
+  })
+
+  it('carries a pull tab on the window edge, and its arrow names the next state', () => {
+    // The tab is on screen whether the bar is out or away, which is what makes it the way
+    // back. The direction comes from explicit state, not from :hover — a touch screen has
+    // no hover to give.
+    expect(toolbar).toMatch(/className="chrome-grab"/)
+    expect(toolbar).toMatch(/data-testid="chrome-grab"/)
+    expect(toolbar).toMatch(/onToggleVisible/)
+    expect(toolbar).toMatch(/visible \? <ChevronDown/)
+    expect(toolbar).toMatch(/<ChevronUp/)
+    const body = ruleBody(playbackCss, '.chrome-grab')
+    expect(body).toMatch(/position:\s*absolute\s*;/)
+    expect(body).toMatch(/bottom:\s*0\s*;/)
+    // Protrudes upward from the bottom edge rather than hanging below it.
+    expect(body).toMatch(/border-radius:\s*9px 9px 0 0\s*;/)
+    // A tap, not the start of a scroll.
+    expect(body).toMatch(/touch-action:\s*manipulation\s*;/)
   })
 })
 
@@ -137,6 +186,73 @@ describe('the page number sits in the middle of the bar', () => {
   it('sizes the progress fill from the page position', () => {
     const body = ruleBody(readerCss, '.page-capsule-fill')
     expect(body).toMatch(/background:\s*var\(--toolbar-accent, var\(--accent\)\)\s*;/)
+  })
+})
+
+/**
+ * The preview stage the bar sits under.
+ *
+ * This lives here because the two files that cover the preview's chrome are this one and
+ * the side nav's: there is no preview suite, and the fit and the bar's pull tab are one
+ * piece of work. jsdom computes no layout, so these read the source and the stylesheet.
+ */
+const previewSource = readSource('src/renderer/src/pages/Preview.tsx')
+const previewCss = readCode('src/renderer/src/styles/preview.css')
+
+describe('the preview stage: pinch, pan and fit', () => {
+  it('tracks every pointer, so a pinch has a second finger to measure', () => {
+    expect(previewSource).toMatch(/pointers\.current\.set\(event\.pointerId/)
+    expect(previewSource).toMatch(/pointers\.current\.delete\(event\.pointerId\)/)
+    expect(previewSource).toMatch(/Math\.hypot/)
+  })
+
+  it('captures only once a gesture is real, so a press is still a click', () => {
+    // A captured pointer retargets the click that follows it. Capturing on every press
+    // would take away the double click that starts the show.
+    expect(previewSource).toMatch(/setPointerCapture/)
+    expect(previewSource).toMatch(/travelled > 3/)
+    expect(previewSource).toMatch(/onLostPointerCapture/)
+    expect(previewSource).toMatch(/onPointerCancel/)
+  })
+
+  it('bounds the drag by the fitted page, not by the stage box', () => {
+    // A fitted page is smaller than the stage in one direction, so the stage's own size
+    // let the reader drag it off-centre and stare at empty space.
+    expect(previewSource).toMatch(/export function stagePanLimit/)
+    expect(previewSource).toMatch(/fit\.width \* zoom - box\.width/)
+    expect(previewSource).toMatch(/fit\.height \* zoom - box\.height/)
+  })
+
+  it('fits against the stage content box, so its padding is subtracted', () => {
+    expect(previewSource).toMatch(/width: element\.clientWidth, height: element\.clientHeight/)
+  })
+
+  it('sizes the page from the holder box and centres it both ways', () => {
+    const card = ruleBody(previewCss, '.slide-card')
+    expect(card).toMatch(/width:\s*min\(100cqw, calc\(100cqh \* var\(--stage-ratio/)
+    const holder = ruleBody(previewCss, '.stage-zoom-holder')
+    // The container is what makes cqw/cqh mean the room actually available.
+    expect(holder).toMatch(/container-type:\s*size/)
+    expect(holder).toMatch(/place-items:\s*center/)
+    // The second inset that made the fit measure 56px too much room.
+    expect(holder).not.toMatch(/padding:\s*28px/)
+  })
+
+  it('gives the Word stage the same inset the fit uses', () => {
+    const docx = ruleBody(previewCss, '.stage-wrap > .docx-stage')
+    expect(docx).toMatch(/inset:\s*var\(--stage-inset/)
+  })
+
+  it('keeps the thumbnail column between 150 and 210px, with pages sized to it', () => {
+    const rail = ruleBody(previewCss, '.rail')
+    expect(rail).toMatch(/width:\s*clamp\(150px, 13vw, 210px\)/)
+    const thumb = readSource('src/renderer/src/components/ThumbRail.tsx')
+    // Measured from the rail, not assumed: the column is a clamp now.
+    expect(thumb).toMatch(/rail\.clientWidth/)
+    expect(thumb).toMatch(/width=\{thumbWidth\}/)
+    // Each page its own height, so a mixed deck does not force every page into page one's
+    // shape.
+    expect(thumb).toMatch(/size=\{tab\.pageSizes\[i\] \?\? firstSize\}/)
   })
 })
 

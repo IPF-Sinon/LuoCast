@@ -662,6 +662,22 @@ export function SettingsSheet({ open, onClose, onSaved }: SettingsSheetProps) {
           </div>
           <div className="sheet-row" data-section="general">
             <div>
+              <label htmlFor="allow-transform">放映时允许缩放和旋转</label>
+              <p className="sheet-hint">默认关闭，只可移动元素；开启后显示八个缩放点与旋转点</p>
+            </div>
+            <div className="sheet-actions">
+              <input
+                id="allow-transform"
+                type="checkbox"
+                data-testid="allow-transform"
+                checked={settings?.allowElementTransform ?? false}
+                disabled={busy || !settings}
+                onChange={(e) => void patch({ allowElementTransform: e.target.checked })}
+              />
+            </div>
+          </div>
+          <div className="sheet-row" data-section="general">
+            <div>
               <label>WPS 程序位置</label>
               <p className="sheet-hint">
                 {settings?.wpsPath

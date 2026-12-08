@@ -55,12 +55,17 @@
   overflow: hidden;
 }
 
+/* The column is a clamp rather than the fixed 240px it used to be. On a small laptop a
+   150px column still reads as pages; on a desktop 210px is enough to recognise a slide
+   without taking room from the stage. The number also decides the thumbnails: each one
+   fills the rail's inner box (see ThumbRail), so the padding here and RAIL_SIDE_PADDING
+   there must stay in step. */
 .rail {
-  width: var(--rail-w);
+  width: clamp(150px, 13vw, 210px);
   flex-shrink: 0;
   overflow-y: auto;
   overflow-x: hidden;
-  padding: 14px 12px 24px;
+  padding: 10px 8px 20px;
   background: #f8f9fb;
   border-right: 1px solid var(--line);
 }
@@ -114,6 +119,10 @@
   position: relative;
   display: flex;
   flex: 1;
+  /* Definite height, because the fit inside is measured against this box with container
+     units. Without the stretch the holder's height came from its content, which is the
+     page being fitted — circular, and it collapsed to nothing. */
+  align-self: stretch;
   min-width: 0;
   min-height: 0;
   background: var(--bg-stage);
@@ -125,9 +134,16 @@
   border-radius: var(--radius);
   box-shadow: var(--shadow-card);
   overflow: hidden;
-  /* The card keeps the page ratio and never exceeds the stage; the canvas fills it.
-     Sizing is CSS-only so a measurement can never feed back into layout. */
+  /* The largest rectangle of the page's shape that fits the stage's own box.
+     cqw/cqh are the holder's CONTENT box, so the padding above is already subtracted:
+     the old "width: 100%" fitted the page to the full width and then let max-height cut
+     its bottom off, which squashed the picture and, in a tall window, left the page
+     touching one edge instead of centred with equal space above and below. The height
+     comes from the inline aspect-ratio, so it stays exact at any window shape. */
+  /* Stated once as a plain fallback so a WebView without container units still draws a
+     page rather than nothing; the container-unit line below wins wherever it is supported. */
   width: 100%;
+  width: min(100cqw, calc(100cqh * var(--stage-ratio, 1.7778)));
   height: auto;
   max-width: 100%;
   max-height: 100%;
@@ -362,19 +378,23 @@
   gap: 8px;
   flex-wrap: wrap;
 }
+/* The box the page is fitted into. It declares itself a size container so the card can
+   ask it for its own content box: that is what makes "fit" mean the room actually
+   available rather than the whole window. The padding is zero because the stage already
+   carries --stage-inset once; the old 28px here was the second inset that made the fit
+   wrong. */
 .stage-zoom-holder {
-  display: flex;
-  align-items: center;
-  justify-content: center;
+  display: grid;
+  place-items: center;
   width: 100%;
   height: 100%;
   overflow: auto;
-  padding: 28px;
+  padding: 0;
+  container-type: size;
 }
 
 .stage-zoom-holder[data-scroll='true'] {
-  align-items: flex-start;
-  justify-content: flex-start;
+  place-items: start;
 }
 /* ------------------------------------------------------------------- tab bar */
 /* A single scrollable row keeps the action buttons anchored no matter how many
@@ -578,6 +598,11 @@
 /* The stage must be a sized flex child so the slide can be scaled into it. Without
    this the native slide keeps its authored 960x540 box, overflows the window and
    pushes the action buttons off screen. */
+/* One inset, and it is the inset every fit is measured against.
+   There used to be 24px here plus 28px around the page inside, and the absolutely
+   positioned stages (a Word document, a PDF card) measured the padded box instead of the
+   space left after the padding — so the page was fitted to 52px more room than it had and
+   two of its edges were cut off. Everything that fits now measures the content box. */
 .stage-wrap {
   position: relative;
   display: flex;
@@ -587,8 +612,15 @@
   min-width: 0;
   min-height: 0;
   overflow: hidden;
-  padding: 24px;
+  --stage-inset: 24px;
+  padding: var(--stage-inset);
   background: var(--bg-stage);
+}
+
+/* Pinch and one-finger pan belong to the page. Only set for the paged formats: a
+   spreadsheet scrolls inside its own grid and must keep its native touch scrolling. */
+.stage-wrap[data-gesture='on'] {
+  touch-action: none;
 }
 
 .stage-wrap > .pptx-stage {
@@ -604,9 +636,11 @@
   transform-origin: center center;
 }
 
-/* While zoomed the page is grabbed and moved, so the cursor says so. */
+/* While zoomed the page is grabbed and moved, so the cursor says so. Text selection is
+   off as well: dragging a zoomed page used to highlight the runs under the pointer. */
 .stage-wrap[data-zoomed='true'] {
   cursor: grab;
+  user-select: none;
 }
 
 .stage-wrap[data-zoomed='true']:active {
@@ -627,6 +661,15 @@
   border: 1px solid var(--line);
   border-radius: 999px;
   cursor: pointer;
+}
+
+/* The Word stage is absolutely positioned inside the preview stage, which means its
+   inset resolved against the padded box: it measured 48px more room than the stage had
+   left and scaled the page up until its edges were clipped. It now starts after the same
+   inset the stage uses. */
+.stage-wrap > .docx-stage {
+  position: absolute;
+  inset: var(--stage-inset, 24px);
 }
 
 /* Scale a native slide down to fit the stage without changing its layout. */
