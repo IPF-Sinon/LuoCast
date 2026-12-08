@@ -235,30 +235,15 @@ export function ThumbRail({ tab, queue, onSelect }: ThumbRailProps) {
   const railRef = useRef<HTMLElement | null>(null)
   const [scroll, setScroll] = useState({ top: 0, height: 900 })
 
-  if (!tab || tab.status !== 'ready') {
-    return (
-      <aside className="rail" data-testid="thumb-rail">
-        <p className="rail-empty">未打开演示文稿</p>
-      </aside>
-    )
-  }
-
-  // One row's height: the thumbnail itself plus its margin. The first page's aspect ratio
-  // stands in for the deck, which is right for every deck whose pages share a size and
-  // only affects where the placeholder boxes fall for one whose pages do not.
-  const firstSize = tab.pageSizes[0] ?? { width: 1280, height: 720 }
+  // One row's height: the thumbnail plus its margin. The first page's aspect ratio stands in
+  // for the deck, which is right for a deck whose pages share a size.
+  const firstSize = tab?.pageSizes?.[0] ?? { width: 1280, height: 720 }
   const ratio = firstSize.width > 0 ? firstSize.height / firstSize.width : 9 / 16
   const itemHeight = Math.round(THUMB_WIDTH * ratio) + RAIL_ITEM_MARGIN
-  const viewTop = Math.max(0, scroll.top - RAIL_PADDING)
-  const firstVisible = Math.max(0, Math.floor(viewTop / itemHeight) - OVERSCAN)
-  const lastVisible = Math.min(
-    tab.pageCount - 1,
-    Math.ceil((viewTop + scroll.height) / itemHeight) + OVERSCAN
-  )
-  const inWindow = (index: number): boolean => index >= firstVisible && index <= lastVisible
 
-  // Follow the reader: opening a tab, or turning a page, brings that thumbnail into view
-  // instead of leaving the rail parked where the previous document left it.
+  // Follow the reader: opening a tab, or turning a page, brings that thumbnail into view.
+  // Declared BEFORE any early return: a hook after a return changes the hook order between
+  // renders, which React reports as a crash — the blank window this caused.
   useEffect(() => {
     const element = railRef.current
     if (!element) return
@@ -270,6 +255,22 @@ export function ThumbRail({ tab, queue, onSelect }: ThumbRailProps) {
       element.scrollTop = Math.max(0, top - element.clientHeight / 2 + itemHeight / 2)
     }
   }, [tab?.tabId, tab?.currentPage, itemHeight])
+
+  if (!tab || tab.status !== 'ready') {
+    return (
+      <aside className="rail" data-testid="thumb-rail">
+        <p className="rail-empty">未打开演示文稿</p>
+      </aside>
+    )
+  }
+
+  const viewTop = Math.max(0, scroll.top - RAIL_PADDING)
+  const firstVisible = Math.max(0, Math.floor(viewTop / itemHeight) - OVERSCAN)
+  const lastVisible = Math.min(
+    tab.pageCount - 1,
+    Math.ceil((viewTop + scroll.height) / itemHeight) + OVERSCAN
+  )
+  const inWindow = (index: number): boolean => index >= firstVisible && index <= lastVisible
 
   if (isNative && parsed) {
     return (

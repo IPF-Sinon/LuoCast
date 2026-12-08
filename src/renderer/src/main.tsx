@@ -2,6 +2,7 @@ import { StrictMode } from 'react'
 import { createRoot } from 'react-dom/client'
 import { setWasmSource } from '@extend-ai/react-pptx'
 import App from './App'
+import { ErrorBoundary } from './components/ErrorBoundary'
 import './styles/tokens.css'
 import './styles/app.css'
 
@@ -27,6 +28,8 @@ if (!container) throw new Error('root container missing')
 
 createRoot(container).render(
   <StrictMode>
-    <App />
+    <ErrorBoundary>
+      <App />
+    </ErrorBoundary>
   </StrictMode>
 )

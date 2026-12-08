@@ -389,3 +389,41 @@ button:disabled {
   }
 }
 
+
+/* Shown when rendering threw. Plain, readable, and it says what to do. */
+.crash-screen {
+  max-width: 640px;
+  margin: 12vh auto;
+  padding: 24px;
+  font-family: var(--font-ui);
+  color: var(--text);
+}
+
+.crash-screen h1 {
+  margin: 0 0 12px;
+  font-size: 20px;
+}
+
+.crash-screen p {
+  margin: 0 0 12px;
+  line-height: 1.6;
+  color: var(--text-muted);
+}
+
+.crash-screen pre {
+  margin: 0 0 16px;
+  padding: 12px;
+  max-height: 220px;
+  overflow: auto;
+  border-radius: 8px;
+  background: var(--bg-panel-soft);
+  border: 1px solid var(--line);
+  font-size: 12px;
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+
+.crash-actions {
+  display: flex;
+  gap: 10px;
+}

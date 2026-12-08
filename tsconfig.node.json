@@ -45,6 +45,7 @@
     "tests/unit/docx-registry.test.ts",
     "tests/unit/sheet-window.test.ts",
     "tests/unit/sheet-geometry.test.ts",
+    "tests/unit/thumb-rail-hooks.test.ts",
     "tests/unit/sheet-grid.test.ts",
     "tests/unit/docx-page-frame.test.ts",
     "tests/unit/home-layout.test.ts",
