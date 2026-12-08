@@ -363,6 +363,20 @@ export function PlayToolbar(props: PlayToolbarProps) {
             read as a second surface the bar did not own, and it was the one thing on
             screen that turned red. */}
         <span className="tool-sep" aria-hidden="true" />
+        {/* Puts the bar away from inside the bar. The pull tab on the window edge used to
+            be the only way, and it was on screen even when the bar was, so the control the
+            presenter wanted was a small target at the bottom of the slide rather than a
+            button next to the others. */}
+        <button
+          type="button"
+          className="tool-btn tool-collapse"
+          title="收起底栏"
+          aria-label="收起底栏"
+          data-testid="tool-collapse"
+          onClick={toggleChrome}
+        >
+          <ChevronDown size={16} />
+        </button>
         <button
           type="button"
           className="tool-btn tool-end"
@@ -376,21 +390,24 @@ export function PlayToolbar(props: PlayToolbarProps) {
       </div>
       </div>
 
-      {/* The pull tab on the window's bottom edge. Always on screen, including while the
-          bar is away — that is what makes it the way back to the bar, which is otherwise
-          only reachable by hovering an edge a touch screen does not have. */}
-      <button
-        type="button"
-        className="chrome-grab"
-        data-open={visible ? 'true' : 'false'}
-        data-testid="chrome-grab"
-        title={visible ? '收起底栏' : '展开底栏'}
-        aria-label={visible ? '收起底栏' : '展开底栏'}
-        aria-expanded={visible}
-        onClick={toggleChrome}
-      >
-        {visible ? <ChevronDown size={14} /> : <ChevronUp size={14} />}
-      </button>
+      {/* The way back to a bar that is away.
+          It appears only while the bar is hidden: with the bar on screen it was a second
+          control at the bottom edge that duplicated the bar's own collapse button, and it
+          sat on the slide for no reason. A touch screen has no edge to hover, so the tab
+          still has to exist — just only when it is the only way back. */}
+      {visible ? null : (
+        <button
+          type="button"
+          className="chrome-grab"
+          data-testid="chrome-grab"
+          title="展开底栏"
+          aria-label="展开底栏"
+          aria-expanded={false}
+          onClick={toggleChrome}
+        >
+          <ChevronUp size={14} />
+        </button>
+      )}
     </>
   )
 }

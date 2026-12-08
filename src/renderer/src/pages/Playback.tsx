@@ -1582,6 +1582,22 @@ export default function PlaybackPage() {
             >
               {moveAllowed ? '禁用移动' : '允许移动'}
             </button>
+            <button
+              type="button"
+              role="menuitem"
+              data-testid="stage-menu-transform"
+              onClick={() => {
+                setMenuAt(null)
+                setTransformAllowed((allowed) => {
+                  // Turning it on is useless without being told what to do next: the grips
+                  // only appear after a shape is selected, which is not discoverable.
+                  if (!allowed) showToast('已开启缩放旋转：点击元素显示八个缩放点和上方旋转点')
+                  return !allowed
+                })
+              }}
+            >
+              {transformAllowed ? '禁用缩放旋转' : '允许缩放旋转'}
+            </button>
             {Object.keys(currentTransforms).length > 0 ? (
               <button
                 type="button"

@@ -141,9 +141,45 @@ export async function inlineElementAssets(
     if (warnings.length < 20) warnings.push(message)
   }
 
+  /**
+   * Read a picture the browser already decoded, without asking the network for it again.
+   *
+   * The image on screen has been loaded, so its pixels are in hand; fetching its address
+   * a second time is what produced the "图片没能内联" warning on a slide whose picture was
+   * visibly there. A revoking blob: address, an expired protocol response or a relative
+   * path that only makes sense to the custom protocol all fail the refetch — and none of
+   * them matter if the bitmap is right there.
+   */
+  const fromDecodedPixels = (element: Element): string | null => {
+    if (element.tagName.toLowerCase() !== 'img') return null
+    const img = element as HTMLImageElement
+    if (!img.complete || img.naturalWidth < 1 || img.naturalHeight < 1) return null
+    try {
+      const canvas = document.createElement('canvas')
+      canvas.width = img.naturalWidth
+      canvas.height = img.naturalHeight
+      const context2d = canvas.getContext('2d')
+      if (!context2d) return null
+      context2d.drawImage(img, 0, 0)
+      return canvas.toDataURL('image/png')
+    } catch {
+      // A canvas tainted by a cross-origin picture throws on toDataURL; the fetch path
+      // below is then the only way, and it is allowed to fail with a note.
+      return null
+    }
+  }
+
   const swap = async (attribute: string, element: Element): Promise<void> => {
     const value = element.getAttribute(attribute)
     if (!value || !isInlinableUrl(value)) return
+    const decoded = fromDecodedPixels(element)
+    if (decoded) {
+      element.setAttribute(attribute, decoded)
+      element.removeAttribute('crossorigin')
+      element.removeAttribute('loading')
+      element.removeAttribute('srcset')
+      return
+    }
     try {
       const data = await context.resolve(resolveAssetUrl(value))
       if (!data) return

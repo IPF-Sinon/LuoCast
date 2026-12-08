@@ -581,12 +581,17 @@ export function PptxSlideView({
     }
   }
 
-  /** True while a gesture started on this page, in this render, may still commit. */
+  /**
+   * True while a gesture started on this page, on a node still in the document.
+   *
+   * It used to compare a render counter, and that made a mouse drag impossible: selecting
+   * a shape on pointerdown re-renders this component, the viewer reports another render,
+   * the counter moves, and the first pointermove cancelled the gesture it had just begun.
+   * A touch drag escaped it only because selecting was skipped while resize was off.
+   * What actually matters is that the page has not changed and the node still exists.
+   */
   function gestureStillValid(active: TransformGesture): boolean {
-    return (
-      active.sessionKey === sessionKeyRef.current &&
-      active.generation === renderGeneration.current
-    )
+    return active.sessionKey === sessionKeyRef.current && active.node.isConnected
   }
 
   function onPointerDownCapture(event: ReactPointerEvent<HTMLDivElement>): void {

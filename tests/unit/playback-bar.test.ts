@@ -145,14 +145,15 @@ describe('the bar is smaller, more transparent and follows the theme', () => {
     expect(toolbar).not.toMatch(/className="tool-collapse"/)
   })
 
-  it('carries a pull tab on the window edge, and its arrow names the next state', () => {
-    // The tab is on screen whether the bar is out or away, which is what makes it the way
-    // back. The direction comes from explicit state, not from :hover — a touch screen has
-    // no hover to give.
+  it('shows the pull tab only while the bar is away, and a collapse button inside it', () => {
+    // The tab is the way back for a touch screen, which has no edge to hover — but while
+    // the bar is on screen it sat on the slide for no reason and duplicated the bar's own
+    // control. Collapsing is a button in the bar now; expanding is the tab.
+    expect(toolbar).toMatch(/\{visible \? null : \(/)
     expect(toolbar).toMatch(/className="chrome-grab"/)
     expect(toolbar).toMatch(/data-testid="chrome-grab"/)
     expect(toolbar).toMatch(/onToggleVisible/)
-    expect(toolbar).toMatch(/visible \? <ChevronDown/)
+    expect(toolbar).toMatch(/data-testid="tool-collapse"/)
     expect(toolbar).toMatch(/<ChevronUp/)
     const body = ruleBody(playbackCss, '.chrome-grab')
     expect(body).toMatch(/position:\s*absolute\s*;/)

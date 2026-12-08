@@ -306,7 +306,7 @@ describe('3. a gesture belongs to its tab:page and its render', () => {
     })
   })
 
-  it('drops a release from a render the library has already replaced', async () => {
+  it('drops a release when the shapes were replaced under the pointer', async () => {
     const commit = vi.fn()
     await withRoot(async ({ root, node }) => {
       await rerender(root, { onTransformCommit: commit })
@@ -314,14 +314,34 @@ describe('3. a gesture belongs to its tab:page and its render', () => {
         pointer(node, 'pointerdown', { clientX: 100, clientY: 100 })
         pointer(node, 'pointermove', { clientX: 150, clientY: 100 })
       })
-      // A repaint replaces the shapes; the element under the pointer is now stale.
+      // The library replaced the shapes, so the element the gesture started on is gone.
+      // Detaching is the part that matters: an in-place re-render keeps the node alive and
+      // must NOT cancel the drag — that was what made a mouse drag impossible.
       await act(async () => {
-        harness.redraw?.()
+        node.remove()
       })
       await act(async () => {
         pointer(node, 'pointerup', { clientX: 150, clientY: 100 })
       })
       expect(commit).not.toHaveBeenCalled()
+    })
+  })
+
+  it('survives an in-place re-render, which is what a mouse press causes', async () => {
+    const commit = vi.fn()
+    await withRoot(async ({ root, node }) => {
+      await rerender(root, { onTransformCommit: commit })
+      await act(async () => {
+        pointer(node, 'pointerdown', { clientX: 100, clientY: 100 })
+      })
+      // Selecting the shape re-renders the component; the library reports another render
+      // on the same element. The gesture must still finish and commit.
+      await act(async () => {
+        harness.redraw?.()
+        pointer(node, 'pointermove', { clientX: 150, clientY: 100 })
+        pointer(node, 'pointerup', { clientX: 150, clientY: 100 })
+      })
+      expect(commit).toHaveBeenCalledTimes(1)
     })
   })
 })
