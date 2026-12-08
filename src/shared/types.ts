@@ -98,6 +98,8 @@ export interface AppSettings {
   showOpenExternal: boolean
   /** The WPS executable to use, or empty to detect it. */
   wpsPath: string
+  /** Whether elements can be dragged during a show by default. */
+  allowElementMove: boolean
   /** Whether a launch quietly asks whether a newer release exists. */
   updateAutoCheck: boolean
   /** An HTTPS base URL that proxies the release API, or empty for GitHub itself. */

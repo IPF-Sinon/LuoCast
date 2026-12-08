@@ -13,13 +13,25 @@ import { PALM_DEFAULT, clampPalmThreshold } from '../lib/palm'
 import { DEFAULT_NAV_POSITION, useAppStore } from '../store'
 import { RenderQueue, renderPageToCanvas } from '../lib/render'
 import {
+  MAX_HISTORY,
   canUndo,
   commitHistory,
   fromSnapshot,
   initHistory,
+  toSnapshot,
   undoHistory,
   type HistoryEntry
 } from '../lib/ink-history'
+
+/**
+ * One undoable change in a show.
+ *
+ * Ink and element moves share one stack, so undo walks back in the order the presenter
+ * worked instead of undoing every move before every stroke.
+ */
+type PageOp =
+  | { kind: 'ink'; before: string[]; after: string[] }
+  | { kind: 'move'; nodeId: string; before: { x: number; y: number }; after: { x: number; y: number } }
 import type { HyperlinkAction, SlideModel } from '../lib/pptx/types'
 import { PlayToolbar, type PlayTool, type PopoverKind } from '../components/PlayToolbar'
 import { ExitInkDialog } from '../components/ExitInkDialog'
@@ -125,6 +137,21 @@ export default function PlaybackPage() {
   const [magnifierOn, setMagnifierOn] = useState(false)
   /** Where the right-click menu is, in client coordinates. */
   const [menuAt, setMenuAt] = useState<{ x: number; y: number } | null>(null)
+
+  // A show starts from the saved default; the context menu can turn it off for this show
+  // only, which is the difference between "I never want this" and "not right now".
+  useEffect(() => {
+    let cancelled = false
+    void platform()
+      .getSettings()
+      .then((settings) => {
+        if (!cancelled) setMoveAllowed(settings.allowElementMove)
+      })
+      .catch(() => undefined)
+    return () => {
+      cancelled = true
+    }
+  }, [])
   const [keepToolbar, setKeepToolbar] = useState(true)
   const [inkOnExit, setInkOnExit] = useState<'ask' | 'keep' | 'discard'>('ask')
   const [exitPrompt, setExitPrompt] = useState(false)
@@ -156,8 +183,19 @@ export default function PlaybackPage() {
   const sideNavTimer = useRef<number | null>(null)
   const toastTimer = useRef<number | null>(null)
   const queue = useMemo(() => new RenderQueue(), [])
-  /** Undo stacks per slide, kept outside render so they survive repaints. */
-  const historyRef = useRef<Record<number, HistoryEntry>>({})
+  /**
+   * Undo stacks per slide, kept outside render so they survive repaints.
+   *
+   * One stack per page holds BOTH kinds of change — ink and element moves — in the order
+   * they happened. The whiteboard keeps its own stack below and is untouched.
+   */
+  const opsRef = useRef<Record<string, PageOp[]>>({})
+  /** Dragged element positions per page, in slide pixels. Never written to the file. */
+  const offsetsRef = useRef<Record<string, Record<string, { x: number; y: number }>>>({})
+  /** Bumped when offsets change, so the slide view re-applies them. */
+  const [offsetVersion, setOffsetVersion] = useState(0)
+  /** Whether elements can be dragged in THIS show; seeded from the saved default. */
+  const [moveAllowed, setMoveAllowed] = useState(false)
   /**
    * Undo stacks for the whiteboard, one per sheet.
    *
@@ -686,6 +724,28 @@ export default function PlaybackPage() {
     [activeTabId]
   )
 
+  /** The stack for one page of one tab. */
+  const pageKey = useCallback(
+    (page: number): string => (activeTabId ?? '') + ':' + page,
+    [activeTabId]
+  )
+
+  const pushOp = useCallback(
+    (page: number, op: PageOp): void => {
+      const key = pageKey(page)
+      const stack = opsRef.current[key] ?? []
+      stack.push(op)
+      // The same 50-step bound the ink history had, so memory cannot grow forever.
+      opsRef.current[key] = stack.length > MAX_HISTORY ? stack.slice(-MAX_HISTORY) : stack
+    },
+    [pageKey]
+  )
+
+  const slideCanUndo = useCallback(
+    (page: number): boolean => (opsRef.current[pageKey(page)] ?? []).length > 0,
+    [pageKey]
+  )
+
   /**
    * Record a finished stroke against the page it was drawn on.
    *
@@ -701,13 +761,17 @@ export default function PlaybackPage() {
       const nextPages = exists
         ? current.ink.map((p) => (p.pageIndex === page ? { ...p, strokes: [...p.strokes, stroke] } : p))
         : [...current.ink, { pageIndex: page, strokes: [stroke] }]
-      // Remember the pre-stroke state so undo can step back through history.
-      const entry = historyRef.current[page] ?? initHistory<InkStroke>(pageStrokes)
-      historyRef.current[page] = commitHistory(entry, [...pageStrokes, stroke])
+      // Remember the pre-stroke state so undo can step back through it, in order with any
+      // element moves made around it.
+      pushOp(page, {
+        kind: 'ink',
+        before: toSnapshot(pageStrokes),
+        after: toSnapshot([...pageStrokes, stroke])
+      })
       persistInk(nextPages)
       setInkDirty(true)
     },
-    [activeTabId, persistInk]
+    [activeTabId, persistInk, pushOp]
   )
 
   const commitStroke = useCallback(
@@ -719,29 +783,73 @@ export default function PlaybackPage() {
   const undoStroke = useCallback((): void => {
     const current = useAppStore.getState().tabs.find((t) => t.tabId === activeTabId)
     if (!current) return
-    const entry = historyRef.current[pageIndex]
-    if (!entry || !canUndo(entry)) return
-    const stepped = undoHistory(entry)
-    historyRef.current[pageIndex] = stepped
-    const restored = fromSnapshot<InkStroke>(stepped.present)
+    const key = pageKey(pageIndex)
+    const stack = opsRef.current[key] ?? []
+    const last = stack.pop()
+    if (!last) return
+    opsRef.current[key] = stack
+
+    if (last.kind === 'move') {
+      // A move is undone by putting that one element back where it was.
+      const page = offsetsRef.current[key] ?? {}
+      if (last.before.x === 0 && last.before.y === 0) delete page[last.nodeId]
+      else page[last.nodeId] = last.before
+      offsetsRef.current[key] = page
+      setOffsetVersion((value) => value + 1)
+      return
+    }
+
+    const restored = fromSnapshot<InkStroke>(last.before)
     const exists = current.ink.some((p) => p.pageIndex === pageIndex)
     const nextPages = exists
       ? current.ink.map((p) => (p.pageIndex === pageIndex ? { ...p, strokes: restored } : p))
       : [...current.ink, { pageIndex, strokes: restored }]
     persistInk(nextPages)
     setInkDirty(true)
-  }, [activeTabId, pageIndex, persistInk])
+  }, [activeTabId, pageIndex, persistInk, pageKey])
 
   const clearInk = useCallback((): void => {
     const current = useAppStore.getState().tabs.find((t) => t.tabId === activeTabId)
     if (!current) return
     // Clearing is recorded as a change, so one undo brings every stroke back.
-    const entry = historyRef.current[pageIndex] ?? initHistory<InkStroke>(currentStrokes)
-    historyRef.current[pageIndex] = commitHistory(entry, [])
+    pushOp(pageIndex, { kind: 'ink', before: toSnapshot(currentStrokes), after: [] })
     const nextPages = current.ink.map((p) => (p.pageIndex === pageIndex ? { ...p, strokes: [] } : p))
     persistInk(nextPages)
     setInkDirty(true)
-  }, [activeTabId, pageIndex, persistInk, currentStrokes])
+  }, [activeTabId, pageIndex, persistInk, currentStrokes, pushOp])
+
+  /** This page's dragged element positions, for the slide view. */
+  // offsetVersion is the change signal; the ref itself is stable, so it is read rather
+  // than listed as a dependency.
+  const currentOffsets = useMemo(
+    () => offsetsRef.current[pageKey(pageIndex)] ?? {},
+    [pageKey, pageIndex, offsetVersion]
+  )
+
+  /** Record a finished drag: one step on the same stack undo walks. */
+  const commitMove = useCallback(
+    (nodeId: string, from: { x: number; y: number }, to: { x: number; y: number }): void => {
+      const key = pageKey(pageIndex)
+      const page = offsetsRef.current[key] ?? {}
+      page[nodeId] = to
+      offsetsRef.current[key] = page
+      pushOp(pageIndex, { kind: 'move', nodeId, before: from, after: to })
+      setOffsetVersion((value) => value + 1)
+    },
+    [pageKey, pageIndex, pushOp]
+  )
+
+  /** Restore this page's elements to where the deck put them. Undoable like anything else. */
+  const resetMoves = useCallback((): void => {
+    const key = pageKey(pageIndex)
+    const page = offsetsRef.current[key]
+    if (!page || Object.keys(page).length === 0) return
+    for (const [nodeId, before] of Object.entries(page)) {
+      pushOp(pageIndex, { kind: 'move', nodeId, before, after: { x: 0, y: 0 } })
+    }
+    delete offsetsRef.current[key]
+    setOffsetVersion((value) => value + 1)
+  }, [pageKey, pageIndex, pushOp])
 
   /** Leave the show immediately, without touching the annotations. */
   const leaveNow = useCallback((): void => {
@@ -1239,6 +1347,9 @@ export default function PlaybackPage() {
                 presentation={tab.pptxParsed ?? undefined}
                 timing={tab.pptxTiming ?? undefined}
                 highlights={tab.pptxHighlights ?? undefined}
+                elementOffsets={currentOffsets}
+                moveEnabled={moveAllowed && tool === 'pointer' && !boardOpen}
+                onMoveCommit={commitMove}
               />
             ) : (
               <canvas ref={canvasRef} data-testid="playback-canvas" />
@@ -1357,6 +1468,27 @@ export default function PlaybackPage() {
             <button
               type="button"
               role="menuitem"
+              data-testid="stage-menu-move"
+              onClick={() => {
+                setMenuAt(null)
+                setMoveAllowed((allowed) => !allowed)
+              }}
+            >
+              {moveAllowed ? '禁用移动' : '允许移动'}
+            </button>
+            {Object.keys(currentOffsets).length > 0 ? (
+              <button
+                type="button"
+                role="menuitem"
+                data-testid="stage-menu-reset-moves"
+                onClick={() => { setMenuAt(null); resetMoves() }}
+              >
+                还原元素位置
+              </button>
+            ) : null}
+            <button
+              type="button"
+              role="menuitem"
               className="stage-menu-end"
               onClick={() => { setMenuAt(null); exitShow() }}
             >
@@ -1388,7 +1520,7 @@ export default function PlaybackPage() {
         <FloatingBallToolbar
           tool={tool}
           boardOpen={boardOpen}
-          canUndo={boardOpen ? canUndo(boardEntry()) : canUndo(historyRef.current[pageIndex] ?? initHistory())}
+          canUndo={boardOpen ? canUndo(boardEntry()) : slideCanUndo(pageIndex)}
           penColor={penColor}
           penWidth={penWidth}
           eraserSize={eraserSize}
@@ -1438,7 +1570,7 @@ export default function PlaybackPage() {
         <PlayToolbar
           tool={tool}
           boardOpen={boardOpen}
-          canUndo={boardOpen ? canUndo(boardEntry()) : canUndo(historyRef.current[pageIndex] ?? initHistory())}
+          canUndo={boardOpen ? canUndo(boardEntry()) : slideCanUndo(pageIndex)}
           penColor={penColor}
           penWidth={penWidth}
           eraserSize={eraserSize}

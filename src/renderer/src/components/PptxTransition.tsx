@@ -33,6 +33,12 @@ interface PptxTransitionProps {
   onNavigateAction?: (action: HyperlinkAction) => void
   /** Open an external address. */
   onOpenUrl?: (url: string) => void
+  /** Dragged element positions for this page, in slide pixels. */
+  elementOffsets?: Record<string, { x: number; y: number }>
+  /** True while the presenter may drag elements. */
+  moveEnabled?: boolean
+  /** Called once per finished drag. */
+  onMoveCommit?: (nodeId: string, from: { x: number; y: number }, to: { x: number; y: number }) => void
 }
 
 /** CSS animation names for a transition, per role. */
@@ -78,7 +84,10 @@ export function PptxTransition({
   highlights,
   onNavigateSlide,
   onNavigateAction,
-  onOpenUrl
+  onOpenUrl,
+  elementOffsets,
+  moveEnabled,
+  onMoveCommit
 }: PptxTransitionProps) {
   const [outgoing, setOutgoing] = useState<SlideModel | null>(null)
   const [animKey, setAnimKey] = useState(0)
@@ -178,6 +187,10 @@ export function PptxTransition({
           highlights={highlights}
           onNavigateSlide={onNavigateSlide}
           onNavigateAction={onNavigateAction}
+          // Only the incoming layer is draggable: the outgoing one is a frozen copy.
+          elementOffsets={elementOffsets}
+          moveEnabled={moveEnabled}
+          onMoveCommit={onMoveCommit}
           onOpenUrl={onOpenUrl}
         />
       </div>

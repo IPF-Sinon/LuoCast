@@ -94,6 +94,12 @@ pub fn apply_patch(current: &mut AppSettings, patch: SettingsPatch) {
     if let Some(v) = patch.show_open_external {
         current.show_open_external = v;
     }
+    if let Some(v) = patch.allow_element_move {
+        current.allow_element_move = v;
+    }
+    if let Some(v) = patch.wps_path {
+        current.wps_path = v.trim().to_string();
+    }
     if let Some(v) = patch.update_auto_check {
         current.update_auto_check = v;
     }
@@ -232,6 +238,12 @@ pub fn parse_settings(value: &serde_json::Value) -> AppSettings {
     }
     if let Some(v) = value.get("showOpenExternal").and_then(|v| v.as_bool()) {
         out.show_open_external = v;
+    }
+    if let Some(v) = value.get("allowElementMove").and_then(|v| v.as_bool()) {
+        out.allow_element_move = v;
+    }
+    if let Some(v) = value.get("wpsPath").and_then(|v| v.as_str()) {
+        out.wps_path = v.trim().to_string();
     }
     if let Some(v) = value.get("updateAutoCheck").and_then(|v| v.as_bool()) {
         out.update_auto_check = v;

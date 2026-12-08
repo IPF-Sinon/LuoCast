@@ -646,6 +646,22 @@ export function SettingsSheet({ open, onClose, onSaved }: SettingsSheetProps) {
           </div>
           <div className="sheet-row" data-section="general">
             <div>
+              <label htmlFor="allow-move">放映时允许移动元素</label>
+              <p className="sheet-hint">默认开启；每场放映也可用右键菜单临时切换</p>
+            </div>
+            <div className="sheet-actions">
+              <input
+                id="allow-move"
+                type="checkbox"
+                data-testid="allow-move"
+                checked={settings?.allowElementMove ?? true}
+                disabled={busy || !settings}
+                onChange={(e) => void patch({ allowElementMove: e.target.checked })}
+              />
+            </div>
+          </div>
+          <div className="sheet-row" data-section="general">
+            <div>
               <label>WPS 程序位置</label>
               <p className="sheet-hint">
                 {settings?.wpsPath

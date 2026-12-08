@@ -138,6 +138,11 @@ pub struct AppSettings {
     pub show_open_external: bool,
     /// The WPS Office executable to use, or empty to detect it.
     pub wps_path: String,
+    /// Whether elements can be dragged during a show by default.
+    ///
+    /// A show can turn it off from its own right-click menu for that show only; this is the
+    /// value a show starts from.
+    pub allow_element_move: bool,
     /// Whether a launch quietly asks whether a newer release exists.
     pub update_auto_check: bool,
     /// An HTTPS base URL that proxies the GitHub release API, or empty for GitHub itself.
@@ -556,6 +561,7 @@ impl Default for AppSettings {
             show_start_mode: ShowStartMode::default(),
             show_open_external: false,
             wps_path: String::new(),
+            allow_element_move: true,
             update_auto_check: true,
             update_mirror: String::new(),
             ui_font_size: UiFontSize::default(),
@@ -728,6 +734,7 @@ pub struct SettingsPatch {
     pub update_auto_check: Option<bool>,
     pub show_open_external: Option<bool>,
     pub wps_path: Option<String>,
+    pub allow_element_move: Option<bool>,
     pub show_start_mode: Option<ShowStartMode>,
     pub update_mirror: Option<String>,
     pub ui_font_size: Option<UiFontSize>,

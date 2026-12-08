@@ -1,5 +1,9 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
-import type { KeyboardEvent as ReactKeyboardEvent, MouseEvent as ReactMouseEvent } from 'react'
+import type {
+  KeyboardEvent as ReactKeyboardEvent,
+  MouseEvent as ReactMouseEvent,
+  PointerEvent as ReactPointerEvent
+} from 'react'
 import type {
   AnimationStep,
   HyperlinkAction,
@@ -79,6 +83,16 @@ interface PptxSlideViewProps {
       }>
   /** Reads run-level highlights for this slide, which the library does not parse. */
   highlights?: HighlightScanner
+  /**
+   * Element positions the presenter has dragged, in slide pixels, keyed by node id.
+   *
+   * Purely a view concern: the parsed deck and the file on disk are never touched.
+   */
+  elementOffsets?: Record<string, { x: number; y: number }>
+  /** True when a drag on an element should move it rather than do nothing. */
+  moveEnabled?: boolean
+  /** Called once, on release, with the node and its offset before and after. */
+  onMoveCommit?: (nodeId: string, from: { x: number; y: number }, to: { x: number; y: number }) => void
 }
 
 /**
@@ -105,7 +119,10 @@ export function PptxSlideView({
   onDoubleClick,
   presentation,
   timing,
-  highlights
+  highlights,
+  elementOffsets,
+  moveEnabled = false,
+  onMoveCommit
 }: PptxSlideViewProps): React.JSX.Element {
   const renderedSlide = useRef<{ index: number; element: HTMLElement } | null>(null)
   const stageRef = useRef<HTMLDivElement | null>(null)
@@ -266,6 +283,125 @@ export function PptxSlideView({
     routeLink(event as unknown as ReactMouseEvent<HTMLDivElement>)
   }
 
+  /** Baseline left/top of each node, captured before any offset is applied. */
+  const baselines = useRef(new WeakMap<HTMLElement, { left: string; top: string }>())
+  const drag = useRef<{
+    node: HTMLElement
+    id: string
+    startX: number
+    startY: number
+    from: { x: number; y: number }
+    scale: number
+    moved: boolean
+    pointerId: number
+  } | null>(null)
+
+  /**
+   * Put every dragged element where the presenter left it.
+   *
+   * Written as `left`/`top` from the node's authored position rather than appended to
+   * `transform`: the library and its animations own `transform`, so composing there would
+   * both accumulate across renders and fight a fly-in or a flip.
+   */
+  function applyElementOffsets(root: HTMLElement): void {
+    const offsets = elementOffsets ?? {}
+    for (const node of Array.from(root.querySelectorAll<HTMLElement>('[data-rpv-node-id]'))) {
+      const id = node.dataset.rpvNodeId ?? ''
+      const offset = offsets[id]
+      let baseline = baselines.current.get(node)
+      if (!baseline) {
+        baseline = { left: node.style.left, top: node.style.top }
+        baselines.current.set(node, baseline)
+      }
+      if (!offset || (offset.x === 0 && offset.y === 0)) {
+        if (node.style.left !== baseline.left) node.style.left = baseline.left
+        if (node.style.top !== baseline.top) node.style.top = baseline.top
+        continue
+      }
+      // The authored position is a percentage of the slide, so the delta is added in the
+      // same unit by converting slide pixels to a percentage of the slide's own size.
+      node.style.left = 'calc(' + baseline.left + ' + ' + offset.x + 'px)'
+      node.style.top = 'calc(' + baseline.top + ' + ' + offset.y + 'px)'
+    }
+  }
+
+  /** The outermost movable node under the pointer, so a grouped object moves as a whole. */
+  function outermostNode(target: Element): HTMLElement | null {
+    let node: HTMLElement | null = target.closest<HTMLElement>('[data-rpv-node-id]')
+    if (!node) return null
+    for (;;) {
+      const parent: HTMLElement | null =
+        node.parentElement?.closest<HTMLElement>('[data-rpv-node-id]') ?? null
+      if (!parent) return node
+      node = parent
+    }
+  }
+
+  function onMovePointerDown(event: ReactPointerEvent<HTMLDivElement>): void {
+    if (!moveEnabled || inkActive || event.button !== 0) return
+    if (!(event.target instanceof Element)) return
+    if (
+      event.target.closest(
+        'a, [role="link"], button, input, video, audio, .luocast-media-veil, .luocast-audio-panel'
+      )
+    ) {
+      return
+    }
+    const root = renderedSlide.current?.element
+    const node = outermostNode(event.target)
+    if (!root || !node || !root.contains(node)) return
+    const slide = root.closest<HTMLElement>('[data-rpv-slide-index]') ?? root
+    const rect = slide.getBoundingClientRect()
+    const natural = presentation?.document?.size
+    const naturalWidth = (natural?.widthEmu ?? 0) / (914400 / 96)
+    const scale = naturalWidth > 0 && rect.width > 0 ? rect.width / naturalWidth : 1
+    const id = node.dataset.rpvNodeId ?? ''
+    drag.current = {
+      node,
+      id,
+      startX: event.clientX,
+      startY: event.clientY,
+      from: elementOffsets?.[id] ?? { x: 0, y: 0 },
+      scale: scale > 0 ? scale : 1,
+      moved: false,
+      pointerId: event.pointerId
+    }
+  }
+
+  function onMovePointerMove(event: ReactPointerEvent<HTMLDivElement>): void {
+    const active = drag.current
+    if (!active || active.pointerId !== event.pointerId) return
+    const dx = (event.clientX - active.startX) / active.scale
+    const dy = (event.clientY - active.startY) / active.scale
+    if (!active.moved && Math.abs(dx) < 4 && Math.abs(dy) < 4) return
+    active.moved = true
+    // Suppress the click a drag would otherwise deliver to a link underneath.
+    event.preventDefault()
+    const next = { x: Math.round(active.from.x + dx), y: Math.round(active.from.y + dy) }
+    applyElementOffsets(renderedSlide.current?.element ?? active.node.parentElement!)
+    const baseline = baselines.current.get(active.node)
+    if (baseline) {
+      active.node.style.left = 'calc(' + baseline.left + ' + ' + next.x + 'px)'
+      active.node.style.top = 'calc(' + baseline.top + ' + ' + next.y + 'px)'
+    }
+    active.node.dataset.rpvDragX = String(next.x)
+    active.node.dataset.rpvDragY = String(next.y)
+  }
+
+  function endMove(event: ReactPointerEvent<HTMLDivElement>): void {
+    const active = drag.current
+    if (!active || active.pointerId !== event.pointerId) return
+    drag.current = null
+    const x = Number(active.node.dataset.rpvDragX ?? active.from.x)
+    const y = Number(active.node.dataset.rpvDragY ?? active.from.y)
+    if (!active.moved || (x === active.from.x && y === active.from.y)) {
+      // A plain click, or a drag that ended where it started: nothing to record.
+      applyElementOffsets(renderedSlide.current?.element ?? active.node.parentElement!)
+      return
+    }
+    onMoveCommit?.(active.id, active.from, { x, y })
+  }
+
   // A slide that is replaced must not keep playing: the same element is reused for the
   // next slide, so a video left running would be heard over a different page.
   useEffect(() => {
@@ -289,6 +425,7 @@ export function PptxSlideView({
     // Media shapes get a host-drawn start control instead of the library's plain
     // controls, and an audio shape keeps its authored icon.
     adaptMedia(root)
+    applyElementOffsets(root)
   }
 
   // An animation step can change without the viewer replacing the slide DOM.
@@ -324,6 +461,13 @@ export function PptxSlideView({
       // calls preventDefault() there; a bubble-phase handler here never fires for a link.
       onClickCapture={routeLink}
       onKeyDownCapture={routeLinkKey}
+      // Pointer capture on the stage, so a drag that leaves the shape still ends cleanly.
+      onPointerDownCapture={onMovePointerDown}
+      onPointerMoveCapture={onMovePointerMove}
+      onPointerUpCapture={endMove}
+      onPointerCancelCapture={endMove}
+      data-move-enabled={moveEnabled ? 'true' : 'false'}
+      style={{ cursor: moveEnabled ? 'grab' : undefined }}
     >
       <ReactPptxViewer
         source={presentation}
