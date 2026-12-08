@@ -638,6 +638,20 @@ mod tests {
     }
 
     #[test]
+    fn element_settings_follow_the_promised_defaults() {
+        // Moving is on by default; resize and rotate are off, because eight handles on a
+        // classroom projector are noise until the presenter asks for them.
+        let settings = parse_settings(&serde_json::json!({}));
+        assert!(settings.allow_element_move);
+        assert!(!settings.allow_element_transform);
+
+        // A patch that carries only one of them leaves the other alone.
+        let patched = parse_settings(&serde_json::json!({ "allowElementTransform": true }));
+        assert!(patched.allow_element_transform);
+        assert!(patched.allow_element_move);
+    }
+
+    #[test]
     fn a_patch_clamps_the_delay_it_carries() {
         let mut settings = AppSettings::default();
         apply_patch(
