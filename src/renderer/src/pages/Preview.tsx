@@ -304,7 +304,11 @@ export default function PreviewPage({ active = true }: { active?: boolean }) {
       const loaded = useAppStore
         .getState()
         .tabs.find((t) => t.kind === 'document' && samePath(t.filePath, filePath))
-      if (loaded && loaded.status === 'ready') {
+      // A tab that is still loading counts as already open: focusing it is what the user
+      // asked for. Falling through here re-ran the whole open path, and its release step
+      // dropped the parsed document, so coming back to a Word file re-parsed it from
+      // scratch and showed "loading" a second time.
+      if (loaded && (loaded.status === 'ready' || loaded.status === 'loading')) {
         useAppStore.getState().setActiveTab(loaded.tabId)
         return
       }
@@ -412,6 +416,13 @@ export default function PreviewPage({ active = true }: { active?: boolean }) {
           // for one, and the document supplies the page count and the page boxes
           // once it has been parsed and paginated.
           if (categoryOf(filePath) === 'docx') {
+            // Publish the deck id before the long pagination pass, so the reading view can
+            // be opened straight away ("边查看边解析") instead of waiting for the count.
+            update(tabId, { engineMode: 'native-pptx', deckId: native.deckId })
+            update(tabId, {
+              progressMessage: '正在解析并分页…（篇幅长时需要几秒）',
+              progressRatio: null
+            })
             const docx = await prepareDocx(native.deckId, platform())
             if (token !== openTokens.current[tabId]) return
             if (docx) {
@@ -1236,6 +1247,26 @@ export default function PreviewPage({ active = true }: { active?: boolean }) {
               {/* Opening a file is a read now, not a conversion, so there is nothing to
                   abort in the shell. The button still dismisses the overlay: a stalled read
                   on a network share would otherwise leave the tab stuck with no way out. */}
+              {tab && categoryOf(tab.filePath) === 'docx' && tab.deckId ? (
+                // Pagination is the slow part and it is one long pass we cannot split.
+                // This lets the reader open on the pages already parsed while the rest
+                // finishes, instead of staring at a full-screen progress bar.
+                <button
+                  type="button"
+                  className="btn"
+                  data-testid="read-while-parsing"
+                  onClick={() =>
+                    update(tab.tabId, {
+                      status: 'ready',
+                      error: null,
+                      pageCount: Math.max(1, tab.pageCount),
+                      progressRatio: 1
+                    })
+                  }
+                >
+                  边查看边解析
+                </button>
+              ) : null}
               <button
                 type="button"
                 className="btn"

@@ -7,6 +7,7 @@ import { PALM_DEFAULT } from '../lib/palm'
 import { platform } from '../platform/api'
 import { RenderQueue } from '../lib/render'
 import { DocxReader } from './DocxView'
+import { DocxPageInk } from './DocxPageInk'
 import { SheetView } from './SheetView'
 import {
   NativePageCanvas,
@@ -82,6 +83,8 @@ export function InlineReader({
     }
   }, [])
   const [boardStrokes, setBoardStrokes] = useState<InkStroke[]>([])
+  /** The Word reader's host element, where the per-page ink layers attach. */
+  const [docxHost, setDocxHost] = useState<HTMLDivElement | null>(null)
   const columnRef = useRef<SingleColumnController | null>(null)
   // One queue per reader, so a fast scroll cannot ask for more concurrent renders than the
   // browser can service. The queue holds no resources to release when the reader goes away.
@@ -166,7 +169,9 @@ export function InlineReader({
   // The engine's pagination is not the old one's, so ink stored by page index would
   // be a page off. It is left untouched on disk and the reader says why it is hidden.
   const legacyInk = category === 'docx' && tab.ink.some((page) => page.strokes.length > 0)
-  const currentStrokes = category === 'docx' ? [] : strokesOf(tab.currentPage)
+  // Word pages take ink too now: the per-page layer maps a stroke to the page it was
+  // drawn on, so the index is the reader's own page index, the same one slides use.
+  const currentStrokes = strokesOf(tab.currentPage)
 
   /**
    * A spreadsheet is its own workspace, not a page in a document column.
@@ -206,14 +211,26 @@ export function InlineReader({
       {category === 'docx' && tab.deckId ? (
         // One engine session for the whole document: it paginates once and keeps only
         // the nearby pages mounted, which is what the old per-page renderer could not do.
-        <DocxReader
-          key={tab.deckId}
-          deckId={tab.deckId}
-          initialPage={tab.currentPage}
-          onVisiblePage={(page) => {
-            if (page !== tab.currentPage) useAppStore.getState().setPage(tab.tabId, page)
-          }}
-        />
+        <div className="docx-reader-host" ref={setDocxHost}>
+          <DocxReader
+            key={tab.deckId}
+            deckId={tab.deckId}
+            initialPage={tab.currentPage}
+            onVisiblePage={(page) => {
+              if (page !== tab.currentPage) useAppStore.getState().setPage(tab.tabId, page)
+            }}
+          />
+          <DocxPageInk
+            host={docxHost}
+            strokesOf={strokesOf}
+            tool={tool === 'eraser' ? 'eraser' : 'pen'}
+            color={penColor}
+            widthPx={penWidth}
+            drawing={tool === 'pen' || tool === 'eraser'}
+            onCommit={(page, stroke) => commitStroke(page, stroke)}
+            onStrokeStart={() => setExpanded(false)}
+          />
+        </div>
       ) : (
         <SingleColumnView
           category={category}
@@ -269,7 +286,7 @@ export function InlineReader({
       <FloatingBallToolbar
         tool={tool}
         boardOpen={boardOpen}
-        canUndo={currentStrokes.length > 0}
+        canUndo={boardOpen ? boardStrokes.length > 0 : currentStrokes.length > 0}
         penColor={penColor}
         penWidth={penWidth}
         eraserSize={eraserSize}
@@ -291,6 +308,13 @@ export function InlineReader({
         onWidth={setPenWidth}
         onEraserSize={setEraserSize}
         onUndo={() => {
+          // The board is its own surface with its own strokes; undo and clear have to act
+          // on whichever one is on screen. Without this the whiteboard's clear button
+          // wiped the page's annotations and left the board untouched.
+          if (boardOpen) {
+            setBoardStrokes((prev) => prev.slice(0, -1))
+            return
+          }
           const pages = tab.ink.map((page) =>
             page.pageIndex === tab.currentPage
               ? { ...page, strokes: page.strokes.slice(0, -1) }
@@ -299,6 +323,10 @@ export function InlineReader({
           writeInk(pages)
         }}
         onClear={() => {
+          if (boardOpen) {
+            setBoardStrokes([])
+            return
+          }
           const pages = tab.ink.map((page) =>
             page.pageIndex === tab.currentPage ? { ...page, strokes: [] } : page
           )
