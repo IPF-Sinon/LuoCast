@@ -76,12 +76,15 @@ beforeAll(async () => {
 
 describe('preparing a document', () => {
   it(
-    'reads the original bytes and reports the engine page count',
+    'reads the original bytes once and leaves the count to the reader',
     () => {
       expect(prepared.deckId).toBe('deck-a')
-      // One authored page break, so two pages of content.
-      expect(prepared.pages).toHaveLength(2)
-      expect(prepared.pageSizes).toHaveLength(2)
+      // Preparation no longer paginates: counting here meant the engine paginated twice —
+      // once to count, again when the reader mounted — and each pass is seconds of
+      // synchronous work on a long document. One placeholder page is shown until the
+      // reader reports the real count through notePageCount.
+      expect(prepared.pages).toHaveLength(1)
+      expect(prepared.pageSizes).toHaveLength(1)
       expect(sharedFetch.calls).toBe(1)
       expect(prepared.parsed.model.nodes.length).toBeGreaterThan(4)
     },
@@ -89,9 +92,24 @@ describe('preparing a document', () => {
   )
 
   it(
+    'adopts the page count the reader reports',
+    () => {
+      // One authored page break in the fixture, so two pages of content.
+      notePageCount('deck-a', 2)
+      const after = preparedDocx('deck-a')
+      expect(after?.pages).toHaveLength(2)
+      expect(after?.pageSizes).toHaveLength(2)
+      // The authored A4 box is reused for every page rather than invented.
+      expect(Math.round(after!.pageSizes[0].width)).toBe(794)
+    },
+    TIMEOUT
+  )
+
+  it(
     'reports the authored A4 page box for every page',
     () => {
-      for (const page of prepared.pageSizes) {
+      const current = preparedDocx('deck-a') ?? prepared
+      for (const page of current.pageSizes) {
         expect(Math.round(page.width)).toBe(794)
         expect(Math.round(page.height)).toBe(1123)
       }

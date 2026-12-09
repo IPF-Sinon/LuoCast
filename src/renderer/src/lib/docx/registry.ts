@@ -12,11 +12,7 @@
  * vocabulary book as 315 pages instead of 109. The engine replaces both steps.
  */
 
-import {
-  createDocxThumbnailRenderer,
-  parseDocxForViewer,
-  resolveDocumentLayout
-} from '@extend-ai/react-docx'
+import { parseDocxForViewer, resolveDocumentLayout } from '@extend-ai/react-docx'
 import type { DocModel, ParsedDocxDocument } from '@extend-ai/react-docx'
 
 /** The one thing this module needs from the shell. */
@@ -226,7 +222,14 @@ export function notePageCount(deckId: string, pageCount: number): void {
 function describe(deckId: string, parsed: ParsedDocxDocument): PreparedDocx {
   const model: DocModel = parsed.model
   const layout = safeLayout(model)
-  const pageCount = countPages(parsed)
+  // One page to start with, not a full pagination pass.
+  //
+  // Counting the pages here meant paginating the document twice: once for this count, and
+  // again when the reader mounted, because the engine paginates inside its own render.
+  // On a 7499-paragraph document each pass is seconds of synchronous work, so opening one
+  // took twice as long as it had to. The reader reports the real count back through
+  // adoptPageCount once its own pagination lands.
+  const pageCount = 1
   const pageSizes = Array.from({ length: pageCount }, () => ({
     width: layout.width,
     height: layout.height
@@ -252,25 +255,6 @@ function safeLayout(model: DocModel): { width: number; height: number } {
     return { width, height }
   } catch {
     return { ...EMPTY_PAGE }
-  }
-}
-
-/**
- * The engine's pagination pass, without rasterising anything.
- *
- * `createDocxThumbnailRenderer` runs the same segmentation the viewer runs and
- * exposes the resulting page count before any page is mounted. The renderer is
- * disposed immediately: it exists here only to count, and holding it would keep an
- * offscreen React root alive for a document no thumbnail asked for.
- */
-function countPages(parsed: ParsedDocxDocument): number {
-  try {
-    const renderer = createDocxThumbnailRenderer(parsed)
-    const count = Math.max(1, Math.floor(renderer.pageCount))
-    renderer.dispose()
-    return count
-  } catch {
-    return 1
   }
 }
 
