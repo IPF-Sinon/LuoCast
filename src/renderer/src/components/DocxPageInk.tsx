@@ -95,7 +95,9 @@ export function DocxPageInk(props: DocxPageInkProps): null {
     const schedule = (): void => {
       if (queued) return
       queued = true
-      requestAnimationFrame(scan)
+      // rAF where it exists (a real webview), a task where it does not (jsdom tests).
+      if (typeof requestAnimationFrame === 'function') requestAnimationFrame(scan)
+      else setTimeout(scan, 0)
     }
 
     scan()
@@ -140,7 +142,8 @@ export function DocxPageInk(props: DocxPageInkProps): null {
       latest.current.onStrokeStart()
       const p = point(entry, event)
       live.current = { layer: entry, pointerId: event.pointerId, points: [p.x, p.y] }
-      target.setPointerCapture(event.pointerId)
+      // Optional: jsdom and older webviews have no capture, and the stroke still works.
+      target.setPointerCapture?.(event.pointerId)
       const ctx = target.getContext('2d')
       if (ctx) {
         drawStroke(ctx, { tool: latest.current.tool, color: latest.current.color, width: latest.current.widthPx, points: [p.x, p.y, p.x, p.y] }, target.width, target.height, dprOf())

@@ -32,6 +32,7 @@
     "tests/unit/element-transform.test.ts",
     "tests/unit/element-transform-session.test.ts",
     "tests/unit/element-transform-pointer.test.ts",
+    "tests/unit/docx-page-ink.test.ts",
     "tests/unit/snapshot-state.test.ts"
   ]
 }

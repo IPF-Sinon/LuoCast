@@ -1,0 +1,89 @@
+// @vitest-environment jsdom
+import { act, createElement } from 'react'
+import { createRoot } from 'react-dom/client'
+import { describe, expect, it, vi } from 'vitest'
+import { DocxPageInk } from '../../src/renderer/src/components/DocxPageInk'
+import type { InkStroke } from '../../src/shared/types'
+
+/**
+ * A stroke must be recorded against the page it was drawn on.
+ *
+ * The reader renders pages with a surface and a page index; ink is attached per page. If
+ * the page index were read wrong, a scroll would show the same stroke on a different page.
+ */
+function surface(host: HTMLElement, index: number): HTMLDivElement {
+  const page = document.createElement('div')
+  page.setAttribute('data-docx-page-surface', '')
+  page.dataset.docxPageIndex = String(index)
+  Object.defineProperty(page, 'clientWidth', { value: 600, configurable: true })
+  Object.defineProperty(page, 'clientHeight', { value: 800, configurable: true })
+  host.append(page)
+  return page
+}
+
+function pointer(target: Element, type: string, init: { x: number; y: number; id?: number }): void {
+  const event = new window.Event(type, { bubbles: true })
+  Object.defineProperty(event, 'pointerId', { value: init.id ?? 1 })
+  Object.defineProperty(event, 'button', { value: 0 })
+  Object.defineProperty(event, 'clientX', { value: init.x })
+  Object.defineProperty(event, 'clientY', { value: init.y })
+  target.dispatchEvent(event)
+}
+
+describe('ink on a Word page', () => {
+  it('attaches one canvas to each page and commits to that page number', async () => {
+    const wrapper = document.createElement('div')
+    const host = document.createElement('div')
+    wrapper.append(host)
+    document.body.append(wrapper)
+    surface(host, 0)
+    surface(host, 3)
+
+    const commit = vi.fn((page: number, stroke: InkStroke): void => {
+      void page
+      void stroke
+    })
+    const root = createRoot(wrapper)
+    await act(async () => {
+      root.render(
+        createElement(DocxPageInk, {
+          host,
+          strokesOf: () => [],
+          tool: 'pen',
+          color: '#f00',
+          widthPx: 2,
+          drawing: true,
+          onCommit: commit,
+          onStrokeStart: () => undefined
+        })
+      )
+    })
+    await act(async () => {
+      await new Promise((r) => setTimeout(r, 20))
+    })
+
+    const canvases = host.querySelectorAll('canvas.docx-ink-canvas')
+    expect(canvases.length).toBe(2)
+    expect((canvases[1] as HTMLCanvasElement).dataset.docxInkPage).toBe('3')
+    // jsdom has no layout, so give the page canvas the rect a browser would report; the
+    // stroke is normalised against it.
+    for (const canvas of Array.from(canvases)) {
+      canvas.getBoundingClientRect = () =>
+        ({ left: 0, top: 0, width: 600, height: 800, right: 600, bottom: 800, x: 0, y: 0, toJSON: () => ({}) }) as DOMRect
+    }
+
+    // Draw on the second page's canvas.
+    await act(async () => {
+      pointer(canvases[1], 'pointerdown', { x: 10, y: 10 })
+      pointer(canvases[1], 'pointermove', { x: 40, y: 30 })
+      pointer(canvases[1], 'pointerup', { x: 40, y: 30 })
+    })
+
+    expect(commit).toHaveBeenCalledTimes(1)
+    const [page, stroke] = commit.mock.calls[0] as [number, InkStroke]
+    expect(page).toBe(3)
+    expect(stroke.points.length).toBeGreaterThanOrEqual(4)
+    // Normalised to the page, so 40/600 and 30/800 land between 0 and 1.
+    expect(stroke.points.every((v: number) => v >= 0 && v <= 1)).toBe(true)
+  })
+})
