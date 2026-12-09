@@ -908,9 +908,14 @@ export default function PreviewPage({ active = true }: { active?: boolean }) {
       }
       return
     }
-    // At fit there is nothing outside the window to drag, and starting a gesture would
-    // take the click that selects text and the double click that starts the show.
-    if (stage.zoom <= 1) return
+    // Dragging needs somewhere to go. Asking the pan limit — rather than "is the zoom
+    // above 1" — covers both a zoomed page and a page that already overflows its stage,
+    // and still refuses to start a gesture that would swallow the click that selects text
+    // or the double click that starts the show.
+    const box = { width: event.currentTarget.clientWidth, height: event.currentTarget.clientHeight }
+    const fit = fitPageBox(box, stageLive.current.ratio)
+    const limit = stagePanLimit(box, fit, stage.zoom)
+    if (limit.x <= 0 && limit.y <= 0) return
     gesture.current = {
       kind: 'pan',
       id: event.pointerId,
@@ -1122,10 +1127,13 @@ export default function PreviewPage({ active = true }: { active?: boolean }) {
             // The page's shape, for the CSS fit of formats that size themselves with it.
             ['--stage-ratio' as string]: String(stageRatio)
           }}
-          onPointerDown={onStagePointerDown}
-          onPointerMove={onStagePointerMove}
-          onPointerUp={onStagePointerEnd}
-          onPointerCancel={onStagePointerEnd}
+          // Capture, not bubble: the slide renders its own DOM, and a pointer listener on
+          // any shape inside it would otherwise be able to swallow the gesture before it
+          // reached the stage.
+          onPointerDownCapture={onStagePointerDown}
+          onPointerMoveCapture={onStagePointerMove}
+          onPointerUpCapture={onStagePointerEnd}
+          onPointerCancelCapture={onStagePointerEnd}
           // The system can take a pointer away without a pointerup: a palm on a touch
           // screen, a pen leaving range. Without this the map keeps a finger that is gone
           // and the next pinch starts from the wrong distance.

@@ -216,6 +216,22 @@ describe('the preview stage: pinch, pan and fit', () => {
     expect(previewSource).toMatch(/onPointerCancel/)
   })
 
+  it('listens in the capture phase, so the slide cannot swallow the gesture', () => {
+    // The page renders its own DOM; a listener on a shape inside it could take the
+    // pointerdown before it reached the stage and the whole page would refuse to drag.
+    expect(previewSource).toMatch(/onPointerDownCapture={onStagePointerDown}/)
+    expect(previewSource).toMatch(/onPointerMoveCapture={onStagePointerMove}/)
+    expect(previewSource).toMatch(/onPointerUpCapture={onStagePointerEnd}/)
+    expect(previewSource).not.toMatch(/onPointerDown={onStagePointerDown}/)
+  })
+
+  it('starts a drag whenever the page can actually move', () => {
+    // Asking "is zoom above 1" blocked a page that already overflows its stage, and gave
+    // no way to tell why the drag did nothing. The pan limit answers the real question.
+    expect(previewSource).toMatch(/const limit = stagePanLimit\(box, fit, stage\.zoom\)/)
+    expect(previewSource).toMatch(/if \(limit\.x <= 0 && limit\.y <= 0\) return/)
+  })
+
   it('bounds the drag by the fitted page, not by the stage box', () => {
     // A fitted page is smaller than the stage in one direction, so the stage's own size
     // let the reader drag it off-centre and stare at empty space.
