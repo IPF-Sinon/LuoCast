@@ -26,8 +26,22 @@
   /* Presenting, not editing: a double click must not select a run of text. */
   user-select: none;
   -webkit-user-select: none;
-  font-family: 'Microsoft YaHei', 'PingFang SC', 'Segoe UI', sans-serif;
-  line-height: 1.25;
+  /*
+   * No font-family, line-height or colour here on purpose.
+   *
+   * These three used to be a host guess — Microsoft YaHei and 1.25 leading for every
+   * deck. That beat the presentation's own defaults: a deck authored in 宋体 / Times New
+   * Roman was drawn in YaHei with leading the file never asked for, so the same box
+   * wrapped at different words than PowerPoint or WPS put them. The library now supplies
+   * the presentation default text style and each run's own font and spacing, which is the
+   * authored answer. Inheriting leaves those values in charge, for every deck, without a
+   * per-page rule.
+   *
+   * Colour is the exception. The slide surface is white whatever the app theme is, so a
+   * run that names no colour must fall back to dark ink here rather than inherit the
+   * reader's light-on-dark text colour, which would print invisible text on a white page.
+   * Every run that states its own colour still wins over this.
+   */
   color: #1f2937;
 }
 

@@ -1577,27 +1577,38 @@ export default function PlaybackPage() {
               data-testid="stage-menu-move"
               onClick={() => {
                 setMenuAt(null)
-                setMoveAllowed((allowed) => !allowed)
-              }}
-            >
-              {moveAllowed ? '禁用移动' : '允许移动'}
-            </button>
-            <button
-              type="button"
-              role="menuitem"
-              data-testid="stage-menu-transform"
-              onClick={() => {
-                setMenuAt(null)
-                setTransformAllowed((allowed) => {
-                  // Turning it on is useless without being told what to do next: the grips
-                  // only appear after a shape is selected, which is not discoverable.
-                  if (!allowed) showToast('已开启缩放旋转：点击元素显示八个缩放点和上方旋转点')
+                setMoveAllowed((allowed) => {
+                  // Resize and rotate are an extension of moving, so they go with it: a
+                  // shape you cannot drag has nothing to resize, and leaving the switch on
+                  // would put grips on a page whose shapes cannot be moved at all.
+                  if (allowed) setTransformAllowed(false)
                   return !allowed
                 })
               }}
             >
-              {transformAllowed ? '禁用缩放旋转' : '允许缩放旋转'}
+              {moveAllowed ? '禁用移动' : '允许移动'}
             </button>
+            {/* Only offered once moving is allowed: eight grips on a shape you cannot
+                drag is a control that does nothing. Both items are for this show only —
+                the saved defaults live in 设置. */}
+            {moveAllowed ? (
+              <button
+                type="button"
+                role="menuitem"
+                data-testid="stage-menu-transform"
+                onClick={() => {
+                  setMenuAt(null)
+                  setTransformAllowed((allowed) => {
+                    // Turning it on is useless without being told what to do next: the
+                    // grips only appear after a shape is selected, which is not obvious.
+                    if (!allowed) showToast('已开启缩放旋转：点击元素显示八个缩放点和上方旋转点（仅本场放映）')
+                    return !allowed
+                  })
+                }}
+              >
+                {transformAllowed ? '禁用缩放旋转' : '允许缩放旋转'}
+              </button>
+            ) : null}
             {Object.keys(currentTransforms).length > 0 ? (
               <button
                 type="button"
