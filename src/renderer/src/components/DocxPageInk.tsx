@@ -59,7 +59,11 @@ export function DocxPageInk(props: DocxPageInkProps): null {
         canvas.style.inset = '0'
         canvas.style.width = '100%'
         canvas.style.height = '100%'
-        canvas.style.pointerEvents = 'none'
+        // Pointer ownership follows the current tool from the start. Pages mount lazily as
+        // the reader scrolls, and a canvas created after the last tool change used to stay
+        // inert: you could not draw on a page that had just scrolled into view.
+        canvas.style.pointerEvents = latest.current.drawing ? 'auto' : 'none'
+        canvas.style.cursor = latest.current.drawing ? 'crosshair' : ''
         canvas.style.touchAction = 'none'
         surface.append(canvas)
         layer = { canvas, page, width: 0, height: 0 }
@@ -86,7 +90,11 @@ export function DocxPageInk(props: DocxPageInkProps): null {
       for (const surface of Array.from(surfaces)) {
         seen.add(surface)
         const layer = prepare(surface)
-        if (layer) repaint(layer)
+        if (layer) {
+          layer.canvas.style.pointerEvents = latest.current.drawing ? 'auto' : 'none'
+          layer.canvas.style.cursor = latest.current.drawing ? 'crosshair' : ''
+          repaint(layer)
+        }
       }
       for (const element of [...layers.current.keys()]) {
         if (!seen.has(element)) layers.current.delete(element)
