@@ -86,4 +86,47 @@ describe('ink on a Word page', () => {
     // Normalised to the page, so 40/600 and 30/800 land between 0 and 1.
     expect(stroke.points.every((v: number) => v >= 0 && v <= 1)).toBe(true)
   })
+
+  it('gives a page that mounts later the pointer ownership of the current tool', async () => {
+    // The reader mounts pages as it scrolls. A page created after the last tool change
+    // used to stay inert, so the pen worked on the first pages and stopped further down.
+    const wrapper = document.createElement('div')
+    const host = document.createElement('div')
+    wrapper.append(host)
+    document.body.append(wrapper)
+
+    const root = createRoot(wrapper)
+    const props = {
+      host,
+      strokesOf: () => [],
+      tool: 'pen' as const,
+      color: '#f00',
+      widthPx: 2,
+      drawing: false,
+      onCommit: () => undefined,
+      onStrokeStart: () => undefined
+    }
+    await act(async () => {
+      root.render(createElement(DocxPageInk, props))
+    })
+
+    // A page that appears while the pointer tool is active must not take strokes.
+    const idlePage = surface(host, 1)
+    await act(async () => {
+      await new Promise((r) => setTimeout(r, 20))
+    })
+    const idleCanvas = idlePage.querySelector('canvas.docx-ink-canvas') as HTMLCanvasElement
+    expect(idleCanvas.style.pointerEvents).toBe('none')
+
+    // Switch to the pen, then scroll a new page in: it must be drawable immediately.
+    await act(async () => {
+      root.render(createElement(DocxPageInk, { ...props, drawing: true }))
+    })
+    const freshPage = surface(host, 2)
+    await act(async () => {
+      await new Promise((r) => setTimeout(r, 20))
+    })
+    const freshCanvas = freshPage.querySelector('canvas.docx-ink-canvas') as HTMLCanvasElement
+    expect(freshCanvas.style.pointerEvents).toBe('auto')
+  })
 })
