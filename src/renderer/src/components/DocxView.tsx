@@ -192,7 +192,7 @@ export function DocxView({ deckId, pageIndex, fit = false, fixedScale, onDoubleC
   if (!prepared) {
     return (
       <div className="docx-stage" ref={holderRef} data-testid="docx-stage" data-ready="false">
-        <p className="docx-loading">正在解析文档…</p>
+        <p className="docx-loading">正在解析并分页…（篇幅长时首次打开需要几秒）</p>
       </div>
     )
   }
@@ -273,7 +273,7 @@ export function DocxReader({ deckId, initialPage, onVisiblePage }: DocxReaderPro
   if (!prepared) {
     return (
       <div className="docx-reader" data-testid="docx-reader" data-ready="false">
-        <p className="docx-loading">正在解析文档…</p>
+        <p className="docx-loading">正在解析并分页…（篇幅长时首次打开需要几秒）</p>
       </div>
     )
   }

@@ -120,6 +120,22 @@ export function parseDocx(
   return work
 }
 
+/**
+ * Let the browser paint once before a long synchronous task.
+ *
+ * Two frames: the first is scheduled after the current one commits, so the loading state
+ * written just before this call is actually on screen when the blocking pass starts.
+ */
+function yieldToPaint(): Promise<void> {
+  return new Promise((resolve) => {
+    if (typeof requestAnimationFrame !== 'function') {
+      setTimeout(resolve, 0)
+      return
+    }
+    requestAnimationFrame(() => setTimeout(resolve, 0))
+  })
+}
+
 /** The prepared document, if preparing has finished. */
 export function preparedDocx(deckId: string): PreparedDocx | null {
   return ready.get(deckId) ?? null
@@ -135,7 +151,14 @@ export function prepareDocx(deckId: string, api: DocxSource): Promise<PreparedDo
   const cached = prepareWork.get(deckId)
   if (cached) return cached
   const work = parseDocx(deckId, api)
-    .then((parsed) => (parsed ? describe(deckId, parsed) : null))
+    .then(async (parsed) => {
+      if (!parsed) return null
+      // Pagination is one long synchronous pass on the main thread. Let the frame paint
+      // first, so the window shows "正在解析文档…" instead of a frozen blank page while
+      // it runs — the same wait, but explained.
+      await yieldToPaint()
+      return describe(deckId, parsed)
+    })
     .then((prepared) => {
       if (prepared) {
         ready.set(deckId, prepared)
