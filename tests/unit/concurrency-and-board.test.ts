@@ -41,7 +41,11 @@ describe('clearing annotations in the reading column', () => {
     // Undo and clear both restore from a recorded history, so a clear can be taken back.
     expect(reader).toContain('const previous = boardPast.current.pop()')
     expect(reader).toContain('boardPast.current.push(prev)')
-    expect(reader).toContain('canUndo={boardOpen ? boardPast.current.length > 0 : currentStrokes.length > 0}')
+    expect(reader).toContain('canUndo={boardOpen ? boardPast.current.length > 0 : pagePast.current.length > 0}')
+    // The page's own ink needs the same history, or clearing it cannot be undone.
+    expect(reader).toContain('const pagePast = useRef<Array<Array<{ pageIndex: number; strokes: InkStroke[] }>>>([])')
+    expect(reader).toContain('pagePast.current.push(tab.ink)')
+    expect(reader).toContain('const previous = pagePast.current.pop()')
   })
 
   it('lets Word pages take ink', () => {

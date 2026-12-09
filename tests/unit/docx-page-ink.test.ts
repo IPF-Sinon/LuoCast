@@ -136,4 +136,49 @@ describe('ink on a Word page', () => {
     const freshCanvas = freshPage.querySelector('canvas.docx-ink-canvas') as HTMLCanvasElement
     expect(freshCanvas.style.pointerEvents).toBe('auto')
   })
+
+  it('shows an eraser ring at the eraser size while erasing', async () => {
+    // Without it the eraser was invisible: nothing said which tool was active or how much
+    // one press would remove.
+    const wrapper = document.createElement('div')
+    const host = document.createElement('div')
+    wrapper.append(host)
+    document.body.append(wrapper)
+    const page = surface(host, 0)
+
+    const root = createRoot(wrapper)
+    await act(async () => {
+      root.render(
+        createElement(DocxPageInk, {
+          host,
+          strokesOf: () => [],
+          tool: 'eraser',
+          color: '#f00',
+          widthPx: 24,
+          drawing: true,
+          onCommit: () => undefined,
+          onStrokeStart: () => undefined
+        })
+      )
+    })
+    await act(async () => {
+      await new Promise((r) => setTimeout(r, 20))
+    })
+
+    const canvas = page.querySelector('canvas.docx-ink-canvas') as HTMLCanvasElement
+    canvas.getBoundingClientRect = () =>
+      ({ left: 0, top: 0, width: 600, height: 800, right: 600, bottom: 800, x: 0, y: 0, toJSON: () => ({}) }) as DOMRect
+
+    await act(async () => {
+      pointer(canvas, 'pointerdown', { x: 100, y: 120 })
+    })
+    const ring = wrapper.querySelector('[data-testid="docx-eraser-cursor"]') as HTMLElement
+    expect(ring).not.toBeNull()
+    expect(ring.style.width).toBe('24px')
+
+    await act(async () => {
+      pointer(canvas, 'pointerup', { x: 100, y: 120 })
+    })
+    expect(wrapper.querySelector('[data-testid="docx-eraser-cursor"]')).toBeNull()
+  })
 })

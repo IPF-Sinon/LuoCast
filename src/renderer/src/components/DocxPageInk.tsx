@@ -1,4 +1,4 @@
-import { useEffect, useRef } from 'react'
+import { useEffect, useRef, useState, type ReactElement } from 'react'
 import { drawStroke, paintStrokes, type StrokeTool } from '../lib/stroke-canvas'
 import type { InkStroke } from '@shared/types'
 
@@ -31,12 +31,20 @@ interface PageLayer {
 
 const dprOf = (): number => Math.min(2, window.devicePixelRatio || 1)
 
-export function DocxPageInk(props: DocxPageInkProps): null {
+export function DocxPageInk(props: DocxPageInkProps): ReactElement | null {
   const { host } = props
   const layers = useRef(new Map<Element, PageLayer>())
   const live = useRef<{ layer: PageLayer; pointerId: number; points: number[] } | null>(null)
   const latest = useRef(props)
   latest.current = props
+  /**
+   * The eraser's ring, in viewport coordinates.
+   *
+   * The other ink surfaces show one, sized to what the eraser actually removes. Without
+   * it the eraser was invisible: nothing on screen said which tool was active or how much
+   * one press would take.
+   */
+  const [cue, setCue] = useState<{ x: number; y: number; size: number } | null>(null)
 
   useEffect(() => {
     if (!host) return
@@ -150,6 +158,9 @@ export function DocxPageInk(props: DocxPageInkProps): null {
       const entry = [...layers.current.values()].find((layer) => layer.canvas === target)
       if (!entry) return
       event.preventDefault()
+      if (latest.current.tool === 'eraser') {
+        setCue({ x: event.clientX, y: event.clientY, size: latest.current.widthPx })
+      }
       latest.current.onStrokeStart()
       const p = point(entry, event)
       live.current = { layer: entry, pointerId: event.pointerId, points: [p.x, p.y] }
@@ -163,6 +174,9 @@ export function DocxPageInk(props: DocxPageInkProps): null {
     const move = (event: PointerEvent): void => {
       const active = live.current
       if (!active || active.pointerId !== event.pointerId) return
+      if (latest.current.tool === 'eraser') {
+        setCue({ x: event.clientX, y: event.clientY, size: latest.current.widthPx })
+      }
       const p = point(active.layer, event)
       active.points.push(p.x, p.y)
       const ctx = active.layer.canvas.getContext('2d')
@@ -173,6 +187,7 @@ export function DocxPageInk(props: DocxPageInkProps): null {
       const active = live.current
       if (!active || active.pointerId !== event.pointerId) return
       live.current = null
+      setCue(null)
       if (active.layer.canvas.hasPointerCapture?.(event.pointerId)) {
         active.layer.canvas.releasePointerCapture(event.pointerId)
       }
@@ -188,6 +203,7 @@ export function DocxPageInk(props: DocxPageInkProps): null {
       const active = live.current
       if (!active || active.pointerId !== event.pointerId) return
       live.current = null
+      setCue(null)
       paintStrokes(active.layer.canvas, [...latest.current.strokesOf(active.layer.page)], dprOf())
     }
     host.addEventListener('pointerdown', down, true)
@@ -202,5 +218,13 @@ export function DocxPageInk(props: DocxPageInkProps): null {
     }
   }, [host])
 
-  return null
+  return cue ? (
+    <span
+      className="eraser-cursor"
+      data-testid="docx-eraser-cursor"
+      data-mode="eraser"
+      style={{ left: cue.x, top: cue.y, width: cue.size, height: cue.size }}
+      aria-hidden="true"
+    />
+  ) : null
 }

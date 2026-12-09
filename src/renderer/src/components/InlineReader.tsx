@@ -91,6 +91,14 @@ export function InlineReader({
    * previous list so undo restores it, the same way the slide history works.
    */
   const boardPast = useRef<InkStroke[][]>([])
+  /**
+   * The page's own undo history, for the same reason the board needed one.
+   *
+   * Undo was "drop the last stroke", which cannot take back a clear: after clearing the
+   * list is empty, so undo removed nothing and the annotations were simply gone. Each edit
+   * records the list it replaced, and undo restores that.
+   */
+  const pagePast = useRef<Array<Array<{ pageIndex: number; strokes: InkStroke[] }>>>([])
   /** The Word reader's host element, where the per-page ink layers attach. */
   const [docxHost, setDocxHost] = useState<HTMLDivElement | null>(null)
   const columnRef = useRef<SingleColumnController | null>(null)
@@ -115,6 +123,7 @@ export function InlineReader({
 
   const commitStroke = useCallback(
     (pageIndex: number, stroke: InkStroke): void => {
+      pagePast.current.push(tab.ink)
       const existing = tab.ink.find((page) => page.pageIndex === pageIndex)
       const pages = existing
         ? tab.ink.map((page) =>
@@ -301,7 +310,7 @@ export function InlineReader({
       <FloatingBallToolbar
         tool={tool}
         boardOpen={boardOpen}
-        canUndo={boardOpen ? boardPast.current.length > 0 : currentStrokes.length > 0}
+        canUndo={boardOpen ? boardPast.current.length > 0 : pagePast.current.length > 0}
         penColor={penColor}
         penWidth={penWidth}
         eraserSize={eraserSize}
@@ -331,12 +340,8 @@ export function InlineReader({
             if (previous) setBoardStrokes(previous)
             return
           }
-          const pages = tab.ink.map((page) =>
-            page.pageIndex === tab.currentPage
-              ? { ...page, strokes: page.strokes.slice(0, -1) }
-              : page
-          )
-          writeInk(pages)
+          const previous = pagePast.current.pop()
+          if (previous) writeInk(previous)
         }}
         onClear={() => {
           if (boardOpen) {
@@ -348,6 +353,8 @@ export function InlineReader({
             })
             return
           }
+          // Recorded, so clearing the page is not a one-way door either.
+          pagePast.current.push(tab.ink)
           const pages = tab.ink.map((page) =>
             page.pageIndex === tab.currentPage ? { ...page, strokes: [] } : page
           )
