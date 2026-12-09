@@ -114,6 +114,12 @@ pub struct AppSettings {
     pub bindings: Bindings,
     /// Start with Windows to preload the webview.
     pub autostart: bool,
+    /// Whether closing the window hides it in the tray instead of exiting.
+    ///
+    /// Separate from autostart: wanting the app warm at login and wanting the close
+    /// button to hide it are two different preferences, and tying them together meant
+    /// turning on autostart silently changed what the close button did.
+    pub close_to_tray: bool,
     /// The accent colour the whole UI derives from.
     pub theme_color: String,
     /// What the reading column's paper sits on.
@@ -555,6 +561,7 @@ impl Default for AppSettings {
             ink_on_exit: InkOnExit::Ask,
             bindings: Bindings::default(),
             autostart: false,
+            close_to_tray: true,
             theme_color: DEFAULT_THEME_COLOR.to_string(),
             reader_background: ReaderBackground::default(),
             reader_background_custom: String::new(),
@@ -729,6 +736,7 @@ pub struct SettingsPatch {
     pub ink_on_exit: Option<InkOnExit>,
     pub bindings: Option<Bindings>,
     pub autostart: Option<bool>,
+    pub close_to_tray: Option<bool>,
     pub theme_color: Option<String>,
     pub reader_background: Option<ReaderBackground>,
     pub reader_background_custom: Option<String>,

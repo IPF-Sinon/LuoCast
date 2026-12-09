@@ -222,7 +222,7 @@ pub fn run() {
                 tauri::WindowEvent::CloseRequested { api, .. } => {
                     let keep_running = should_keep_running(
                         TRAY_READY.load(Ordering::Relaxed),
-                        commands::autostart_enabled(&handle),
+                        settings::load(&handle).close_to_tray,
                     );
                     // Write the geometry now: the debounced write may still be waiting, and
                     // a window closed inside that 400ms window would otherwise reopen at the
@@ -311,12 +311,11 @@ pub fn run() {
 /// Split out from the window handler so the rule is testable: getting it backwards is
 /// either an app that cannot be closed, or a preload that dies on the first close and
 /// pays WebView2 startup again for the next class.
-fn should_keep_running(tray_ready: bool, autostart: bool) -> bool {
-    // Autostart is what makes a hidden process useful: the user will come back to it by
-    // double-clicking a file. Without it there is no next launch to warm up for.
-    //
-    // The tray must exist too. Hiding with no tray leaves a process with no way back.
-    tray_ready && autostart
+fn should_keep_running(tray_ready: bool, close_to_tray: bool) -> bool {
+    // Closing hides only when the user asked it to, and only when there is a tray to
+    // bring the window back from. Autostart no longer decides this: it is a separate
+    // preference, and coupling the two made one switch silently change the other.
+    tray_ready && close_to_tray
 }
 
 /// Whether a switch is present on a command line.

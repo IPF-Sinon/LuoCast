@@ -107,7 +107,10 @@ export function parseDocx(
         // from tauri:// may refuse it. Parsing once on the main thread keeps the
         // offline build deterministic, and the session cache means it happens once
         // per document rather than once per mounted page.
-        useWorker: false
+        // Parsing on the main thread froze the whole window on a several-thousand-entry
+        // document: the layout is one long synchronous pass. A worker keeps the UI alive;
+        // the fallback only matters where no worker exists (tests).
+        useWorker: true
       })
     } catch {
       return null

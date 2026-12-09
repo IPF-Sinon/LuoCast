@@ -225,7 +225,14 @@ export default function PreviewPage({ active = true }: { active?: boolean }) {
    * a slide arrives; this is the signal that a repaint is due.
    */
   const queue = useMemo(() => new RenderQueue(), [])
-  const openToken = useRef(0)
+  /**
+   * One open generation per tab, not one for the window.
+   *
+   * A single counter meant opening a second file invalidated the first file's callbacks:
+   * its status updates were dropped and it sat on "loading" for good. Each tab now has
+   * its own generation, so two decks open independently and the earlier one still finishes.
+   */
+  const openTokens = useRef<Record<string, number>>({})
 
   const store = useAppStore
   const update = store.getState().updateTab
@@ -261,7 +268,7 @@ export default function PreviewPage({ active = true }: { active?: boolean }) {
     ): Promise<void> => {
       const doc = await loadPdf(url)
       const first = await readFirstPageSize(doc)
-      if (token !== openToken.current) {
+      if (token !== openTokens.current[tabId]) {
         await doc.destroy()
         return
       }
@@ -277,10 +284,10 @@ export default function PreviewPage({ active = true }: { active?: boolean }) {
       })
 
       void readPageSizes(doc, (sizes) => {
-        if (openToken.current !== token) return
+        if (openTokens.current[tabId] !== token) return
         update(tabId, { pageSizes: sizes })
       }).then((sizes) => {
-        if (openToken.current !== token) return
+        if (openTokens.current[tabId] !== token) return
         void platform().reportMetrics(deckId, doc.numPages, sizes)
       })
     },
@@ -302,8 +309,8 @@ export default function PreviewPage({ active = true }: { active?: boolean }) {
         return
       }
 
-      const token = ++openToken.current
       const tabId = useAppStore.getState().openTab(filePath)
+      const token = (openTokens.current[tabId] = (openTokens.current[tabId] ?? 0) + 1)
       const existing = useAppStore.getState().tabs.find((t) => t.tabId === tabId)
       await releaseTab(tabId)
       update(tabId, {
@@ -327,14 +334,14 @@ export default function PreviewPage({ active = true }: { active?: boolean }) {
         void platform()
           .recordRecentFile(opened)
           .then((list) => {
-            if (token === openToken.current) setRecent(list)
+            if (token === openTokens.current[tabId]) setRecent(list)
           })
           .catch(() => undefined)
       }
 
       let latestProgress: OpenProgress | null = null
       const report = (progress: OpenProgress) => {
-        if (token !== openToken.current) return
+        if (token !== openTokens.current[tabId]) return
         const next = advanceProgress(latestProgress, progress)
         if (next === latestProgress) return
         latestProgress = next
@@ -346,7 +353,7 @@ export default function PreviewPage({ active = true }: { active?: boolean }) {
         if (stage) report(openProgress(filePath, stage))
       })
       const unsubscribe = platform().onProgress((progress) => {
-        if (token !== openToken.current) return
+        if (token !== openTokens.current[tabId]) return
         // The engine's own conversion events. This build has no engine, so anything that
         // arrives here is a stage of the open path, and it must not wipe the measured
         // fraction the transfer reader is reporting: that was why the bar sat still while
@@ -375,7 +382,7 @@ export default function PreviewPage({ active = true }: { active?: boolean }) {
           // Keyed by path rather than by deck id: the id is computed on the Rust side
           // and only arrives with the model, so the path is the only thing known here.
           const book = await loadSheet(filePath, platform(), filePath, {})
-          if (token !== openToken.current) return
+          if (token !== openTokens.current[tabId]) return
           // One page per worksheet: a workbook is a set of sheets, and the tab bar is
           // the sheet selector, so the page count is the sheet count.
           update(tabId, {
@@ -396,9 +403,9 @@ export default function PreviewPage({ active = true }: { active?: boolean }) {
 
         // Native first: a PPTX needs no conversion at all.
         await openProgressChannel.ready
-        if (token !== openToken.current) return
+        if (token !== openTokens.current[tabId]) return
         const native = await platform().openNative(filePath)
-        if (token !== openToken.current) return
+        if (token !== openTokens.current[tabId]) return
 
         if (native && native.ok) {
           // A Word document has no slides: open_native reports an empty slide list
@@ -406,7 +413,7 @@ export default function PreviewPage({ active = true }: { active?: boolean }) {
           // once it has been parsed and paginated.
           if (categoryOf(filePath) === 'docx') {
             const docx = await prepareDocx(native.deckId, platform())
-            if (token !== openToken.current) return
+            if (token !== openTokens.current[tabId]) return
             if (docx) {
               update(tabId, {
                 engineMode: 'native-pptx',
@@ -439,7 +446,7 @@ export default function PreviewPage({ active = true }: { active?: boolean }) {
             }
             const loaded = await loadReactPptxDeck(native.deckId, native.slideSize, platform(), async () => {
               const raw = await readRawDeck(native.deckId, (progress) => {
-                if (token !== openToken.current) return
+                if (token !== openTokens.current[tabId]) return
                 const received = (progress.received / (1024 * 1024)).toFixed(1)
                 const total = progress.total > 0 ? (progress.total / (1024 * 1024)).toFixed(1) : null
                 update(tabId, {
@@ -460,7 +467,7 @@ export default function PreviewPage({ active = true }: { active?: boolean }) {
               }
               return raw
             })
-            if (token !== openToken.current) return
+            if (token !== openTokens.current[tabId]) return
             // No fallback engine any more: a deck that cannot be parsed has to say so,
             // with something the user can act on. A blank stage reads as a bug.
             if (!loaded.deck) {
@@ -495,7 +502,7 @@ export default function PreviewPage({ active = true }: { active?: boolean }) {
         // cannot open. The command answers with a message naming the way forward, so the
         // failure is shown as it arrives rather than prompting for an engine to download.
         const result = await platform().open(filePath)
-        if (token !== openToken.current) return
+        if (token !== openTokens.current[tabId]) return
         if (!result.ok) {
           update(tabId, { status: 'error', error: { message: result.error.message, detail: result.error.detail } })
           return

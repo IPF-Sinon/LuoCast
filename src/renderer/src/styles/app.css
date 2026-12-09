@@ -367,7 +367,8 @@ button:disabled {
 .sheet-body[data-section-active='appearance'] .sheet-row:not([data-section='appearance']),
 .sheet-body[data-section-active='home'] .sheet-row:not([data-section='home']),
 .sheet-body[data-section-active='reading'] .sheet-row:not([data-section='reading']),
-.sheet-body[data-section-active='engine'] .sheet-row:not([data-section='engine']) {
+.sheet-body[data-section-active='engine'] .sheet-row:not([data-section='engine']),
+.sheet-body[data-section-active='update'] .sheet-row:not([data-section='update']) {
   display: none;
 }
 

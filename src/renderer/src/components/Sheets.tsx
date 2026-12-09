@@ -24,7 +24,9 @@ const SECTIONS: Array<{ id: string; label: string }> = [
   { id: 'home', label: '首页与拖拽' },
   { id: 'reading', label: '阅读与批注' },
   { id: 'engine', label: '引擎与诊断' },
-  { id: 'update', label: '更新' }
+  { id: 'update', label: '更新' },
+  // Every row in one place, for anyone who would rather scroll than hunt through tabs.
+  { id: 'all', label: '全部设置' }
 ]
 
 /** The accent colours offered as one-click presets. */
@@ -431,7 +433,7 @@ export function SettingsSheet({ open, onClose, onSaved }: SettingsSheetProps) {
             <div>
               <label htmlFor="autostart">开机自启动</label>
               <p className="sheet-hint">
-                后台预加载，让课堂上双击文件立即打开。开启后关闭窗口会最小化到托盘，需从托盘菜单完全退出
+                登录 Windows 后在后台预加载，课堂上双击文件立即打开，不弹窗口
               </p>
             </div>
             <input
@@ -441,6 +443,25 @@ export function SettingsSheet({ open, onClose, onSaved }: SettingsSheetProps) {
               checked={settings?.autostart ?? false}
               disabled={busy || !settings}
               onChange={(e) => void patch({ autostart: e.target.checked })}
+            />
+          </div>
+
+          {/* Its own switch: hiding on close and starting at login are different wishes,
+              and one used to switch the other on. */}
+          <div className="sheet-row" data-section="general">
+            <div>
+              <label htmlFor="close-to-tray">关闭窗口时最小化到托盘</label>
+              <p className="sheet-hint">
+                关闭按钮只把窗口收进托盘，需从托盘菜单「退出」才真正结束
+              </p>
+            </div>
+            <input
+              id="close-to-tray"
+              type="checkbox"
+              data-testid="close-to-tray"
+              checked={settings?.closeToTray ?? true}
+              disabled={busy || !settings}
+              onChange={(e) => void patch({ closeToTray: e.target.checked })}
             />
           </div>
 

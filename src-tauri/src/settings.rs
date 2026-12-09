@@ -74,6 +74,9 @@ pub fn apply_patch(current: &mut AppSettings, patch: SettingsPatch) {
     if let Some(v) = patch.bindings {
         current.bindings = v;
     }
+    if let Some(v) = patch.close_to_tray {
+        current.close_to_tray = v;
+    }
     if let Some(v) = patch.autostart {
         current.autostart = v;
     }
@@ -191,6 +194,9 @@ pub fn parse_settings(value: &serde_json::Value) -> AppSettings {
             "discard" => crate::types::InkOnExit::Discard,
             _ => crate::types::InkOnExit::Ask,
         };
+    }
+    if let Some(v) = value.get("closeToTray").and_then(|v| v.as_bool()) {
+        out.close_to_tray = v;
     }
     if let Some(v) = value.get("autostart").and_then(|v| v.as_bool()) {
         out.autostart = v;
@@ -635,6 +641,23 @@ mod tests {
         let settings = parse_settings(&serde_json::json!({ "cacheBudgetMb": 512 }));
         assert_eq!(settings.toolbar_auto_hide.mode, crate::types::AutoHideMode::Delay);
         assert_eq!(settings.side_nav_auto_hide.mode, crate::types::AutoHideMode::Never);
+    }
+
+    #[test]
+    fn closing_to_tray_is_independent_of_autostart() {
+        // Absent from the file means "hide on close", the behaviour this app has always
+        // had; and the two switches must not move together.
+        let defaults = parse_settings(&serde_json::json!({}));
+        assert!(defaults.close_to_tray);
+        assert!(!defaults.autostart);
+
+        let tray_off = parse_settings(&serde_json::json!({ "closeToTray": false }));
+        assert!(!tray_off.close_to_tray);
+        assert!(!tray_off.autostart);
+
+        let boot_only = parse_settings(&serde_json::json!({ "autostart": true }));
+        assert!(boot_only.autostart);
+        assert!(boot_only.close_to_tray, "autostart must not turn tray-hiding off");
     }
 
     #[test]
