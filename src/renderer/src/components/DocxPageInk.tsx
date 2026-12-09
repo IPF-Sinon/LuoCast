@@ -43,7 +43,10 @@ export function DocxPageInk(props: DocxPageInkProps): null {
     let queued = false
 
     const prepare = (surface: HTMLElement): PageLayer | null => {
-      const raw = surface.dataset.docxPageIndex
+      // The page number lives on the page's WRAPPER; the surface is a child of it. Reading
+      // it from the surface returned undefined, so no canvas was ever created and the pen
+      // did nothing but select text.
+      const raw = surface.closest<HTMLElement>('[data-docx-page-index]')?.dataset.docxPageIndex
       const page = raw === undefined ? NaN : Number(raw)
       if (!Number.isFinite(page)) return null
       const width = surface.clientWidth

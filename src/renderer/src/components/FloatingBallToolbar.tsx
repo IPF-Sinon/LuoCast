@@ -328,10 +328,11 @@ export function FloatingBallToolbar(props: FloatingBallToolbarProps) {
       data-dragging={dragging}
       style={{ left: position.x, top: position.y }}
     >
-      {/* The arc is hidden while a settings panel is open. The panel lives beside the
-          ball, and the arc's buttons live there too: leaving both up put the panel on
-          top of the buttons it was opened from. */}
-      {expanded && !popover ? (
+      {/* The arc stays up while a settings panel is open. Hiding it made picking a tool
+          look like the whole ball had folded away, and a second click on the same tool —
+          the way to reach its colour or width — appeared to close everything. The panel is
+          placed beyond the arc radius, so both can be on screen. */}
+      {expanded ? (
         <div className="fab-menu" data-testid="fab-menu" role="menu">
           {actions.map((item, index) => {
             const { x, y } = arc[index]

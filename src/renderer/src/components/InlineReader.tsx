@@ -83,6 +83,14 @@ export function InlineReader({
     }
   }, [])
   const [boardStrokes, setBoardStrokes] = useState<InkStroke[]>([])
+  /**
+   * The board's own little undo stack.
+   *
+   * Clearing the board set it to empty with nothing recorded, so the clear could not be
+   * taken back — the button greyed out and the strokes were gone. Each edit keeps the
+   * previous list so undo restores it, the same way the slide history works.
+   */
+  const boardPast = useRef<InkStroke[][]>([])
   /** The Word reader's host element, where the per-page ink layers attach. */
   const [docxHost, setDocxHost] = useState<HTMLDivElement | null>(null)
   const columnRef = useRef<SingleColumnController | null>(null)
@@ -248,7 +256,9 @@ export function InlineReader({
           onCommitStroke={commitStroke}
           initialPage={tab.currentPage}
           onVisiblePage={(page) => useAppStore.getState().setPage(tab.tabId, page)}
-          onStrokeStart={() => setExpanded(false)}
+          // Never fold the ball by itself. Starting a stroke used to put the fan away,
+          // which read as the menu closing on its own while the pen was in use.
+          onStrokeStart={() => undefined}
           // A sheet owns its ink; without this the same stroke was drawn twice.
           selfAnnotating={category === 'xls'}
           controllerRef={columnRef}
@@ -276,7 +286,12 @@ export function InlineReader({
           widthPx={penWidth}
           eraserSize={eraserSize}
           palmThreshold={PALM_DEFAULT}
-          onCommit={(stroke) => setBoardStrokes((prev) => [...prev, stroke])}
+          onCommit={(stroke) =>
+            setBoardStrokes((prev) => {
+              boardPast.current.push(prev)
+              return [...prev, stroke]
+            })
+          }
           // The ^ on the roll bar asks the board to go away. Without this the button was
           // there and inert, which reads as a broken control rather than a missing one.
           onCollapse={() => setBoardOpen(false)}
@@ -286,7 +301,7 @@ export function InlineReader({
       <FloatingBallToolbar
         tool={tool}
         boardOpen={boardOpen}
-        canUndo={boardOpen ? boardStrokes.length > 0 : currentStrokes.length > 0}
+        canUndo={boardOpen ? boardPast.current.length > 0 : currentStrokes.length > 0}
         penColor={penColor}
         penWidth={penWidth}
         eraserSize={eraserSize}
@@ -312,7 +327,8 @@ export function InlineReader({
           // on whichever one is on screen. Without this the whiteboard's clear button
           // wiped the page's annotations and left the board untouched.
           if (boardOpen) {
-            setBoardStrokes((prev) => prev.slice(0, -1))
+            const previous = boardPast.current.pop()
+            if (previous) setBoardStrokes(previous)
             return
           }
           const pages = tab.ink.map((page) =>
@@ -324,7 +340,12 @@ export function InlineReader({
         }}
         onClear={() => {
           if (boardOpen) {
-            setBoardStrokes([])
+            // Record the clear so it can be undone: the board's strokes are not kept
+            // anywhere else, and a clear with no history is a one-way door.
+            setBoardStrokes((prev) => {
+              boardPast.current.push(prev)
+              return []
+            })
             return
           }
           const pages = tab.ink.map((page) =>
@@ -333,8 +354,9 @@ export function InlineReader({
           writeInk(pages)
         }}
         onToggleBoard={() => {
+          // Opening the board is not a request to fold the ball; it stays where the
+          // presenter left it.
           setBoardOpen((open) => !open)
-          setExpanded(false)
         }}
         onEnd={onToggleFullscreen}
         fullscreen={fullscreen}

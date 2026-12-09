@@ -670,6 +670,13 @@
 .stage-wrap > .docx-stage {
   position: absolute;
   inset: var(--stage-inset, 24px);
+  /* The centring rules live in playback.css, which this page does not load, so the Word
+     stage was a plain block here: with the window narrow the page sat hard against the
+     top-left corner instead of in the middle. */
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  overflow: hidden;
 }
 
 /* Scale a native slide down to fit the stage without changing its layout. */

@@ -11,13 +11,20 @@ import type { InkStroke } from '../../src/shared/types'
  * The reader renders pages with a surface and a page index; ink is attached per page. If
  * the page index were read wrong, a scroll would show the same stroke on a different page.
  */
+/**
+ * The real markup: the page index is on a wrapper, and the surface is a child of it.
+ * Putting both on one element would hide the bug that made the pen inert.
+ */
 function surface(host: HTMLElement, index: number): HTMLDivElement {
+  const wrapper = document.createElement('div')
+  wrapper.setAttribute('data-docx-page-wrapper', 'true')
+  wrapper.dataset.docxPageIndex = String(index)
   const page = document.createElement('div')
-  page.setAttribute('data-docx-page-surface', '')
-  page.dataset.docxPageIndex = String(index)
+  page.setAttribute('data-docx-page-surface', 'true')
   Object.defineProperty(page, 'clientWidth', { value: 600, configurable: true })
   Object.defineProperty(page, 'clientHeight', { value: 800, configurable: true })
-  host.append(page)
+  wrapper.append(page)
+  host.append(wrapper)
   return page
 }
 

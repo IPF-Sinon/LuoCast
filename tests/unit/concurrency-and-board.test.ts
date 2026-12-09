@@ -38,9 +38,10 @@ describe('clearing annotations in the reading column', () => {
   it('acts on the board when the board is open', () => {
     // Undo and clear both used to write the page's ink while the board was on screen.
     expect(reader).toContain('if (boardOpen) {')
-    expect(reader).toContain('setBoardStrokes((prev) => prev.slice(0, -1))')
-    expect(reader).toContain('setBoardStrokes([])')
-    expect(reader).toContain('canUndo={boardOpen ? boardStrokes.length > 0 : currentStrokes.length > 0}')
+    // Undo and clear both restore from a recorded history, so a clear can be taken back.
+    expect(reader).toContain('const previous = boardPast.current.pop()')
+    expect(reader).toContain('boardPast.current.push(prev)')
+    expect(reader).toContain('canUndo={boardOpen ? boardPast.current.length > 0 : currentStrokes.length > 0}')
   })
 
   it('lets Word pages take ink', () => {
