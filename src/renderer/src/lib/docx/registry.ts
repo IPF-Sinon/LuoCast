@@ -98,6 +98,12 @@ export function parseDocx(
     const bytes = await readDeckBytes(api, deckId)
     if (!bytes) return null
     try {
+      // Yield once before the parse so the "正在解析文档结构…" the caller just wrote is
+      // actually on screen. Without this the whole parse ran inside the same task that set
+      // the message, and the window showed the previous frame until it finished — which is
+      // exactly the "the window is fullscreen but nothing changes until the DOCX is parsed"
+      // report.
+      await yieldToPaint()
       return await parseDocxForViewer(bytes, {
         // The package's import worker is a separate script; a desktop webview served
         // from tauri:// may refuse it. Parsing once on the main thread keeps the
@@ -143,15 +149,28 @@ export function preparedDocx(deckId: string): PreparedDocx | null {
  * Page count comes from the engine's own pagination pass (the same one the
  * thumbnail renderer uses), not from a count guessed out of explicit page breaks.
  */
-export function prepareDocx(deckId: string, api: DocxSource): Promise<PreparedDocx | null> {
+export function prepareDocx(
+  deckId: string,
+  api: DocxSource,
+  /**
+   * Told which phase is starting, so the caller can put something on screen.
+   *
+   * Neither phase can report a fraction — the parser is one WASM call and the layout pass
+   * is one synchronous sweep — but "which of the two is happening" is still the difference
+   * between a window that looks frozen and one that explains itself.
+   */
+  onStage?: (stage: 'parse' | 'layout') => void
+): Promise<PreparedDocx | null> {
   const cached = prepareWork.get(deckId)
   if (cached) return cached
+  onStage?.('parse')
   const work = parseDocx(deckId, api)
     .then(async (parsed) => {
       if (!parsed) return null
       // Pagination is one long synchronous pass on the main thread. Let the frame paint
-      // first, so the window shows "正在解析文档…" instead of a frozen blank page while
+      // first, so the window shows what it is doing instead of a frozen blank page while
       // it runs — the same wait, but explained.
+      onStage?.('layout')
       await yieldToPaint()
       return describe(deckId, parsed)
     })

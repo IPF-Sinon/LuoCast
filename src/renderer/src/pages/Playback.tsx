@@ -1400,8 +1400,10 @@ export default function PlaybackPage() {
           onWheel={onStageWheel}
           onContextMenu={onStageContextMenu}
           onPointerDown={() => {
-            // The same rule as the column: a stroke starting puts the ball away.
-            if (tool === 'pen' || tool === 'eraser') collapseBall()
+            // A press on the slide only closes a settings panel. It used to fold the whole
+            // ball whenever a pen was selected, so the arc vanished while the presenter was
+            // still choosing a colour and had to reopen it for every change.
+            if (popover) setPopover(null)
           }}
           onMouseMove={() => pokeChrome()}
           role="presentation"

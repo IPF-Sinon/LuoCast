@@ -74,7 +74,13 @@ export function DocxPageInk(props: DocxPageInkProps): ReactElement | null {
         // the reader scrolls, and a canvas created after the last tool change used to stay
         // inert: you could not draw on a page that had just scrolled into view.
         canvas.style.pointerEvents = latest.current.drawing ? 'auto' : 'none'
-        canvas.style.cursor = latest.current.drawing ? 'crosshair' : ''
+        // The eraser draws its own ring, so the browser cursor must not compete with it:
+        // a crosshair sat in the middle of the ring and read as "still the pen".
+        canvas.style.cursor = latest.current.drawing
+          ? latest.current.tool === 'eraser'
+            ? 'none'
+            : 'crosshair'
+          : ''
         canvas.style.touchAction = 'none'
         surface.append(canvas)
         layer = { canvas, page, width: 0, height: 0 }
@@ -103,7 +109,11 @@ export function DocxPageInk(props: DocxPageInkProps): ReactElement | null {
         const layer = prepare(surface)
         if (layer) {
           layer.canvas.style.pointerEvents = latest.current.drawing ? 'auto' : 'none'
-          layer.canvas.style.cursor = latest.current.drawing ? 'crosshair' : ''
+          layer.canvas.style.cursor = latest.current.drawing
+            ? latest.current.tool === 'eraser'
+              ? 'none'
+              : 'crosshair'
+            : ''
           repaint(layer)
         }
       }
@@ -137,9 +147,9 @@ export function DocxPageInk(props: DocxPageInkProps): ReactElement | null {
     for (const layer of layers.current.values()) {
       paintStrokes(layer.canvas, [...props.strokesOf(layer.page)], dprOf())
       layer.canvas.style.pointerEvents = props.drawing ? 'auto' : 'none'
-      layer.canvas.style.cursor = props.drawing ? 'crosshair' : ''
+      layer.canvas.style.cursor = props.drawing ? (props.tool === 'eraser' ? 'none' : 'crosshair') : ''
     }
-  }, [props.strokesOf, props.drawing, host])
+  }, [props.strokesOf, props.drawing, props.tool, host])
 
   useEffect(() => {
     if (!host) return

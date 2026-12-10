@@ -419,11 +419,28 @@ export default function PreviewPage({ active = true }: { active?: boolean }) {
             // Publish the deck id before the long pagination pass, so the reading view can
             // be opened straight away ("边查看边解析") instead of waiting for the count.
             update(tabId, { engineMode: 'native-pptx', deckId: native.deckId })
+            // Reading the bytes is measurable, so it gets a real fraction; parsing is one
+            // WASM call with no progress API, so it gets an honest indeterminate bar and a
+            // sentence rather than a frozen window with nothing on it.
+            const sizeMb = native.sourceBytes > 0 ? (native.sourceBytes / (1024 * 1024)).toFixed(1) + ' MB' : ''
             update(tabId, {
-              progressMessage: '正在解析并分页…（篇幅长时需要几秒）',
-              progressRatio: null
+              progressMessage: sizeMb ? '正在读取文档 ' + sizeMb : '正在读取文档',
+              progressRatio: 0
             })
-            const docx = await prepareDocx(native.deckId, platform())
+            const docx = await prepareDocx(native.deckId, platform(), (stage) => {
+              if (token !== openTokens.current[tabId]) return
+              if (stage === 'parse') {
+                update(tabId, {
+                  progressMessage: '正在解析文档结构…' + (sizeMb ? '（' + sizeMb + '）' : ''),
+                  progressRatio: null
+                })
+              } else {
+                update(tabId, {
+                  progressMessage: '正在排版分页…' + (sizeMb ? '（' + sizeMb + '）' : ''),
+                  progressRatio: null
+                })
+              }
+            })
             if (token !== openTokens.current[tabId]) return
             if (docx) {
               update(tabId, {
