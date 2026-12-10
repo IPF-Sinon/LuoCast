@@ -91,8 +91,12 @@ export const useAppStore = create<AppState>((set, get) => ({
     }
     const tabId = 'tab-' + ++tabSeq
     const tab = emptyTab({ tabId, filePath: '', kind: 'home', title: '新标签页', status: 'ready' })
-    // The home tab sits first, where a browser puts it, so documents keep their order.
-    set((state) => ({ tabs: [tab, ...state.tabs], activeTabId: tabId }))
+    // A new tab is appended at the right, like every other tab is.
+    //
+    // It used to be prepended "where a browser puts it", which put the new page to the LEFT
+    // of every document already open — the reported behaviour. Documents keep their order
+    // either way, so there is nothing to preserve by putting it first.
+    set((state) => ({ tabs: [...state.tabs, tab], activeTabId: tabId }))
     return tabId
   },
 

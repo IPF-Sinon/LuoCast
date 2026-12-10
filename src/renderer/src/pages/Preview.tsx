@@ -15,6 +15,7 @@ import { SheetView } from '../components/SheetView'
 import { ThumbRail } from '../components/ThumbRail'
 import { SlideStage } from '../components/SlideStage'
 import { PptxSlideView } from '../components/PptxSlideView'
+import { PreviewInk } from '../components/PreviewInk'
 import { TabBar } from '../components/TabBar'
 import { ChevronDown, ChevronUp, Folder, Play } from '../components/icons'
 import { SettingsSheet } from '../components/Sheets'
@@ -1219,16 +1220,29 @@ export default function PreviewPage({ active = true }: { active?: boolean }) {
                 onDoubleClick={() => void startShow()}
               />
             ) : isNative && currentSlide ? (
-              <PptxSlideView
-                slide={currentSlide}
-                step={0}
-                showAll
-                fit
-                presentation={tab.pptxParsed ?? undefined}
-                timing={tab.pptxTiming ?? undefined}
-                highlights={tab?.pptxHighlights ?? undefined}
-                onDoubleClick={() => void startShow()}
-              />
+              // Annotations are part of what the page shows, so the preview draws them the
+              // same way the show does. They used to be passed only to a spreadsheet, so a
+              // deck's ink was visible during the show and gone the moment you came back.
+              <div className="preview-page-frame">
+                <PptxSlideView
+                  slide={currentSlide}
+                  step={0}
+                  showAll
+                  fit
+                  presentation={tab.pptxParsed ?? undefined}
+                  timing={tab.pptxTiming ?? undefined}
+                  highlights={tab?.pptxHighlights ?? undefined}
+                  onDoubleClick={() => void startShow()}
+                />
+                {/* Ink is stored as a fraction of the page, so the overlay only has to be
+                    the same shape as the page; its own canvas size is what the fractions
+                    are measured against. Drawing it here is what makes a deck's
+                    annotations survive leaving the show. */}
+                <PreviewInk
+                  ratio={stageRatio}
+                  strokes={tab.ink.find((page) => page.pageIndex === pageIndex)?.strokes ?? []}
+                />
+              </div>
             ) : tab.pdfDoc ? (
               <SlideStage
                 doc={tab.pdfDoc}
@@ -1426,13 +1440,19 @@ export default function PreviewPage({ active = true }: { active?: boolean }) {
             <button
               type="button"
               className={
-                startMode === 'prefer-here' ? 'btn btn-primary btn-play' : 'btn'
+                // here-only means this is the ONLY way to start a show, so it must look
+                // like the primary action. It was styled as a secondary button and lost its
+                // icon, which read as "disabled" beside a highlighted alternative that was
+                // not even on screen.
+                startMode === 'here-only' || startMode === 'prefer-here'
+                  ? 'btn btn-primary btn-play'
+                  : 'btn'
               }
               disabled={!tab || tab.status !== 'ready'}
               onClick={() => void startShow(false)}
               data-testid="start-here"
             >
-              {startMode === 'prefer-here' ? <Play size={15} /> : null}
+              {startMode === 'here-only' || startMode === 'prefer-here' ? <Play size={15} /> : null}
               {zh.preview.startFromHere}
             </button>
           ) : null}

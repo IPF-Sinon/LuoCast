@@ -17,7 +17,10 @@ use std::time::Duration;
 
 use tauri::{AppHandle, LogicalPosition, LogicalSize, WebviewWindow};
 
-use crate::types::{WindowState, MIN_WINDOW_HEIGHT, MIN_WINDOW_WIDTH};
+use crate::types::{
+    FixedWindowSize, WindowState, DEFAULT_WINDOW_HEIGHT, DEFAULT_WINDOW_WIDTH, MIN_WINDOW_HEIGHT,
+    MIN_WINDOW_WIDTH,
+};
 
 /// How long the window has to sit still before its geometry is written.
 ///
@@ -63,9 +66,34 @@ pub fn resume() {
     SUSPENDED.store(false, Ordering::SeqCst);
 }
 
+/// Set while the app itself is setting the window's size.
+///
+/// Distinct from SUSPENDED on purpose: SUSPENDED exists for fullscreen transitions and marks
+/// FULLSCREEN_SEEN as a side effect, which would corrupt the flush preference if it were reused
+/// for an ordinary resize. This flag only means "the size the window is reporting right now was
+/// chosen by the app, not by the user".
+static APPLYING: AtomicBool = AtomicBool::new(false);
+
+/// How long the window manager needs before the events describing an app-chosen resize have
+/// all arrived. Shorter than WRITE_DELAY: this is about ignoring events, not debouncing writes.
+const APPLY_SETTLE: Duration = Duration::from_millis(250);
+
+/// Whether the app is currently imposing a size of its own.
+pub fn is_applying() -> bool {
+    APPLYING.load(Ordering::SeqCst)
+}
+
 /// Whether geometry recording is currently suspended.
 pub fn is_suspended() -> bool {
-    SUSPENDED.load(Ordering::SeqCst)
+    SUSPENDED.load(Ordering::SeqCst) || APPLYING.load(Ordering::SeqCst)
+}
+
+/// Clear the app-applied flag once the resize it caused has finished being reported.
+fn settle_application() {
+    std::thread::spawn(|| {
+        std::thread::sleep(APPLY_SETTLE);
+        APPLYING.store(false, Ordering::SeqCst);
+    });
 }
 
 /// The last geometry worth saving. Held here so the delayed write does not have to ask the
@@ -373,53 +401,257 @@ pub fn flush(app: &AppHandle) {
     crate::settings::save(app, patch);
 }
 
+/// The fixed size this launch is pinned to, if any.
+///
+/// Held here rather than read from settings inside every window event: a resize produces a
+/// burst of events, and loading the settings file once per event would be a disk read per
+/// frame. Seeded at startup and updated whenever the settings are saved.
+static FIXED_SIZE: Mutex<Option<FixedWindowSize>> = Mutex::new(None);
+
+/// Remember the fixed-window preference for the window event handler.
+pub fn set_fixed_size(fixed: FixedWindowSize) {
+    if let Ok(mut slot) = FIXED_SIZE.lock() {
+        *slot = Some(fixed);
+    }
+}
+
+/// The fixed-window preference last seen, defaulting to off.
+pub fn fixed_size() -> FixedWindowSize {
+    FIXED_SIZE
+        .lock()
+        .ok()
+        .and_then(|slot| *slot)
+        .unwrap_or_default()
+}
+
+/// Where a launch's geometry came from.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum GeometrySource {
+    Fixed,
+    Remembered,
+    Default,
+}
+
+/// The geometry a launch should open with, and the reason.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct StartupGeometry {
+    pub width: u32,
+    pub height: u32,
+    pub x: Option<i32>,
+    pub y: Option<i32>,
+    pub maximized: bool,
+    pub source: GeometrySource,
+}
+
+/// Decide what geometry a launch should use.
+///
+/// A fixed size beats the remembered size: it is a statement about how the window should
+/// always be, so reopening at whatever size it happened to be closed at would be obeying the
+/// weaker preference. The remembered position is still used when remembering is on, because a
+/// fixed size says nothing about where the window belongs.
+///
+/// A pure function so the precedence can be tested without a window.
+pub fn resolve_startup_geometry(
+    remember: bool,
+    saved: &WindowState,
+    fixed: FixedWindowSize,
+) -> StartupGeometry {
+    let fixed = fixed.clamped();
+    if fixed.enabled {
+        let (x, y) = if remember {
+            (saved.x, saved.y)
+        } else {
+            (None, None)
+        };
+        return StartupGeometry {
+            width: fixed.width,
+            height: fixed.height,
+            x,
+            y,
+            maximized: false,
+            source: GeometrySource::Fixed,
+        };
+    }
+    if remember {
+        return StartupGeometry {
+            width: saved.width.max(MIN_WINDOW_WIDTH),
+            height: saved.height.max(MIN_WINDOW_HEIGHT),
+            x: saved.x,
+            y: saved.y,
+            maximized: saved.maximized,
+            source: GeometrySource::Remembered,
+        };
+    }
+    StartupGeometry {
+        width: DEFAULT_WINDOW_WIDTH,
+        height: DEFAULT_WINDOW_HEIGHT,
+        x: None,
+        y: None,
+        maximized: false,
+        source: GeometrySource::Default,
+    }
+}
+
+/// Whether the window has just come back from being minimized.
+///
+/// Pure so the transition can be tested: the window itself cannot be faked here, but the rule
+/// that decides when to reapply a fixed size can.
+pub fn restored_from_minimized(was_minimized: bool, is_minimized: bool) -> bool {
+    was_minimized && !is_minimized
+}
+
+/// Set when the window was minimized as of the last geometry event.
+static MINIMIZED: AtomicBool = AtomicBool::new(false);
+
+/// Note the window's minimized state; true when this event reports a restore.
+pub fn note_minimized(is_minimized: bool) -> bool {
+    let was = MINIMIZED.swap(is_minimized, Ordering::SeqCst);
+    restored_from_minimized(was, is_minimized)
+}
+
+/// Whether restoring the window from minimized should put the fixed size back.
+///
+/// Pure, so the rule can be tested without a window: it is the difference between an option
+/// that works and one that silently does nothing.
+pub fn should_reapply_on_unminimize(fixed: FixedWindowSize, restored: bool) -> bool {
+    let fixed = fixed.clamped();
+    restored && fixed.enabled && fixed.apply_on_unminimize
+}
+
+/// Put the fixed size back after the window is restored from minimized.
+///
+/// Minimizing and restoring lets the window manager choose the restored size, which is not
+/// necessarily the fixed size the user asked for. This only runs when the preference says so,
+/// so someone who wants to resize freely after restoring is not fought.
+pub fn reapply_fixed_on_unminimize(window: &WebviewWindow) {
+    let fixed = fixed_size().clamped();
+    if !should_reapply_on_unminimize(fixed, true) {
+        return;
+    }
+    crate::logln!("[window] reapplying fixed size {}x{} after restore", fixed.width, fixed.height);
+    apply_geometry(
+        window,
+        &StartupGeometry {
+            width: fixed.width,
+            height: fixed.height,
+            x: None,
+            y: None,
+            maximized: false,
+            source: GeometrySource::Fixed,
+        },
+    );
+}
+
+/// Apply a geometry the app chose, without recording the events it causes as user choices.
+fn apply_geometry(window: &WebviewWindow, geometry: &StartupGeometry) {
+    APPLYING.store(true, Ordering::SeqCst);
+    if let (Some(x), Some(y)) = (geometry.x, geometry.y) {
+        if is_on_some_monitor(window, x, y, geometry.width, geometry.height) {
+            let _ = window.set_position(LogicalPosition::new(x, y));
+        }
+    }
+    let _ = window.set_size(LogicalSize::new(geometry.width, geometry.height));
+    if geometry.maximized {
+        let _ = window.maximize();
+    } else if window.is_maximized().unwrap_or(false) {
+        let _ = window.unmaximize();
+    }
+    settle_application();
+}
+
+/// Impose a fixed size right away, for the settings sheet.
+///
+/// Returns whether anything was applied. A fullscreen or minimized window is left alone: the
+/// size it reports then is not the window it will come back as, and resizing it would fight the
+/// mode the user chose.
+pub fn apply_fixed_now(window: &WebviewWindow, fixed: FixedWindowSize) -> bool {
+    let Some((width, height)) = fixed.clamped().size() else {
+        return false;
+    };
+    if window.is_fullscreen().unwrap_or(false) || window.is_minimized().unwrap_or(false) {
+        return false;
+    }
+    crate::logln!("[window] applying fixed size {}x{} now", width, height);
+    apply_geometry(
+        window,
+        &StartupGeometry {
+            width,
+            height,
+            x: None,
+            y: None,
+            maximized: false,
+            source: GeometrySource::Fixed,
+        },
+    );
+    true
+}
+
+/// Record the geometry again once an app-applied resize has settled.
+///
+/// The settle in apply_geometry clears the flag; this waits a little longer so the write lands
+/// after that, and stores the size the window actually has so the remembered value does not go
+/// stale.
+pub fn resume_after_apply(app: &AppHandle) {
+    let handle = app.clone();
+    std::thread::spawn(move || {
+        std::thread::sleep(APPLY_SETTLE + Duration::from_millis(20));
+        let Some(window) = handle.get_webview_window("main") else {
+            return;
+        };
+        remember(&window);
+        schedule_save(&handle);
+    });
+}
+
 /// Put the window back where it was.
 ///
 /// Called before the window is shown, so the user never sees it appear in one place and jump
 /// to another.
-pub fn restore(window: &WebviewWindow, saved: &WindowState) {
-    let (width, height) = fit_to_monitor(
-        window,
-        saved.x,
-        saved.y,
-        saved.width.max(MIN_WINDOW_WIDTH),
-        saved.height.max(MIN_WINDOW_HEIGHT),
-    );
-
-    // Logical, matching tauri.conf.json and matching what `remember` writes. Restoring a
-    // physical size here was the other half of the startup jump: the config declares 1100
-    // logical, then this set 1100 physical, which is 733 logical at 150%. The window appeared
-    // at one size and snapped to another.
+pub fn restore(window: &WebviewWindow, geometry: &StartupGeometry) {
+    // A remembered size is a guess about a display that may have changed since, so it is
+    // pulled back onto the monitor it lands on. A fixed size is a decision, so it is applied
+    // as-is: clamping it to the current screen would let the app silently disobey the setting.
     //
-    // Only apply a position that still lands on a monitor. A saved position is a guess about
-    // hardware that may have changed since; the size is not.
+    // Logical throughout, matching tauri.conf.json and matching what `remember` writes.
+    // Restoring a physical size here was half of the old startup jump: the config declares the
+    // size in logical pixels, then this set the same number as physical, which is smaller at
+    // any scale above 100%.
+    let (width, height) = match geometry.source {
+        GeometrySource::Remembered => fit_to_monitor(
+            window,
+            geometry.x,
+            geometry.y,
+            geometry.width.max(MIN_WINDOW_WIDTH),
+            geometry.height.max(MIN_WINDOW_HEIGHT),
+        ),
+        _ => (geometry.width, geometry.height),
+    };
     crate::logln!(
-        "[window] restoring {}x{} at ({:?}, {:?}) maximized={}",
+        "[window] restoring {}x{} at ({:?}, {:?}) maximized={} source={:?}",
         width,
         height,
-        saved.x,
-        saved.y,
-        saved.maximized
+        geometry.x,
+        geometry.y,
+        geometry.maximized,
+        geometry.source
     );
-    if let (Some(x), Some(y)) = (saved.x, saved.y) {
-        if is_on_some_monitor(window, x, y, width, height) {
-            let _ = window.set_position(LogicalPosition::new(x, y));
-        }
-    }
-    let _ = window.set_size(LogicalSize::new(width, height));
-
-    if saved.maximized {
-        let _ = window.maximize();
-    }
+    apply_geometry(
+        window,
+        &StartupGeometry {
+            width,
+            height,
+            ..*geometry
+        },
+    );
 
     // Seed the remembered value, so a maximized launch does not forget the smaller size the
     // window had before it was maximized.
     store(WindowState {
         width,
         height,
-        x: saved.x,
-        y: saved.y,
-        maximized: saved.maximized,
+        x: geometry.x,
+        y: geometry.y,
+        maximized: geometry.maximized,
     });
 }
 
@@ -432,17 +664,28 @@ pub fn reset(window: &WebviewWindow) -> Result<(), String> {
     if window.is_fullscreen().unwrap_or(false) {
         return Err("请先退出全屏再还原窗口大小".into());
     }
-    let width = crate::types::DEFAULT_WINDOW_WIDTH;
-    let height = crate::types::DEFAULT_WINDOW_HEIGHT;
+    // A fixed size is what "reset" means when it is on: it is the size the user asked the app
+    // to always be, so the escape hatch goes there rather than to the factory default.
+    let fixed = fixed_size().clamped();
+    let (width, height) = match fixed.size() {
+        Some(size) => size,
+        None => (DEFAULT_WINDOW_WIDTH, DEFAULT_WINDOW_HEIGHT),
+    };
+    APPLYING.store(true, Ordering::SeqCst);
     if window.is_maximized().unwrap_or(false) {
         let _ = window.unmaximize();
     }
-    window
+    let sized = window
         .set_size(LogicalSize::new(width, height))
-        .map_err(|e| e.to_string())?;
+        .map_err(|e| e.to_string());
+    if let Err(message) = sized {
+        APPLYING.store(false, Ordering::SeqCst);
+        return Err(message);
+    }
     // Centred rather than put back at the old position: the old position is as likely to be
     // the problem as the size.
     let _ = window.center();
+    settle_application();
     let (x, y) = window
         .outer_position()
         .ok()
@@ -524,4 +767,118 @@ pub fn overlaps(
     // A window counts as reachable when its title bar area is on the monitor: that is what
     // the user sees, and what they need in order to drag it back.
     x + 80 > left && x < right && y + 40 > top && y < bottom
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn fixed(width: u32, height: u32) -> FixedWindowSize {
+        FixedWindowSize {
+            enabled: true,
+            width,
+            height,
+            apply_on_unminimize: false,
+        }
+    }
+
+    #[test]
+    fn a_fixed_size_beats_the_remembered_size() {
+        // The precedence the feature exists for: the window must reopen at the fixed size even
+        // though a larger remembered size is on file.
+        let saved = WindowState {
+            width: 1600,
+            height: 900,
+            x: Some(120),
+            y: Some(80),
+            maximized: true,
+        };
+        let geometry = resolve_startup_geometry(true, &saved, fixed(660, 432));
+        assert_eq!(geometry.width, 660);
+        assert_eq!(geometry.height, 432);
+        // The position is still the remembered one: a fixed size says nothing about where.
+        assert_eq!(geometry.x, Some(120));
+        assert_eq!(geometry.y, Some(80));
+        // And a maximized window would contradict a fixed size, so it must not come back
+        // maximized.
+        assert!(!geometry.maximized);
+        assert_eq!(geometry.source, GeometrySource::Fixed);
+    }
+
+    #[test]
+    fn without_a_fixed_size_the_remembered_size_is_used() {
+        let saved = WindowState {
+            width: 1200,
+            height: 800,
+            x: Some(10),
+            y: Some(20),
+            maximized: false,
+        };
+        let geometry = resolve_startup_geometry(true, &saved, FixedWindowSize::default());
+        assert_eq!((geometry.width, geometry.height), (1200, 800));
+        assert_eq!(geometry.source, GeometrySource::Remembered);
+    }
+
+    #[test]
+    fn without_remembering_the_default_size_is_used() {
+        let saved = WindowState {
+            width: 1200,
+            height: 800,
+            x: Some(10),
+            y: Some(20),
+            maximized: true,
+        };
+        let geometry = resolve_startup_geometry(false, &saved, FixedWindowSize::default());
+        assert_eq!((geometry.width, geometry.height), (DEFAULT_WINDOW_WIDTH, DEFAULT_WINDOW_HEIGHT));
+        assert_eq!(geometry.x, None);
+        assert!(!geometry.maximized);
+        assert_eq!(geometry.source, GeometrySource::Default);
+    }
+
+    #[test]
+    fn a_fixed_size_is_clamped_before_it_is_applied() {
+        let saved = WindowState::default();
+        let tiny = resolve_startup_geometry(true, &saved, fixed(10, 10));
+        assert_eq!((tiny.width, tiny.height), (MIN_WINDOW_WIDTH, MIN_WINDOW_HEIGHT));
+        let huge = resolve_startup_geometry(true, &saved, fixed(99999, 99999));
+        assert_eq!((huge.width, huge.height), (crate::types::MAX_FIXED_WINDOW_SIZE, crate::types::MAX_FIXED_WINDOW_SIZE));
+    }
+
+    #[test]
+    fn a_remembered_size_below_the_floor_is_raised_to_it() {
+        let saved = WindowState {
+            width: 10,
+            height: 10,
+            x: None,
+            y: None,
+            maximized: false,
+        };
+        let geometry = resolve_startup_geometry(true, &saved, FixedWindowSize::default());
+        assert_eq!((geometry.width, geometry.height), (MIN_WINDOW_WIDTH, MIN_WINDOW_HEIGHT));
+    }
+
+    #[test]
+    fn a_restore_from_minimized_is_detected_only_on_the_transition() {
+        // The window reports minimized for every event while it is minimized; only the first
+        // event after the restore is the one that has to put the fixed size back.
+        assert!(restored_from_minimized(true, false));
+        assert!(!restored_from_minimized(false, false));
+        assert!(!restored_from_minimized(true, true));
+        assert!(!restored_from_minimized(false, true));
+    }
+
+    #[test]
+    fn the_fixed_size_is_reapplied_after_restore_only_when_asked() {
+        // Off by default: minimizing is often a deliberate "get out of the way", and a window
+        // that fights the restore is worse than one that keeps whatever size it had.
+        let mut pref = fixed(660, 432);
+        assert!(!should_reapply_on_unminimize(pref, true));
+        pref.apply_on_unminimize = true;
+        assert!(should_reapply_on_unminimize(pref, true));
+        // Never when the window was not restored from minimized.
+        assert!(!should_reapply_on_unminimize(pref, false));
+        // Never when the fixed size is off, whatever the flag says.
+        pref.enabled = false;
+        assert!(!should_reapply_on_unminimize(pref, true));
+    }
 }

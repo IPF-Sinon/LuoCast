@@ -159,6 +159,11 @@ pub fn apply_patch(current: &mut AppSettings, patch: SettingsPatch) {
     if let Some(v) = patch.window {
         current.window = v;
     }
+    if let Some(v) = patch.fixed_window_size {
+        // Clamped, not rejected, for the same reason the opacities are: a value outside the
+        // range is a field that went wrong, and the honest repair is the nearest usable size.
+        current.fixed_window_size = v.clamped();
+    }
 }
 
 /// Read settings from arbitrary JSON, keeping a default for anything unusable.
@@ -293,6 +298,9 @@ pub fn parse_settings(value: &serde_json::Value) -> AppSettings {
     if let Some(window) = value.get("window") {
         out.window = parse_window(window);
     }
+    if let Some(fixed) = value.get("fixedWindowSize") {
+        out.fixed_window_size = parse_fixed_window_size(fixed);
+    }
     if let Some(v) = value.get("themeColor").and_then(|v| v.as_str()) {
         // Anything that is not a colour would be written into a CSS variable and break the
         // whole palette, so an unusable value keeps the default instead.
@@ -347,6 +355,29 @@ fn is_css_colour(value: &str) -> bool {
         && !v.contains(';')
         && !v.contains('}')
         && !v.contains('{')
+}
+
+/// Read the fixed-window preference, keeping a default for anything unusable.
+///
+/// Per field, like everything else here: a bad width must not discard a good height, and a
+/// file written by a newer build must not stop this one from starting.
+fn parse_fixed_window_size(value: &serde_json::Value) -> crate::types::FixedWindowSize {
+    let mut out = crate::types::FixedWindowSize::default();
+    if let Some(v) = value.get("enabled").and_then(|v| v.as_bool()) {
+        out.enabled = v;
+    }
+    if let Some(v) = value.get("applyOnUnminimize").and_then(|v| v.as_bool()) {
+        out.apply_on_unminimize = v;
+    }
+    if let Some(v) = value.get("width").and_then(|v| v.as_u64()) {
+        out.width = (v.min(u32::MAX as u64) as u32)
+            .clamp(crate::types::MIN_WINDOW_WIDTH, crate::types::MAX_FIXED_WINDOW_SIZE);
+    }
+    if let Some(v) = value.get("height").and_then(|v| v.as_u64()) {
+        out.height = (v.min(u32::MAX as u64) as u32)
+            .clamp(crate::types::MIN_WINDOW_HEIGHT, crate::types::MAX_FIXED_WINDOW_SIZE);
+    }
+    out
 }
 
 /// Read the saved window geometry, rejecting anything that would open an unusable window.
@@ -734,5 +765,79 @@ mod tests {
         assert!(!crate::types::AppSettings::default().autostart);
         assert!(!parse_settings(&serde_json::json!({})).autostart);
         assert!(parse_settings(&serde_json::json!({ "autostart": true })).autostart);
+    }
+
+    #[test]
+    fn a_fixed_window_size_is_off_until_a_file_says_otherwise() {
+        // An older file has no opinion, so it must keep opening at the remembered size.
+        let older = parse_settings(&serde_json::json!({ "cacheBudgetMb": 512 }));
+        assert!(!older.fixed_window_size.enabled);
+        assert_eq!(older.fixed_window_size.width, crate::types::DEFAULT_WINDOW_WIDTH);
+        assert_eq!(older.fixed_window_size.height, crate::types::DEFAULT_WINDOW_HEIGHT);
+        assert!(!older.fixed_window_size.apply_on_unminimize);
+    }
+
+    #[test]
+    fn a_fixed_window_size_is_read_from_camel_case() {
+        let settings = parse_settings(&serde_json::json!({
+            "fixedWindowSize": {
+                "enabled": true,
+                "width": 800,
+                "height": 600,
+                "applyOnUnminimize": true
+            }
+        }));
+        assert!(settings.fixed_window_size.enabled);
+        assert_eq!(settings.fixed_window_size.width, 800);
+        assert_eq!(settings.fixed_window_size.height, 600);
+        assert!(settings.fixed_window_size.apply_on_unminimize);
+    }
+
+    #[test]
+    fn a_fixed_window_size_is_clamped_when_it_is_read() {
+        // A hand-edited file cannot put the window below the floor or past the sanity bound.
+        let tiny = parse_settings(&serde_json::json!({
+            "fixedWindowSize": { "enabled": true, "width": 10, "height": 10 }
+        }));
+        assert_eq!(tiny.fixed_window_size.width, crate::types::MIN_WINDOW_WIDTH);
+        assert_eq!(tiny.fixed_window_size.height, crate::types::MIN_WINDOW_HEIGHT);
+
+        let huge = parse_settings(&serde_json::json!({
+            "fixedWindowSize": { "enabled": true, "width": 99999, "height": 99999 }
+        }));
+        assert_eq!(huge.fixed_window_size.width, crate::types::MAX_FIXED_WINDOW_SIZE);
+        assert_eq!(huge.fixed_window_size.height, crate::types::MAX_FIXED_WINDOW_SIZE);
+    }
+
+    #[test]
+    fn a_bad_fixed_window_field_does_not_discard_the_good_ones() {
+        // Same per-field rule as every other object here.
+        let settings = parse_settings(&serde_json::json!({
+            "fixedWindowSize": { "enabled": true, "width": "wide", "height": 500 }
+        }));
+        assert!(settings.fixed_window_size.enabled);
+        assert_eq!(settings.fixed_window_size.width, crate::types::DEFAULT_WINDOW_WIDTH);
+        assert_eq!(settings.fixed_window_size.height, 500);
+    }
+
+    #[test]
+    fn a_patch_clamps_the_fixed_window_size_it_carries() {
+        let mut settings = AppSettings::default();
+        apply_patch(
+            &mut settings,
+            SettingsPatch {
+                fixed_window_size: Some(crate::types::FixedWindowSize {
+                    enabled: true,
+                    width: 0,
+                    height: 0,
+                    apply_on_unminimize: true,
+                }),
+                ..Default::default()
+            },
+        );
+        assert!(settings.fixed_window_size.enabled);
+        assert_eq!(settings.fixed_window_size.width, crate::types::MIN_WINDOW_WIDTH);
+        assert_eq!(settings.fixed_window_size.height, crate::types::MIN_WINDOW_HEIGHT);
+        assert!(settings.fixed_window_size.apply_on_unminimize);
     }
 }

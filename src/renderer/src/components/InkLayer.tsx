@@ -1,7 +1,14 @@
 import { useEffect, useRef, useState } from 'react'
 import type { PointerEvent as ReactPointerEvent } from 'react'
 import type { InkStroke } from '@shared/types'
-import { drawStroke, paintStrokes, sizeCanvasToBox } from '../lib/stroke-canvas'
+import {
+  appendStrokePoint,
+  drawStroke,
+  lastStrokeSegment,
+  paintStrokes,
+  settleStrokeWidths,
+  sizeCanvasToBox
+} from '../lib/stroke-canvas'
 import {
   LATE_PALM_FRAMES,
   MULTI_TOUCH_PALM,
@@ -112,7 +119,16 @@ export function InkLayer(props: InkLayerProps) {
    * the two paths produce the same stroke rather than two subtly different ones.
    */
   const beginErase = (pointerId: number, x: number, y: number, widthPx: number): void => {
-    const stroke: InkStroke = { tool: 'eraser', color: props.color, width: widthPx, points: [x, y] }
+    // The first sample carries its own width so the stroke is aligned for per-point
+    // widths from the very first move, and a single tap still leaves a dot of the right
+    // size (drawStroke stamps the first point with the width recorded here).
+    const stroke: InkStroke = {
+      tool: 'eraser',
+      color: props.color,
+      width: widthPx,
+      pointWidths: [widthPx],
+      points: [x, y]
+    }
     strokes.current.begin(pointerId, stroke)
     const canvas = canvasRef.current
     const ctx = canvas?.getContext('2d')
@@ -214,14 +230,18 @@ export function InkLayer(props: InkLayerProps) {
     const palmNow = strokes.current.isPalm(pointerId)
 
     // While erasing with a palm, the width follows the contact: a hand does not keep the
-    // same area as it moves, and a fixed width would either leave marks or take too much.
+    // same area as it moves, so every sample records the width it was taken at. The
+    // stroke's own width stays the widest contact ever seen, which is now only a fallback:
+    // a reader that understands one width (an older build, or ink saved before per-point
+    // widths) still covers the whole swipe instead of narrowing it and reviving the edges.
+    // The repaint itself uses the per-point widths, so nothing overflows when the hand
+    // shrinks and nothing comes back.
+    let sampleWidth: number | null = null
     if (palmNow) {
       const width = palmEraseWidth(contact)
       const active = strokes.current.get(pointerId)
-      // Only ever grow. The contact shrinks as the hand rolls off the screen, and taking the
-      // smaller value on the last frame saved a narrower stroke than the one that was drawn
-      // — so a repaint brought the erased edges back.
       if (active) active.width = Math.max(active.width, width)
+      sampleWidth = width
       setCue({ x: event.clientX, y: event.clientY, size: width })
     } else if (props.tool === 'eraser' && props.drawing) {
       // The ordinary eraser gets the same ring, at the size it actually removes.
@@ -235,24 +255,21 @@ export function InkLayer(props: InkLayerProps) {
     const [x, y] = pointOf(event)
     // Push in place: rebuilding the array on every pointermove is quadratic in
     // stroke length and shows up as GC stutter on long annotations.
-    const before = stroke.points.length
-    stroke.points.push(x, y)
+    appendStrokePoint(stroke, x, y, sampleWidth ?? stroke.width)
 
     const canvas = canvasRef.current
     const ctx = canvas?.getContext('2d')
     if (!canvas || !ctx) return
     // Only this finger's last segment: the other fingers have their own strokes.
-    const segment: InkStroke = {
-      ...stroke,
-      points: [stroke.points[before - 2], stroke.points[before - 1], x, y]
-    }
-    drawStroke(ctx, segment, canvas.width, canvas.height, dprRef.current)
+    drawStroke(ctx, lastStrokeSegment(stroke), canvas.width, canvas.height, dprRef.current)
   }
 
   const onUp = (event: ReactPointerEvent<HTMLCanvasElement>): void => {
     const pointerId = event.pointerId
     const current = strokes.current.end(pointerId)
-    if (current) props.onCommit(current)
+    // A swipe whose hand never changed size is committed at that one width and without the
+    // per-point array, so a steady palm is saved exactly like any other stroke.
+    if (current) props.onCommit(settleStrokeWidths(current))
 
     // The ring belongs to whichever pointer is erasing. Only that pointer clears it, so
     // lifting one finger does not blank the cue for a palm still on the screen.

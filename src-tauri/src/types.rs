@@ -182,6 +182,8 @@ pub struct AppSettings {
     pub home: HomeConfig,
     /// Where the window was and how big it was when it last closed.
     pub window: WindowState,
+    /// A size the app should always open at, ignoring the remembered one while it is on.
+    pub fixed_window_size: FixedWindowSize,
 }
 
 /// The window geometry to reopen with.
@@ -271,12 +273,79 @@ impl Default for UiFontSize {
 
 /// The size a first launch opens at.
 ///
-/// 1100x720 fits a 1366x768 laptop at 150% scaling, where the old 1280x820 did not, and
-/// leaves enough room for the reading column to show a page at a comfortable width. It must
-/// match the window declared in tauri.conf.json: this is what a settings file written before
-/// the field existed falls back to.
-pub const DEFAULT_WINDOW_WIDTH: u32 = 1100;
-pub const DEFAULT_WINDOW_HEIGHT: u32 = 720;
+/// 660x432 is 60% of the 1100x720 the app used to open at: small enough to sit beside the
+/// document being presented without taking the whole display, and still wide enough for the
+/// reading column to lay a page out. It must match the window declared in tauri.conf.json:
+/// this is what a settings file written before the field existed falls back to.
+///
+/// A remembered size is never rescaled to this value on launch. Someone who sized the window
+/// to what they wanted keeps it; only a fresh install (or "remember window size" turned off)
+/// opens here.
+pub const DEFAULT_WINDOW_WIDTH: u32 = 660;
+pub const DEFAULT_WINDOW_HEIGHT: u32 = 432;
+
+/// The largest size a fixed window may be set to.
+///
+/// A sanity bound rather than a real display size: 8192 covers an 8K panel, and anything past
+/// it is a bad number typed into the field rather than a window anybody wants.
+pub const MAX_FIXED_WINDOW_SIZE: u32 = 8192;
+
+/// A window size the app is pinned to, instead of one it remembers.
+///
+/// Kept apart from `WindowState` because the two answer different questions. `window` is
+/// where the user last left the window, and is only a default; this is a size they have
+/// decided the app should always open at. A fixed size wins over a remembered one, and the
+/// remembered one is left untouched rather than overwritten, so turning the switch off brings
+/// the old behaviour straight back.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct FixedWindowSize {
+    pub enabled: bool,
+    pub width: u32,
+    pub height: u32,
+    /// Put the size back after the window is restored from minimized.
+    ///
+    /// Off by default: some users minimize precisely to get the window out of the way and
+    /// expect it to come back however they left it. When on, the window manager's restored
+    /// size is overridden, because that size is not necessarily the fixed one.
+    pub apply_on_unminimize: bool,
+}
+
+impl Default for FixedWindowSize {
+    fn default() -> Self {
+        Self {
+            enabled: false,
+            width: DEFAULT_WINDOW_WIDTH,
+            height: DEFAULT_WINDOW_HEIGHT,
+            apply_on_unminimize: false,
+        }
+    }
+}
+
+impl FixedWindowSize {
+    /// The same value with the size clamped into the range the window manager can honour.
+    ///
+    /// Applied on both the patch path and the parse path, so a hand-edited file cannot hold a
+    /// size the settings UI could never produce, and a slider that produced 0 lands on the
+    /// smallest usable window rather than an invisible one.
+    pub fn clamped(self) -> Self {
+        Self {
+            width: self.width.clamp(MIN_WINDOW_WIDTH, MAX_FIXED_WINDOW_SIZE),
+            height: self.height.clamp(MIN_WINDOW_HEIGHT, MAX_FIXED_WINDOW_SIZE),
+            ..self
+        }
+    }
+
+    /// The size to apply, when the feature is on.
+    pub fn size(self) -> Option<(u32, u32)> {
+        let clamped = self.clamped();
+        if clamped.enabled {
+            Some((clamped.width, clamped.height))
+        } else {
+            None
+        }
+    }
+}
 
 /// How the home page is built and what it shows.
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -586,6 +655,7 @@ impl Default for AppSettings {
             side_nav_auto_hide: AutoHideConfig::never(),
             home: HomeConfig::default(),
             window: WindowState::default(),
+            fixed_window_size: FixedWindowSize::default(),
         }
     }
 }
@@ -596,6 +666,53 @@ pub struct BootstrapInfo {
     pub settings: AppSettings,
     pub pending_open_path: Option<String>,
     pub fullscreen: bool,
+    /// Where this launch is keeping its data, decided before anything was read or written.
+    pub data_root: DataRootInfo,
+}
+
+/// Which layout this launch is using on disk.
+///
+/// An install build keeps its data in the platform app-data directory; a portable build keeps
+/// it in a folder beside the executable, so the whole thing can travel on a USB stick.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum DataMode {
+    Install,
+    Portable,
+}
+
+/// What the renderer is told about the data root at startup.
+///
+/// Not a preference and never written back to settings.json: it describes where this process
+/// actually resolved its folders, so the settings sheet can show the path and say when a
+/// portable folder was created or was migrated from an older install.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct DataRootInfo {
+    pub mode: DataMode,
+    /// Absolute path the app reads and writes settings, ink and cache under.
+    pub path: String,
+    /// True when this launch created the folder for the first time.
+    pub created: bool,
+    /// True when settings and annotations were copied in from a previous install.
+    pub migrated: bool,
+    /// Set when the folder cannot be used. The UI must show this rather than pretend the
+    /// launch is normal: a portable build on a read-only drive has nowhere to save, and
+    /// silently writing somewhere else would hide that from the user.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub error: Option<String>,
+}
+
+impl Default for DataRootInfo {
+    fn default() -> Self {
+        Self {
+            mode: DataMode::Install,
+            path: String::new(),
+            created: false,
+            migrated: false,
+            error: None,
+        }
+    }
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -757,6 +874,7 @@ pub struct SettingsPatch {
     pub side_nav_auto_hide: Option<AutoHideConfig>,
     pub home: Option<HomeConfig>,
     pub window: Option<WindowState>,
+    pub fixed_window_size: Option<FixedWindowSize>,
 }
 #[cfg(test)]
 mod tests {
@@ -771,5 +889,72 @@ mod tests {
         );
         assert_eq!(serde_json::to_string(&UiFontSize::Small).unwrap(), r#""small""#);
         assert_eq!(serde_json::to_string(&NavPosition::Side).unwrap(), r#""side""#);
+    }
+
+    #[test]
+    fn the_default_window_is_sixty_percent_of_the_old_one() {
+        // The packaging default in tauri.conf.json has to agree with these; the point of the
+        // constant is that a settings file written before the size was chosen lands here.
+        assert_eq!(DEFAULT_WINDOW_WIDTH, 660);
+        assert_eq!(DEFAULT_WINDOW_HEIGHT, 432);
+        let state = WindowState::default();
+        assert_eq!((state.width, state.height), (660, 432));
+        // The floor is unchanged: a window can still be shrunk to sit beside a document.
+        assert_eq!((MIN_WINDOW_WIDTH, MIN_WINDOW_HEIGHT), (480, 360));
+    }
+
+    #[test]
+    fn a_fixed_size_is_clamped_into_the_usable_range() {
+        // A value the UI could never produce, or a hand-edited file, must not be obeyed
+        // literally: 0 is an invisible window and 99999 is a window nobody can reach.
+        let tiny = FixedWindowSize {
+            enabled: true,
+            width: 0,
+            height: 0,
+            apply_on_unminimize: false,
+        }
+        .clamped();
+        assert_eq!((tiny.width, tiny.height), (MIN_WINDOW_WIDTH, MIN_WINDOW_HEIGHT));
+
+        let huge = FixedWindowSize {
+            enabled: true,
+            width: 99999,
+            height: 99999,
+            apply_on_unminimize: false,
+        }
+        .clamped();
+        assert_eq!(
+            (huge.width, huge.height),
+            (MAX_FIXED_WINDOW_SIZE, MAX_FIXED_WINDOW_SIZE)
+        );
+
+        // A value inside the range is left exactly as it is.
+        let kept = FixedWindowSize {
+            enabled: true,
+            width: 800,
+            height: 600,
+            apply_on_unminimize: true,
+        }
+        .clamped();
+        assert_eq!((kept.width, kept.height), (800, 600));
+        assert!(kept.apply_on_unminimize);
+    }
+
+    #[test]
+    fn a_fixed_size_has_no_effect_until_it_is_enabled() {
+        // The default is off, so an existing settings file keeps opening at the remembered or
+        // default size until the user turns the switch on.
+        assert!(!FixedWindowSize::default().enabled);
+        assert_eq!(FixedWindowSize::default().size(), None);
+        assert_eq!(
+            FixedWindowSize {
+                enabled: true,
+                width: 700,
+                height: 500,
+                apply_on_unminimize: false,
+            }
+            .size(),
+            Some((700, 500))
+        );
     }
 }

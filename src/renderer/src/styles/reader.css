@@ -479,8 +479,14 @@
 .ink-popover {
   position: absolute;
   bottom: calc(100% + 10px);
-  left: 50%;
+  /* Centred on the button that opened it, not on the bar.
+     The bar passes the button's centre in its own coordinates; without a value the panel
+     still centres on the cluster, which is what a caller that has no button to point at
+     wants. */
+  left: var(--popover-anchor, 50%);
   transform: translateX(-50%);
+  /* An edge button's panel must not hang off the bar and become unreachable. */
+  max-width: calc(100vw - 24px);
   z-index: 30;
   display: flex;
   flex-direction: column;

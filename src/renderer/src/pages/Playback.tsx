@@ -51,7 +51,7 @@ import { ExitInkDialog } from '../components/ExitInkDialog'
 import { SideNav } from '../components/SideNav'
 import { BoardPager } from '../components/BoardPager'
 import { InkLayer } from '../components/InkLayer'
-import { Whiteboard } from '../components/Whiteboard'
+import { Whiteboard, type WhiteboardSample } from '../components/Whiteboard'
 import { PptxTransition } from '../components/PptxTransition'
 import { PptxSlideView } from '../components/PptxSlideView'
 import { MagnifierOverlay } from '../components/MagnifierOverlay'
@@ -129,6 +129,16 @@ export default function PlaybackPage() {
   /** The whiteboard supports several sheets; each keeps its own strokes. */
   const [boardPages, setBoardPages] = useState<InkStroke[][]>([[]])
   const [boardPageIndex, setBoardPageIndex] = useState(0)
+  /**
+   * The board's live sampling surface, for the magnifier.
+   *
+   * A ref rather than state: the board hands over its canvas and box, and the overlay reads
+   * them when it repaints. Holding it in state would re-render the whole show on every
+   * stroke just to hand over an object the overlay only reads.
+   */
+  const boardSampleRef = useRef<WhiteboardSample | null>(null)
+  /** Bumped whenever what the board shows changes, so an open lens repaints. */
+  const [boardSampleVersion, setBoardSampleVersion] = useState(0)
   const [toast, setToast] = useState('')
   const [penColor, setPenColor] = useState('#ef4444')
   // 2px reads as a pen on a projector; the old 5px default looked like a marker.
@@ -623,13 +633,10 @@ export default function PlaybackPage() {
           return
         case 'd':
         case 'D':
-          // The board takes the screen, so the lens goes with it. Leaving it open meant a
-          // rectangular window onto the slide floating over the board, showing content
-          // that was no longer on screen and intercepting clicks meant for the board.
-          setBoardOpen((v) => {
-            if (!v) state.setMagnifierOn(false)
-            return !v
-          })
+          // The lens stays open across a board toggle. It samples whatever is on screen —
+          // the board when the board is down, the slide when it is not — so closing it
+          // here would take away a tool the presenter was still using.
+          setBoardOpen((v) => !v)
           return
         case 'b':
         case 'B':
@@ -642,11 +649,8 @@ export default function PlaybackPage() {
           return
         case 'l':
         case 'L':
-          // The lens is a toggle, not a mode: it does not disturb whichever pen is in
-          // the presenter's hand. It is refused while the whiteboard is down, because
-          // the magnifier samples the slide underneath and would show — and hit-test —
-          // content the board is covering.
-          if (state.boardOpen) return
+          // The lens is a toggle, not a mode: it does not disturb whichever pen is in the
+          // presenter's hand, and it works over the board as well as over the slide.
           state.setMagnifierOn((on) => !on)
           return
         case 'u':
@@ -1486,6 +1490,9 @@ export default function PlaybackPage() {
           // was there and did nothing, which reads as a broken control rather than as a
           // missing feature.
           onCollapse={() => setBoardOpen(false)}
+          sampleRef={boardSampleRef}
+          onSampleChange={setBoardSampleVersion}
+          pageKey={boardPageIndex}
         >
           {/* Inside the paper, not beside it. As a sibling of the board this pill was
               positioned against the window and sat outside the sheet it belongs to —
@@ -1518,12 +1525,33 @@ export default function PlaybackPage() {
       )}
 
       {/* Never over the whiteboard: the lens samples the slide, and the board covers it. */}
-      {magnifierOn && !boardOpen ? (
+      {magnifierOn ? (
         <MagnifierOverlay
           canvasRef={canvasRef}
           frameRef={frameRef}
           isNative={isNative}
           repaintKey={pageIndex + ':' + step + ':' + viewMode + ':' + box.width}
+          // Over the board it samples the board. It used to be forbidden there, which meant
+          // the one surface a presenter writes on was the one that could not be magnified.
+          source={
+            boardOpen
+              ? {
+                  mode: 'whiteboard',
+                  version: boardSampleVersion,
+                  // The board keeps its sample current itself: it advances the version on
+                  // every paint, so the lens follows a stroke while it is being drawn.
+                  read: () => {
+                    const sample = boardSampleRef.current
+                    if (!sample) return null
+                    return {
+                      canvas: sample.canvas,
+                      rect: sample.rect,
+                      revision: sample.revision
+                    }
+                  }
+                }
+              : undefined
+          }
           onClose={() => setMagnifierOn(false)}
         >
           {isDocx ? (
@@ -1709,10 +1737,8 @@ export default function PlaybackPage() {
           onUndo={boardOpen ? undoBoardStroke : undoStroke}
           onClear={boardOpen ? clearBoard : clearInk}
           onToggleBoard={() => {
-            setBoardOpen((v) => {
-              if (!v) setMagnifierOn(false)
-              return !v
-            })
+            // The lens is left alone: it samples whichever surface is showing.
+            setBoardOpen((v) => !v)
             setPopover(null)
             setBallOpen(false)
             pokeChrome()
@@ -1775,10 +1801,8 @@ export default function PlaybackPage() {
           onPrev={prev}
           onNext={next}
           onToggleBoard={() => {
-            setBoardOpen((v) => {
-              if (!v) setMagnifierOn(false)
-              return !v
-            })
+            // The lens is left alone: it samples whichever surface is showing.
+            setBoardOpen((v) => !v)
             setPopover(null)
             pokeChrome()
           }}

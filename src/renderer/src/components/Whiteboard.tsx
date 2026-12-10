@@ -1,8 +1,16 @@
 import { useEffect, useRef, useState } from 'react'
 import type { PointerEvent as ReactPointerEvent } from 'react'
 import type { InkStroke } from '@shared/types'
+import type { MagnifierSourceRect } from '../lib/magnifier-render'
 import { BoardRoll, clampBoardHeight } from './BoardRoll'
-import { drawStroke, paintStrokes, sizeCanvasToBox } from '../lib/stroke-canvas'
+import {
+  appendStrokePoint,
+  drawStroke,
+  lastStrokeSegment,
+  paintStrokes,
+  settleStrokeWidths,
+  sizeCanvasToBox
+} from '../lib/stroke-canvas'
 import {
   LATE_PALM_FRAMES,
   MULTI_TOUCH_PALM,
@@ -14,6 +22,56 @@ import {
   touchCount
 } from '../lib/palm'
 import type { EraserCue } from '../lib/palm'
+
+/**
+ * A live view of the board's ink, for the magnifier.
+ *
+ * The overlay samples the board's canvas exactly as it samples a slide canvas, so all it
+ * needs is the canvas and where that canvas sits in the window. The object is created once
+ * per canvas and mutated in place: `version` advances on a stroke commit, a clear, an undo,
+ * a page turn and a height change, and `revision` advances on every frame the canvas is
+ * painted, so a box that is already open can follow a stroke while it is being drawn.
+ */
+export interface WhiteboardSample {
+  canvas: HTMLCanvasElement
+  /** The canvas's box in window coordinates. */
+  rect: MagnifierSourceRect
+  /** Advances on commit, clear, undo, page turn and height change. */
+  version: number
+  /** Advances on every paint of the canvas, including each frame of a stroke in flight. */
+  revision: number
+}
+
+/**
+ * The board's own chrome, and the neighbouring controls a press must not dismiss it from.
+ *
+ * A press on the paper, the roll bar or the pager belongs to the board. A press on the
+ * toolbar, an ink panel, the floating ball or the magnifier is aimed at a control, and
+ * closing the board from under it would make that control unusable. Everything else on the
+ * screen is background.
+ */
+export const BOARD_KEEP_SELECTOR = [
+  '.whiteboard',
+  '.board-roll',
+  '.board-pager',
+  '.play-chrome',
+  '.ink-popover',
+  '.fab-root',
+  '.stage-menu',
+  '.magnifier-box',
+  '[data-testid="magnifier"]',
+  '[data-testid="magnifier-controls"]'
+].join(', ')
+
+/** Whether two stroke lists hold the same strokes, by reference. */
+function sameStrokes(a: InkStroke[], b: InkStroke[]): boolean {
+  if (a === b) return true
+  if (a.length !== b.length) return false
+  for (let i = 0; i < a.length; i += 1) {
+    if (a[i] !== b[i]) return false
+  }
+  return true
+}
 
 interface WhiteboardProps {
   strokes: InkStroke[]
@@ -29,6 +87,17 @@ interface WhiteboardProps {
   children?: React.ReactNode
   /** Called when the presenter rolls the blind up. */
   onCollapse?: () => void
+  /** A ref the host fills with the live sampling surface, for the magnifier overlay. */
+  sampleRef?: { current: WhiteboardSample | null }
+  /** Called with the new version whenever what the canvas shows changes. */
+  onSampleChange?: (version: number) => void
+  /** Bumped by the host on a board page turn, so the sampling version follows the page. */
+  pageKey?: string | number
+  /**
+   * Put the board away when the background outside it is pressed. Defaults to true, and
+   * only has an effect when `onCollapse` is provided.
+   */
+  closeOnOutside?: boolean
 }
 
 /**
@@ -84,7 +153,11 @@ export function Whiteboard({
   palmThreshold = PALM_DEFAULT,
   onCommit,
   children,
-  onCollapse
+  onCollapse,
+  sampleRef,
+  onSampleChange,
+  pageKey,
+  closeOnOutside = true
 }: WhiteboardProps) {
   const canvasRef = useRef<HTMLCanvasElement | null>(null)
   /**
@@ -113,6 +186,58 @@ export function Whiteboard({
   const [viewport, setViewport] = useState(() => (typeof window === 'undefined' ? 0 : window.innerHeight))
 
   strokesRef.current = strokes
+
+  // ------------------------------------------------------- the magnifier's sampling surface
+
+  /** The single sample object handed to the host; its counters are bumped in place. */
+  const sampleSlot = useRef<WhiteboardSample | null>(null)
+  const revisionRef = useRef(0)
+  /** The stroke list last seen, so an equal-but-new array does not advance the version. */
+  const lastStrokesRef = useRef<InkStroke[] | null>(null)
+
+  const readRect = (canvas: HTMLCanvasElement): MagnifierSourceRect => {
+    const box = canvas.getBoundingClientRect()
+    return { left: box.left, top: box.top, width: box.width, height: box.height }
+  }
+
+  const ensureSample = (): WhiteboardSample | null => {
+    const canvas = canvasRef.current
+    if (!canvas) return null
+    let sample = sampleSlot.current
+    if (!sample || sample.canvas !== canvas) {
+      sample = { canvas, rect: readRect(canvas), version: 0, revision: revisionRef.current }
+      sampleSlot.current = sample
+      if (sampleRef) sampleRef.current = sample
+    }
+    return sample
+  }
+
+  /** Something that changes what the canvas shows happened: advance the version. */
+  const publishSample = (): void => {
+    const sample = ensureSample()
+    if (!sample) return
+    sample.rect = readRect(sample.canvas)
+    sample.version += 1
+    onSampleChange?.(sample.version)
+  }
+
+  /** The canvas was painted: advance the paint counter so a live box knows to re-blit. */
+  const notePaint = (): void => {
+    const sample = ensureSample()
+    if (!sample) return
+    revisionRef.current += 1
+    sample.revision = revisionRef.current
+  }
+
+  // Refs so the effects below (which bind once) always call the current callbacks.
+  const publishRef = useRef(publishSample)
+  publishRef.current = publishSample
+  const notePaintRef = useRef(notePaint)
+  notePaintRef.current = notePaint
+  const collapseRef = useRef(onCollapse)
+  collapseRef.current = onCollapse
+  /** Whether a press on the background can put the board away. */
+  const canCloseOnOutside = closeOnOutside && onCollapse !== undefined
 
   /**
    * Size the canvas to the board, not to the window.
@@ -150,6 +275,8 @@ export function Whiteboard({
       // Repainting is what keeps the ink undistorted: every point is a fraction of the
       // canvas, so the same fractions on the new box land on the same place in the board.
       paintStrokes(canvas, strokesRef.current, dprRef.current)
+      notePaintRef.current()
+      publishRef.current()
     }
 
     resize()
@@ -176,7 +303,59 @@ export function Whiteboard({
     const canvas = canvasRef.current
     if (!canvas) return
     paintStrokes(canvas, strokes, dprRef.current)
+    notePaintRef.current()
+    // A commit, a clear, an undo and a page turn all arrive as a new stroke list; an
+    // equal-but-new array (a parent that rebuilds one each render) must not advance the
+    // version, or the host would be repainted on every frame of its own re-render.
+    const changed = lastStrokesRef.current !== null && !sameStrokes(lastStrokesRef.current, strokes)
+    lastStrokesRef.current = strokes
+    if (changed) publishRef.current()
   }, [strokes])
+
+  // A page turn is also a new stroke list, but a host that holds two empty sheets would
+  // otherwise give the same array twice; the page key makes the turn explicit.
+  useEffect(() => {
+    publishRef.current()
+  }, [pageKey])
+
+  /**
+   * A press on the background puts the board away.
+   *
+   * Bound to the document rather than to a full-screen catcher element, because the board
+   * is a blind: the slide stays visible down both sides and along the bottom, and a press
+   * on any of that is a press on the background. Controls are exempted by selector, so
+   * using the toolbar, an ink panel or the magnifier never closes the board from under the
+   * pointer.
+   *
+   * The click the press produces is trapped on the next tick: the board unmounts on the
+   * press, so without trapping it the click would land on the slide underneath and could
+   * turn the page the reader was not asking to leave.
+   */
+  useEffect(() => {
+    if (!canCloseOnOutside) return
+
+    const swallowNextClick = (event: MouseEvent): void => {
+      window.removeEventListener('click', swallowNextClick, true)
+      event.preventDefault()
+      event.stopPropagation()
+    }
+
+    const onPress = (event: PointerEvent): void => {
+      const target = event.target
+      if (!(target instanceof Element)) return
+      if (target.closest(BOARD_KEEP_SELECTOR)) return
+      window.addEventListener('click', swallowNextClick, true)
+      // If the gesture is cancelled and no click ever comes, drop the trap.
+      window.setTimeout(() => window.removeEventListener('click', swallowNextClick, true), 700)
+      collapseRef.current?.()
+    }
+
+    document.addEventListener('pointerdown', onPress, true)
+    return () => {
+      document.removeEventListener('pointerdown', onPress, true)
+      window.removeEventListener('click', swallowNextClick, true)
+    }
+  }, [canCloseOnOutside])
 
   const pointOf = (event: ReactPointerEvent<HTMLCanvasElement>): [number, number] => {
     const rect = event.currentTarget.getBoundingClientRect()
@@ -185,11 +364,22 @@ export function Whiteboard({
 
   /** Start an erasing stroke of the given width. Shared by the palm and late-palm paths. */
   const beginErase = (pointerId: number, x: number, y: number, width: number): void => {
-    const stroke: InkStroke = { tool: 'eraser', color, width, points: [x, y] }
+    // The first sample carries its own width so the stroke is aligned for per-point widths
+    // from the first move, and a single tap still leaves a dot of the right size.
+    const stroke: InkStroke = {
+      tool: 'eraser',
+      color,
+      width,
+      pointWidths: [width],
+      points: [x, y]
+    }
     inFlight.current.begin(pointerId, stroke)
     const canvas = canvasRef.current
     const ctx = canvas?.getContext('2d')
-    if (canvas && ctx) drawStroke(ctx, stroke, canvas.width, canvas.height, dprRef.current)
+    if (canvas && ctx) {
+      drawStroke(ctx, stroke, canvas.width, canvas.height, dprRef.current)
+      notePaintRef.current()
+    }
   }
 
   /** Repaint from the committed strokes, dropping anything a palm invalidated. */
@@ -197,6 +387,7 @@ export function Whiteboard({
     const canvas = canvasRef.current
     if (!canvas) return
     paintStrokes(canvas, strokesRef.current, dprRef.current)
+    notePaintRef.current()
   }
 
   /**
@@ -243,7 +434,10 @@ export function Whiteboard({
     inFlight.current.begin(pointerId, stroke)
     const canvas = canvasRef.current
     const ctx = canvas?.getContext('2d')
-    if (canvas && ctx) drawStroke(ctx, stroke, canvas.width, canvas.height, dprRef.current)
+    if (canvas && ctx) {
+      drawStroke(ctx, stroke, canvas.width, canvas.height, dprRef.current)
+      notePaintRef.current()
+    }
   }
 
   const onMove = (event: ReactPointerEvent<HTMLCanvasElement>): void => {
@@ -273,13 +467,18 @@ export function Whiteboard({
       }
     }
 
+    // While a palm is erasing, the width follows the contact: a hand does not keep one size
+    // as it moves. Each sample records the width it was taken at, so a repaint reproduces
+    // the erase exactly. The stroke's own width stays the widest contact ever seen, which
+    // is only the fallback for a reader that understands one width — an older build, or ink
+    // saved before per-point widths. Rendering uses the per-point widths, so nothing
+    // overflows as the hand shrinks and nothing comes back.
+    let sampleWidth: number | null = null
     if (inFlight.current.isPalm(pointerId)) {
       const width = palmEraseWidth(contact)
       const active = inFlight.current.get(pointerId)
-      // Only ever grow. The contact shrinks as the hand rolls off the screen, and taking the
-      // smaller value on the last frame saved a narrower stroke than the one that was drawn
-      // — so a repaint brought the erased edges back.
       if (active) active.width = Math.max(active.width, width)
+      sampleWidth = width
       setCue({ x: event.clientX, y: event.clientY, size: width })
     } else if (tool === 'eraser') {
       setCue({ x: event.clientX, y: event.clientY, size: eraserSize })
@@ -289,24 +488,22 @@ export function Whiteboard({
     const stroke = inFlight.current.get(pointerId)
     if (!stroke) return
     const [x, y] = pointOf(event)
-    const before = stroke.points.length
-    stroke.points.push(x, y)
+    appendStrokePoint(stroke, x, y, sampleWidth ?? stroke.width)
 
     const canvas = canvasRef.current
     const ctx = canvas?.getContext('2d')
     if (!canvas || !ctx) return
     // Only this finger's last segment: the other fingers have their own strokes.
-    const segment: InkStroke = {
-      ...stroke,
-      points: [stroke.points[before - 2], stroke.points[before - 1], x, y]
-    }
-    drawStroke(ctx, segment, canvas.width, canvas.height, dprRef.current)
+    drawStroke(ctx, lastStrokeSegment(stroke), canvas.width, canvas.height, dprRef.current)
+    notePaintRef.current()
   }
 
   const onUp = (event: ReactPointerEvent<HTMLCanvasElement>): void => {
     const pointerId = event.pointerId
     const current = inFlight.current.end(pointerId)
-    if (current) onCommit(current)
+    // A swipe whose hand never changed size is committed at that one width and without the
+    // per-point array, so a steady palm is saved exactly like any other stroke.
+    if (current) onCommit(settleStrokeWidths(current))
 
     // The ring belongs to whichever pointer is erasing. Only that pointer clears it, so
     // lifting one finger does not blank the cue for a palm still on the screen.

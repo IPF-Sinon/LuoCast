@@ -76,6 +76,17 @@ describe('tab lifecycle', () => {
     expect(state.activeTabId).toBe(state.tabs[0].tabId)
   })
 
+  it('appends a new tab at the right, after the documents', () => {
+    // It used to be prepended "where a browser puts it", which put the empty page to the
+    // LEFT of every document already open.
+    const a = useAppStore.getState().openTab('C:/Decks/A.pptx')
+    const b = useAppStore.getState().openTab('C:/Decks/B.pptx')
+    const home = useAppStore.getState().openHomeTab()
+    const state = useAppStore.getState()
+    expect(state.tabs.map((t) => t.tabId)).toEqual([a, b, home])
+    expect(state.activeTabId).toBe(home)
+  })
+
   it('keeps a single home tab no matter how often it is asked for', () => {
     // Two empty pages side by side would be two tabs the user cannot tell apart.
     const first = useAppStore.getState().openHomeTab()

@@ -54,7 +54,6 @@ use tauri::menu::{CheckMenuItem, Menu, MenuItem, PredefinedMenuItem};
 use tauri::tray::{MouseButton, TrayIconBuilder, TrayIconEvent};
 use tauri::{AppHandle, Emitter, Manager, Wry};
 
-use crate::types::WindowState;
 
 /// Whether the tray icon exists.
 ///
@@ -87,9 +86,27 @@ pub fn run() {
     // Before anything else: a release build aborts on panic and has no console, so a
     // crash during startup would otherwise leave no trace at all.
     log::install_panic_hook();
-    if let Some(dir) = dirs::data_dir() {
-        log::set_file(dir.join("com.ipf.sinon.pptplayer").join("config").join("ppt-player.log"));
+
+    // The data root is resolved before the logger is pointed at a file and before settings are
+    // loaded: every path below reads and writes through paths::, and a portable build must not
+    // touch the install location even once. The answer is kept for bootstrap and the settings
+    // sheet to report.
+    let data_root = paths::prepare_for_launch();
+    if !data_root.path.is_empty() {
+        log::set_file(
+            std::path::PathBuf::from(&data_root.path)
+                .join("config")
+                .join("ppt-player.log"),
+        );
     }
+    crate::logln!(
+        "[paths] data root mode={:?} path={} created={} migrated={} error={:?}",
+        data_root.mode,
+        data_root.path,
+        data_root.created,
+        data_root.migrated,
+        data_root.error
+    );
 
     let argv: Vec<String> = std::env::args().skip(1).collect();
     // Read before anything consumes argv: a silent launch is the autostart entry, and
@@ -152,6 +169,7 @@ pub fn run() {
             commands::save_ink,
             commands::get_settings,
             commands::set_settings,
+            commands::get_data_root,
             commands::bootstrap,
             commands::open_log,
             commands::reveal_cache,
@@ -198,12 +216,16 @@ pub fn run() {
             // preference on. Turning it off is how someone gets a predictable window after
             // the remembered one became inconvenient.
             let loaded = settings::load(app.handle());
-            let saved = if loaded.remember_window_size {
-                loaded.window
-            } else {
-                WindowState::default()
-            };
-            window_state::restore(&window, &saved);
+            // The fixed size is cached for the window event handler and beats the remembered
+            // size when it is on. Turning "remember window size" off only stops the remembered
+            // geometry being used; a fixed size is a separate decision and still applies.
+            window_state::set_fixed_size(loaded.fixed_window_size);
+            let geometry = window_state::resolve_startup_geometry(
+                loaded.remember_window_size,
+                &loaded.window,
+                loaded.fixed_window_size,
+            );
+            window_state::restore(&window, &geometry);
 
             let handle = app.handle().clone();
             let geometry_handle = app.handle().clone();
@@ -263,6 +285,13 @@ pub fn run() {
                     // The geometry is recorded here as well as on Moved, because resizing
                     // from a corner emits Resized without Moved.
                     if let Some(w) = geometry_handle.get_webview_window("main") {
+                        // A window that has just come back from minimized may have been put
+                        // back at whatever size it had, which is not necessarily the fixed
+                        // size. Reapply it before recording, so the transient size is not
+                        // written down as a choice the user made.
+                        if window_state::note_minimized(w.is_minimized().unwrap_or(false)) {
+                            window_state::reapply_fixed_on_unminimize(&w);
+                        }
                         window_state::remember(&w);
                         window_state::schedule_save(&geometry_handle);
                     }

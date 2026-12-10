@@ -799,7 +799,23 @@ pub fn get_settings(app: AppHandle) -> AppSettings {
 
 #[tauri::command]
 pub fn set_settings(app: AppHandle, patch: SettingsPatch) -> AppSettings {
+    // Captured before the patch is consumed: whether this call is what changed the fixed-window
+    // preference decides whether the window has to be resized now.
+    let touches_fixed_window = patch.fixed_window_size.is_some();
     let saved = settings::save(&app, patch);
+    // The window event handler and the reset control read the fixed size from memory, so the
+    // cache has to follow every save rather than only the ones made at startup.
+    window_state::set_fixed_size(saved.fixed_window_size);
+    if touches_fixed_window && saved.fixed_window_size.enabled {
+        // Enabling a fixed size and having nothing happen until the next launch reads as a
+        // broken switch. Applied through window_state so the resize it causes is not recorded
+        // as a size the user chose.
+        if let Some(window) = app.get_webview_window("main") {
+            if window_state::apply_fixed_now(&window, saved.fixed_window_size) {
+                window_state::resume_after_apply(&app);
+            }
+        }
+    }
     // The theme colour and the home page text are painted by the renderer, and the
     // settings sheet is not the only thing that can change them. Announcing the saved
     // state keeps every surface agreeing without each one having to poll.
@@ -822,7 +838,17 @@ pub fn bootstrap(app: AppHandle, state: State<'_, AppState>) -> BootstrapInfo {
         settings: settings::load(&app),
         pending_open_path: pending,
         fullscreen,
+        data_root: paths::data_root_info(&app),
     }
+}
+
+/// Where this launch is keeping its data.
+///
+/// A separate command from bootstrap because bootstrap consumes the pending open path: asking
+/// it again from the settings sheet would swallow a file the user asked to open.
+#[tauri::command]
+pub fn get_data_root(app: AppHandle) -> DataRootInfo {
+    paths::data_root_info(&app)
 }
 
 // ------------------------------------------------------------------ shell

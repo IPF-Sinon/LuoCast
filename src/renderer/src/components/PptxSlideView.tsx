@@ -914,6 +914,15 @@ export function PptxSlideView({
             element.style.visibility = 'hidden'
           }
         }}
+        // The height must be given to the viewer, not just to its parent.
+        //
+        // The viewer writes its own --rpv-height as an INLINE style on its root, with a
+        // default of min(76vh, 780px). An inline custom property on the element beats one
+        // inherited from an ancestor, so the 100% set on .pptx-rpv-stage never reached it:
+        // the workspace stayed shorter than the stage and the slide sat at the top with a
+        // large empty band beneath it. Passing height here is the library's own seam, so
+        // the value it writes is the one the stage actually has.
+        height="100%"
         fonts={VIEWER_FONTS}
         // The size is stated here as well as in the stylesheet because this element is a
         // flex item: without it the viewer measures the slide's own 1280x720 as its

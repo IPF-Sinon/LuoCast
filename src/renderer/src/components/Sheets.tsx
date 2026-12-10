@@ -1,16 +1,27 @@
 import { useEffect, useState } from 'react'
+import { invoke } from '@tauri-apps/api/core'
 import type {
   AppSettings,
   AutoHideConfig,
   AutoHideMode,
   CategoryBinding,
+  DataRootInfo,
   DocumentCategory,
+  FixedWindowSize,
   ReaderBackground,
   ShowStartMode,
   UiFontSize,
   UpdateStatus
 } from '@shared/types'
-import { DEFAULT_SIDE_NAV_AUTO_HIDE, DEFAULT_TOOLBAR_AUTO_HIDE } from '@shared/types'
+import {
+  clampFixedWindowSize,
+  clampWindowDimension,
+  DEFAULT_FIXED_WINDOW_SIZE,
+  DEFAULT_SIDE_NAV_AUTO_HIDE,
+  DEFAULT_TOOLBAR_AUTO_HIDE,
+  MIN_WINDOW_HEIGHT,
+  MIN_WINDOW_WIDTH
+} from '@shared/types'
 import { zh } from '@shared/strings.zh'
 import { Close } from './icons'
 import { filterAutoHideInput, parseAutoHideDraft } from '../lib/auto-hide'
@@ -162,6 +173,119 @@ function AutoHideRow(props: {
   )
 }
 
+/**
+ * The fixed-window rows: a switch, the two numbers, and the unminimize child.
+ *
+ * The numbers are drafts committed on blur or Enter, the same way the auto-hide delay works:
+ * a controlled input bound straight to the saved value cannot be edited, because clearing the
+ * field would read as 0, clamp to the minimum, and write that back before the second digit.
+ * The children stay rendered while the switch is off and are disabled instead, so the sheet
+ * does not reflow every time the switch is toggled.
+ */
+function FixedWindowRows(props: {
+  value: FixedWindowSize
+  disabled: boolean
+  onChange: (next: FixedWindowSize) => void
+}): React.ReactElement {
+  const { value, disabled, onChange } = props
+  const [widthDraft, setWidthDraft] = useState(String(value.width))
+  const [heightDraft, setHeightDraft] = useState(String(value.height))
+  const [editing, setEditing] = useState(false)
+  useEffect(() => {
+    if (!editing) {
+      setWidthDraft(String(value.width))
+      setHeightDraft(String(value.height))
+    }
+  }, [value.width, value.height, editing])
+
+  const commit = (): void => {
+    setEditing(false)
+    const parsedWidth = Number.parseInt(widthDraft, 10)
+    const parsedHeight = Number.parseInt(heightDraft, 10)
+    // An empty or unreadable field keeps the saved number rather than silently becoming the
+    // minimum; Rust clamps anything the draft did produce.
+    const width = Number.isFinite(parsedWidth)
+      ? clampWindowDimension(parsedWidth, MIN_WINDOW_WIDTH)
+      : value.width
+    const height = Number.isFinite(parsedHeight)
+      ? clampWindowDimension(parsedHeight, MIN_WINDOW_HEIGHT)
+      : value.height
+    setWidthDraft(String(width))
+    setHeightDraft(String(height))
+    if (width !== value.width || height !== value.height) {
+      onChange(clampFixedWindowSize({ ...value, width, height }))
+    }
+  }
+
+  const numberField = (
+    id: string,
+    label: string,
+    draft: string,
+    setDraft: (next: string) => void
+  ): React.ReactElement => (
+    <div className="sheet-row" data-section="general">
+      <div>
+        <label htmlFor={id}>{label}</label>
+      </div>
+      <div className="sheet-actions">
+        <input
+          id={id}
+          type="text"
+          inputMode="numeric"
+          className="sheet-select"
+          data-testid={id}
+          style={{ width: '5.5em' }}
+          value={draft}
+          disabled={disabled}
+          onChange={(e) => {
+            setEditing(true)
+            setDraft(e.target.value.replace(/[^0-9]/g, ''))
+          }}
+          onKeyDown={(e) => {
+            if (e.key === 'Enter') {
+              e.preventDefault()
+              commit()
+            } else if (e.key === 'Escape') {
+              // Reverts this field only. Escape also leaves a show, so it must not travel on.
+              e.preventDefault()
+              e.stopPropagation()
+              setWidthDraft(String(value.width))
+              setHeightDraft(String(value.height))
+              setEditing(false)
+            }
+          }}
+          onBlur={commit}
+        />
+      </div>
+    </div>
+  )
+
+  return (
+    <>
+      {numberField('fixed-window-width', '固定宽度', widthDraft, setWidthDraft)}
+      {numberField('fixed-window-height', '固定高度', heightDraft, setHeightDraft)}
+      <div className="sheet-row" data-section="general">
+        <div>
+          <label htmlFor="fixed-window-unminimize">最小化恢复后重新应用</label>
+          <p className="sheet-hint">从最小化恢复时，把窗口按上面的尺寸摆回来</p>
+        </div>
+        <div className="sheet-actions">
+          <input
+            id="fixed-window-unminimize"
+            type="checkbox"
+            data-testid="fixed-window-unminimize"
+            checked={value.applyOnUnminimize}
+            disabled={disabled}
+            onChange={(e) =>
+              onChange(clampFixedWindowSize({ ...value, applyOnUnminimize: e.target.checked }))
+            }
+          />
+        </div>
+      </div>
+    </>
+  )
+}
+
 interface SettingsSheetProps {
   open: boolean
   onClose: () => void
@@ -175,6 +299,16 @@ export function SettingsSheet({ open, onClose, onSaved }: SettingsSheetProps) {
   const [section, setSection] = useState('general')
   const [update, setUpdate] = useState<UpdateStatus | null>(null)
   const [checkingUpdate, setCheckingUpdate] = useState(false)
+  /**
+   * Where this launch keeps its data.
+   *
+   * Read straight from the host rather than through platform(): this is a read-only value the
+   * sheet alone shows, and adding it to the platform seam would mean touching the interface
+   * every other page is typed against. A failure is silent — the row simply shows nothing,
+   * which is better than a settings sheet that will not open because a folder could not be
+   * described.
+   */
+  const [dataRoot, setDataRoot] = useState<DataRootInfo | null>(null)
 
   useEffect(() => {
     if (!open) return
@@ -190,12 +324,20 @@ export function SettingsSheet({ open, onClose, onSaved }: SettingsSheetProps) {
         if (!cancelled) setUpdate(value)
       })
       .catch(() => undefined)
+    void invoke<DataRootInfo>('get_data_root')
+      .then((value) => {
+        if (!cancelled) setDataRoot(value)
+      })
+      .catch(() => undefined)
     return () => {
       cancelled = true
     }
   }, [open])
 
   if (!open) return null
+
+  // Clamped for display so the fields never show a number Rust would refuse.
+  const fixed = clampFixedWindowSize(settings?.fixedWindowSize ?? DEFAULT_FIXED_WINDOW_SIZE)
 
   const patch = async (next: Partial<AppSettings>): Promise<void> => {
     setBusy(true)
@@ -752,6 +894,35 @@ export function SettingsSheet({ open, onClose, onSaved }: SettingsSheetProps) {
           </div>
           <div className="sheet-row" data-section="general">
             <div>
+              <label htmlFor="fixed-window">固定窗口大小</label>
+              <p className="sheet-hint">
+                {fixed.enabled
+                  ? `启动与还原时固定为 ${fixed.width}×${fixed.height}`
+                  : '开启后忽略记住的大小，每次以这里的尺寸打开'}
+              </p>
+            </div>
+            <div className="sheet-actions">
+              <input
+                id="fixed-window"
+                type="checkbox"
+                data-testid="fixed-window"
+                checked={fixed.enabled}
+                disabled={busy || !settings}
+                onChange={(e) =>
+                  void patch({
+                    fixedWindowSize: clampFixedWindowSize({ ...fixed, enabled: e.target.checked })
+                  })
+                }
+              />
+            </div>
+          </div>
+          <FixedWindowRows
+            value={fixed}
+            disabled={busy || !settings || !fixed.enabled}
+            onChange={(next) => void patch({ fixedWindowSize: next })}
+          />
+          <div className="sheet-row" data-section="general">
+            <div>
               <label>窗口位置与大小</label>
               <p className="sheet-hint">还原到默认大小并居中，用于窗口被拖到奇怪位置时</p>
             </div>
@@ -1021,6 +1192,33 @@ export function SettingsSheet({ open, onClose, onSaved }: SettingsSheetProps) {
             </div>
           </div>
 
+          <div className="sheet-row" data-section="engine">
+            <div style={{ minWidth: 0 }}>
+              <label>数据目录</label>
+              <p className="sheet-hint" data-testid="data-root-mode">
+                {dataRoot
+                  ? dataRoot.mode === 'portable'
+                    ? '便携版：数据随程序存放'
+                    : '安装版：数据在用户目录'
+                  : '—'}
+              </p>
+              <p className="sheet-hint" data-testid="data-root-path" style={{ wordBreak: 'break-all' }}>
+                {dataRoot?.path || '—'}
+              </p>
+              {dataRoot && (dataRoot.created || dataRoot.migrated) ? (
+                <p className="sheet-hint" data-testid="data-root-notice">
+                  {dataRoot.migrated
+                    ? '首次运行：已从旧位置复制设置与批注（不含缓存）'
+                    : '首次运行：已创建数据目录'}
+                </p>
+              ) : null}
+              {dataRoot?.error ? (
+                <p className="sheet-hint" data-testid="data-root-error">
+                  {dataRoot.error}
+                </p>
+              ) : null}
+            </div>
+          </div>
           <div className="sheet-row" data-section="engine">
             <div>
               <label>诊断</label>

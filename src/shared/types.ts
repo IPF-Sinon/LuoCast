@@ -61,6 +61,59 @@ export interface ConvertProgress {
   message: string
 }
 
+/**
+ * A window size the app is pinned to, instead of one it remembers.
+ *
+ * Kept apart from the remembered geometry because the two answer different questions: the
+ * remembered size is where the user last left the window, and this is a size they have
+ * decided the app should always open at. A fixed size wins over a remembered one, and the
+ * remembered one is left untouched, so turning the switch off brings the old behaviour back.
+ */
+export interface FixedWindowSize {
+  enabled: boolean
+  width: number
+  height: number
+  /** Put the size back after the window is restored from minimized. */
+  applyOnUnminimize: boolean
+}
+
+/** The smallest window the app will restore or accept as a fixed size. */
+export const MIN_WINDOW_WIDTH = 480
+export const MIN_WINDOW_HEIGHT = 360
+
+/** The largest fixed size the app accepts. A sanity bound, not a real display size. */
+export const MAX_FIXED_WINDOW_SIZE = 8192
+
+/** The size a first launch opens at. Must match DEFAULT_WINDOW_* in src-tauri/src/types.rs. */
+export const DEFAULT_WINDOW_WIDTH = 660
+export const DEFAULT_WINDOW_HEIGHT = 432
+
+/** The default fixed-window preference: off, at the default size. */
+export const DEFAULT_FIXED_WINDOW_SIZE: FixedWindowSize = {
+  enabled: false,
+  width: DEFAULT_WINDOW_WIDTH,
+  height: DEFAULT_WINDOW_HEIGHT,
+  applyOnUnminimize: false
+}
+
+/** Clamp one dimension into the range Rust accepts, rounding to a whole pixel. */
+export function clampWindowDimension(value: number, min: number): number {
+  if (!Number.isFinite(value)) return min
+  return Math.min(MAX_FIXED_WINDOW_SIZE, Math.max(min, Math.round(value)))
+}
+
+/**
+ * The fixed size with every field in range, matching FixedWindowSize::clamped on the Rust
+ * side, so the UI cannot show a number the backend would refuse.
+ */
+export function clampFixedWindowSize(size: FixedWindowSize): FixedWindowSize {
+  return {
+    enabled: size.enabled,
+    width: clampWindowDimension(size.width, MIN_WINDOW_WIDTH),
+    height: clampWindowDimension(size.height, MIN_WINDOW_HEIGHT),
+    applyOnUnminimize: size.applyOnUnminimize
+  }
+}
 export interface AppSettings {
   /** Slide cache budget in megabytes. */
   cacheBudgetMb: number
@@ -118,6 +171,8 @@ export interface AppSettings {
   toolbarAutoHide: AutoHideConfig
   /** When the side paging buttons get out of the way during a show. */
   sideNavAutoHide: AutoHideConfig
+  /** A size the app should always open at, ignoring the remembered one while it is on. */
+  fixedWindowSize: FixedWindowSize
 }
 
 /**
@@ -256,6 +311,28 @@ export interface CategoryBinding {
   toolbarStyle: ToolbarStyle
 }
 
+/** Which layout this launch is using on disk. */
+export type DataMode = 'install' | 'portable'
+
+/**
+ * Where this launch is keeping its data.
+ *
+ * Runtime information, never written back to settings.json: it describes what the backend
+ * actually resolved, so the settings sheet can show the path and say when a portable folder
+ * was created or migrated from an older install.
+ */
+export interface DataRootInfo {
+  mode: DataMode
+  /** Absolute path the app reads and writes settings, ink and cache under. */
+  path: string
+  /** True when this launch created the folder for the first time. */
+  created: boolean
+  /** True when settings and annotations were copied in from a previous install. */
+  migrated: boolean
+  /** Set when the folder cannot be used; the UI must show it rather than pretend. */
+  error?: string
+}
+
 /** Everything the first screen needs, returned in one IPC round trip. */
 export interface BootstrapInfo {
   settings: AppSettings
@@ -263,12 +340,26 @@ export interface BootstrapInfo {
   pendingOpenPath: string | null
   /** True when the window is already fullscreen. */
   fullscreen: boolean
+  /** Where this launch is keeping its data. */
+  dataRoot: DataRootInfo
 }
 
 export interface InkStroke {
   tool: 'pen' | 'highlighter' | 'eraser'
   color: string
   width: number
+  /**
+   * The width sampled at each point, in CSS pixels, when it is not constant along the
+   * stroke. A palm eraser is as wide as the hand, and a hand changes size as it rolls off
+   * the panel; recording a width per point lets a repaint reproduce exactly what was
+   * erased instead of repainting the whole swipe at its widest contact.
+   *
+   * Optional and aligned with `points` (one entry per point). Absent — a pen, the ordinary
+   * eraser, or an annotation saved before this field existed — means `width` is used for
+   * the whole stroke. Unknown to older readers, so keeping it optional is what makes it
+   * backward compatible.
+   */
+  pointWidths?: number[]
   /** Flat [x0, y0, x1, y1, ...] in slide-normalised coordinates. */
   points: number[]
 }

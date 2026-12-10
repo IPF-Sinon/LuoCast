@@ -10,19 +10,32 @@ import {
   type MagnifierCorner,
   type MagnifierRect
 } from '@shared/magnifier-geometry'
-import { domMagnifierTransform, paintBitmapMagnifier } from '../lib/magnifier-render'
+import {
+  domMagnifierTransform,
+  paintBitmapMagnifier,
+  type MagnifierSource,
+  type MagnifierSourceMode
+} from '../lib/magnifier-render'
 
 interface MagnifierOverlayProps {
   /** The canvas holding the rendered page, for the bitmap strategy. */
-  canvasRef: { current: HTMLCanvasElement | null }
+  canvasRef?: { current: HTMLCanvasElement | null }
   /** The element the page is laid out in, for the DOM strategy and the focal origin. */
-  frameRef: { current: HTMLDivElement | null }
+  frameRef?: { current: HTMLDivElement | null }
   /** A natively drawn page (PPTX or DOCX) is live DOM; anything else is a bitmap. */
-  isNative: boolean
+  isNative?: boolean
   /** Rendered content for the DOM strategy: a second copy of the page. */
-  children: ReactNode
+  children?: ReactNode
   /** Changes whenever what the page shows changes, so the box repaints on a page turn. */
-  repaintKey: unknown
+  repaintKey?: unknown
+  /**
+   * A surface of the caller's choosing — a slide, a document page, the whiteboard.
+   *
+   * When present it is authoritative: the box samples `read()` and repaints when
+   * `version` changes, rather than measuring the page frame. Absent, the overlay behaves
+   * exactly as it always has, which is what keeps the slide and document paths working.
+   */
+  source?: MagnifierSource
   onClose: () => void
 }
 
@@ -41,7 +54,7 @@ const HANDLES: MagnifierCorner[] = ['nw', 'ne', 'sw', 'se']
  * around it became a rectangle you can hold.
  */
 export function MagnifierOverlay(props: MagnifierOverlayProps): ReactNode {
-  const { canvasRef, frameRef, isNative, children, repaintKey, onClose } = props
+  const { canvasRef, frameRef, isNative, children, repaintKey, source, onClose } = props
   const boxRef = useRef<HTMLDivElement | null>(null)
   const canvasTargetRef = useRef<HTMLCanvasElement | null>(null)
   const [rect, setRect] = useState<MagnifierRect>(() =>
@@ -50,6 +63,13 @@ export function MagnifierOverlay(props: MagnifierOverlayProps): ReactNode {
   const [zoom, setZoom] = useState(MAGNIFIER_DEFAULT_ZOOM)
   const [lightsOut, setLightsOut] = useState(false)
   const [pageOrigin, setPageOrigin] = useState({ x: 0, y: 0 })
+
+  /**
+   * What is being shown. The board is always sampled as pixels; a natively drawn page is
+   * amplified as live DOM; a rendered bitmap page is sampled as pixels.
+   */
+  const mode: MagnifierSourceMode = source ? source.mode : isNative ? 'documentPage' : 'slide'
+  const usesDomCopy = Boolean(isNative) && mode !== 'whiteboard'
 
   /** Which gesture is in flight, if any. Refs, because a drag must not wait for a render. */
   const dragRef = useRef<{ pointerId: number; x: number; y: number } | null>(null)
@@ -62,10 +82,12 @@ export function MagnifierOverlay(props: MagnifierOverlayProps): ReactNode {
    *
    * Both strategies need it, and it changes on a page turn, a view change and a resize, so
    * it is measured rather than assumed. Measuring in an effect rather than during render
-   * keeps a layout read out of the render path.
+   * keeps a layout read out of the render path. A source carries its own box, so there is
+   * nothing to measure for one.
    */
   useEffect(() => {
-    const frame = frameRef.current
+    if (source) return
+    const frame = frameRef?.current
     if (!frame) return
     const measure = (): void => {
       const box = frame.getBoundingClientRect()
@@ -74,19 +96,64 @@ export function MagnifierOverlay(props: MagnifierOverlayProps): ReactNode {
     measure()
     window.addEventListener('resize', measure)
     return () => window.removeEventListener('resize', measure)
-  }, [frameRef, repaintKey])
+  }, [frameRef, repaintKey, source])
+
+  /**
+   * Paint the box from whatever surface it samples.
+   *
+   * The focal point is in the source's own CSS pixels and the box is measured in device
+   * pixels, so paintBitmapMagnifier carries both the power and the device ratio. A source
+   * is read on every call rather than held: a canvas can be recreated under the overlay.
+   */
+  const paint = useCallback((): void => {
+    if (usesDomCopy) return
+    const target = canvasTargetRef.current
+    if (!target) return
+    const frame = source ? source.read() : null
+    const canvas = frame ? frame.canvas : (canvasRef?.current ?? null)
+    if (!canvas) return
+    if (canvas.getBoundingClientRect().width < 1) return
+    const origin = frame ? { x: frame.rect.left, y: frame.rect.top } : pageOrigin
+    paintBitmapMagnifier(target, canvas, rect, origin, zoom)
+  }, [usesDomCopy, source, canvasRef, pageOrigin, rect, zoom])
 
   // Repaint the bitmap box whenever anything it shows could have changed: the box, the
-  // power, or the page itself. Without the page in the deps a page turn would leave the box
-  // showing the previous page.
+  // power, the page itself, or a source that says its content changed. Without the page in
+  // the deps a page turn would leave the box showing the previous page.
+  const sourceVersion = source?.version
   useEffect(() => {
-    if (isNative) return
-    const target = canvasTargetRef.current
-    const source = canvasRef.current
-    if (!target || !source) return
-    if (source.getBoundingClientRect().width < 1) return
-    paintBitmapMagnifier(target, source, rect, pageOrigin, zoom)
-  }, [canvasRef, isNative, pageOrigin, rect, repaintKey, zoom])
+    paint()
+  }, [paint, repaintKey, sourceVersion])
+
+  /**
+   * A live surface — the whiteboard — keeps painting while the box is open.
+   *
+   * A stroke in progress changes the canvas without changing the version (the version
+   * moves on a commit), so a box that only repainted on version changes would show the ink
+   * from before the stroke. The surface reports a paint counter instead, and the box
+   * re-blits only when that counter moves: one drawImage per painted frame, nothing while
+   * the board is idle.
+   */
+  const paintRef = useRef(paint)
+  paintRef.current = paint
+  useEffect(() => {
+    if (!source || source.mode !== 'whiteboard') return
+    if (typeof window === 'undefined' || typeof window.requestAnimationFrame !== 'function') {
+      return
+    }
+    let handle = 0
+    let lastRevision: number | undefined
+    const tick = (): void => {
+      const frame = source.read()
+      if (frame && frame.canvas && frame.revision !== lastRevision) {
+        lastRevision = frame.revision
+        paintRef.current()
+      }
+      handle = window.requestAnimationFrame(tick)
+    }
+    handle = window.requestAnimationFrame(tick)
+    return () => window.cancelAnimationFrame(handle)
+  }, [source])
 
   /**
    * Keep the box inside the viewport when the window shrinks.
@@ -217,7 +284,7 @@ export function MagnifierOverlay(props: MagnifierOverlayProps): ReactNode {
             pointerEvents: 'none'
           }}
         >
-          {isNative ? (
+          {usesDomCopy ? (
             <div style={{ position: 'absolute', inset: 0, overflow: 'hidden' }}>
               <div
                 className="magnifier-dom-scale"
@@ -375,5 +442,3 @@ function CloseIcon(): ReactNode {
     </svg>
   )
 }
-
-

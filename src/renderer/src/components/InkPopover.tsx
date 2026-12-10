@@ -1,4 +1,14 @@
-import { useEffect, useRef } from 'react'
+import { useEffect, useRef, type CSSProperties } from 'react'
+
+/**
+ * Where a panel should centre, as a CSS custom property.
+ *
+ * The stylesheet owns the centring and the clamping; this only says which point of the bar
+ * to centre on, so a panel opens above the button that asked for it.
+ */
+function anchorStyle(anchor: { left: number } | undefined): CSSProperties | undefined {
+  return anchor ? ({ '--popover-anchor': anchor.left + 'px' } as CSSProperties) : undefined
+}
 
 /** Colours offered in the pen palette, chosen for projection contrast. */
 export const PEN_COLORS = [
@@ -14,6 +24,8 @@ interface PenPopoverProps {
   open: boolean
   color: string
   width: number
+  /** Left edge in the bar's coordinates, so the panel sits above its own button. */
+  anchor?: { left: number }
   onColor: (color: string) => void
   onWidth: (width: number) => void
   onClose: () => void
@@ -26,7 +38,15 @@ interface PenPopoverProps {
  * stretched the bar and pushed the paging controls around every time the pen was
  * selected. The bar stays one fixed height and the panel overlays the slide.
  */
-export function PenPopover({ open, color, width, onColor, onWidth, onClose }: PenPopoverProps) {
+export function PenPopover({
+  open,
+  color,
+  width,
+  anchor,
+  onColor,
+  onWidth,
+  onClose
+}: PenPopoverProps) {
   const ref = useRef<HTMLDivElement | null>(null)
 
   useEffect(() => {
@@ -43,7 +63,13 @@ export function PenPopover({ open, color, width, onColor, onWidth, onClose }: Pe
   if (!open) return null
 
   return (
-    <div className="ink-popover" ref={ref} data-testid="pen-popover">
+    <div
+      className="ink-popover"
+      ref={ref}
+      data-testid="pen-popover"
+      // Above the pen button itself; the stylesheet centres on this anchor.
+      style={anchorStyle(anchor)}
+    >
       <div className="ink-swatches">
         {PEN_COLORS.map((entry) => (
           <button
@@ -91,12 +117,20 @@ export function PenPopover({ open, color, width, onColor, onWidth, onClose }: Pe
 interface EraserPopoverProps {
   open: boolean
   size: number
+  /** Left edge in the bar's coordinates, so the panel sits above its own button. */
+  anchor?: { left: number }
   onSize: (size: number) => void
   onClose: () => void
 }
 
 /** Eraser size, in the same floating panel as the pen. */
-export function EraserPopover({ open, size, onSize, onClose }: EraserPopoverProps) {
+export function EraserPopover({
+  open,
+  size,
+  anchor,
+  onSize,
+  onClose
+}: EraserPopoverProps) {
   const ref = useRef<HTMLDivElement | null>(null)
 
   useEffect(() => {
@@ -112,7 +146,12 @@ export function EraserPopover({ open, size, onSize, onClose }: EraserPopoverProp
   if (!open) return null
 
   return (
-    <div className="ink-popover" ref={ref} data-testid="eraser-popover">
+    <div
+      className="ink-popover"
+      ref={ref}
+      data-testid="eraser-popover"
+      style={anchorStyle(anchor)}
+    >
       <div className="ink-width">
         <input
           type="range"

@@ -5,6 +5,43 @@ import {
   type MagnifierRect
 } from '@shared/magnifier-geometry'
 
+/** What the magnifier is looking at. */
+export type MagnifierSourceMode = 'slide' | 'documentPage' | 'whiteboard'
+
+/** A box in window coordinates. */
+export interface MagnifierSourceRect {
+  left: number
+  top: number
+  width: number
+  height: number
+}
+
+/** One look at the surface the magnifier samples. */
+export interface MagnifierSourceFrame {
+  /** The canvas holding the pixels, for the bitmap strategies. */
+  canvas: HTMLCanvasElement | null
+  /** Where that canvas sits in the window. */
+  rect: MagnifierSourceRect
+  /** A counter that changes whenever the canvas has been painted since the last look. */
+  revision?: number
+}
+
+/**
+ * A surface that is not the page frame the magnifier was born looking at.
+ *
+ * The overlay used to assume its subject was the slide frame and measure it. The board is
+ * a different surface entirely — its own canvas, its own box, its own version — so the
+ * caller hands it over instead: a `read` that returns the canvas and box now (a canvas can
+ * be recreated), and a `version` that changes whenever the content does.
+ */
+export interface MagnifierSource {
+  mode: MagnifierSourceMode
+  /** Read the surface now. Called on every repaint, so a recreated canvas is picked up. */
+  read(): MagnifierSourceFrame | null
+  /** A value that changes whenever the surface's content changes; a change repaints. */
+  version: number | string
+}
+
 /**
  * The two ways the magnifier fills its box.
  *

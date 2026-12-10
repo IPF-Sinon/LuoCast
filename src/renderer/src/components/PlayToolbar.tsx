@@ -179,6 +179,8 @@ function PageCapsule(props: {
  */
 export function PlayToolbar(props: PlayToolbarProps) {
   const { tool, boardOpen, canUndo, penColor, penWidth, eraserSize, visible, popover } = props
+  /** The button row, so a tool's settings panel can open above its own button. */
+  const clusterRef = useRef<HTMLDivElement | null>(null)
 
   const items: Array<{ id: PlayTool; label: string; icon: ReactNode; testId: string }> = [
     { id: 'pointer', label: '指针', icon: <Pointer size={16} />, testId: 'tool-pointer' },
@@ -213,6 +215,23 @@ export function PlayToolbar(props: PlayToolbarProps) {
    * The tab is the only control that is on screen whether the bar is out or away, so its
    * arrow has to mean the next state: up while the bar is hidden, down while it is out.
    */
+  /**
+   * Where each tool's settings panel should sit, in cluster coordinates.
+   *
+   * The panels used to be centred on the cluster, so the pen's colours opened under the
+   * middle of the bar rather than under the pen. They now open above the button that owns
+   * them, clamped to the cluster so an edge button's panel cannot hang off the bar.
+   */
+  const anchorFor = (kind: 'pen' | 'eraser'): { left: number } | undefined => {
+    const cluster = clusterRef.current
+    const button = cluster?.querySelector<HTMLElement>('[data-testid="tool-' + kind + '"]')
+    if (!cluster || !button) return undefined
+    const clusterBox = cluster.getBoundingClientRect()
+    const buttonBox = button.getBoundingClientRect()
+    const centre = buttonBox.left + buttonBox.width / 2 - clusterBox.left
+    return { left: centre }
+  }
+
   const toggleChrome = (): void => {
     const next = !visible
     if (props.onToggleVisible) {
@@ -234,7 +253,7 @@ export function PlayToolbar(props: PlayToolbarProps) {
         // keyboard or a screen reader must not be able to walk into it either.
         inert={visible ? undefined : true}
       >
-        <div className="tool-cluster" style={{ position: 'relative' }}>
+        <div className="tool-cluster" style={{ position: 'relative' }} ref={clusterRef}>
         {props.hidePaging ? null : (
           <>
             <button
@@ -348,6 +367,7 @@ export function PlayToolbar(props: PlayToolbarProps) {
           open={popover === 'pen'}
           color={penColor}
           width={penWidth}
+          anchor={anchorFor('pen')}
           onColor={props.onColor}
           onWidth={props.onWidth}
           onClose={() => props.onPopover(null)}
@@ -355,6 +375,7 @@ export function PlayToolbar(props: PlayToolbarProps) {
         <EraserPopover
           open={popover === 'eraser'}
           size={eraserSize}
+          anchor={anchorFor('eraser')}
           onSize={props.onEraserSize}
           onClose={() => props.onPopover(null)}
         />

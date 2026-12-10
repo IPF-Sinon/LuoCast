@@ -3,11 +3,12 @@ import type { PdfDocumentProxyLike } from '../lib/pdf'
 import { renderPageToCanvas, type RenderQueue } from '../lib/render'
 import type { TabItem } from '../lib/tabs'
 import type { SlideModel } from '../lib/pptx/types'
-import { PptxSlideView } from './PptxSlideView'
+
 import type { ReactPptxSlideTiming } from '../lib/pptx/deck'
 import type { HighlightScanner } from '../lib/pptx/highlight-scan'
 import type { ParsedPresentation } from '@extend-ai/react-pptx'
 import { DocxView } from './DocxView'
+import { slideThumbnail } from '../lib/pptx/thumbnails'
 import { useDocx } from '../lib/docx/use-docx'
 
 interface ThumbProps {
@@ -135,8 +136,6 @@ function NativeThumb({
   active,
   onSelect,
   presentation,
-  timing,
-  highlights,
   size,
   width
 }: NativeThumbProps) {
@@ -144,10 +143,27 @@ function NativeThumb({
     index: pageIndex,
     size: size ?? { width: 1280, height: 720 },
     elements: [],
-    steps: timing?.[pageIndex]?.steps ?? [],
-    triggers: timing?.[pageIndex]?.triggers ?? {},
+    // Animation steps do not affect a thumbnail: it shows the page as authored, which is
+    // what the rail is for.
+    steps: [],
+    triggers: {},
     hasComplexObjects: false
   }
+  // Rendered through the deck's shared thumbnail renderer rather than by mounting another
+  // full viewer: a rail of viewers each ran their own pipeline, which is a large part of
+  // why opening a big deck took so long.
+  const [url, setUrl] = useState<string | null>(null)
+  useEffect(() => {
+    if (!presentation) return
+    let cancelled = false
+    void slideThumbnail(deckId, presentation, pageIndex, width).then((next) => {
+      if (!cancelled) setUrl(next)
+    })
+    return () => {
+      cancelled = true
+    }
+  }, [deckId, presentation, pageIndex, width])
+
   return (
     <button
       type="button"
@@ -170,14 +186,9 @@ function NativeThumb({
         }}
         data-deck={deckId}
       >
-        <PptxSlideView
-          slide={slide}
-          step={0}
-          showAll
-          presentation={presentation}
-          timing={timing}
-          highlights={highlights}
-        />
+        {url ? (
+          <img className="rail-thumb-image" src={url} alt="" draggable={false} />
+        ) : null}
       </div>
     </button>
   )
