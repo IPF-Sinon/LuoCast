@@ -427,6 +427,22 @@ export default function PreviewPage({ active = true }: { active?: boolean }) {
               progressMessage: sizeMb ? '正在读取文档 ' + sizeMb : '正在读取文档',
               progressRatio: 0
             })
+            // Hand the tab to the reader NOW, before parsing finishes.
+            //
+            // Waiting for prepareDocx meant the full-screen progress overlay stayed up for
+            // the whole parse and pagination — the reported "the window is fullscreen but
+            // nothing changes until the DOCX is parsed". The reader mounts immediately with
+            // an empty document and fills in as the engine reports progress; the overlay is
+            // gone because the tab is no longer "loading".
+            update(tabId, {
+              engineMode: 'native-pptx',
+              deckId: native.deckId,
+              pageCount: 1,
+              pageSizes: [],
+              status: 'ready',
+              progressRatio: 1,
+              convertMs: 0
+            })
             const docx = await prepareDocx(native.deckId, platform(), (stage) => {
               if (token !== openTokens.current[tabId]) return
               if (stage === 'parse') {

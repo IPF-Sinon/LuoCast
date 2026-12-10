@@ -274,6 +274,12 @@ export function DocxReader({ deckId, initialPage, onVisiblePage }: DocxReaderPro
     return (
       <div className="docx-reader" data-testid="docx-reader" data-ready="false">
         <p className="docx-loading">正在解析并分页…（篇幅长时首次打开需要几秒）</p>
+        {/* An indeterminate bar, because there is nothing to measure: the parse is one
+            WASM call and the layout pass is one synchronous sweep. A moving bar says
+            "working" without inventing a percentage. */}
+        <div className="docx-settling-bar" role="progressbar" aria-label="正在解析文档">
+          <span className="docx-settling-fill" />
+        </div>
       </div>
     )
   }

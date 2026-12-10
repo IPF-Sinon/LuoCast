@@ -62,7 +62,31 @@
   box-sizing: border-box;
 }
 
-.docx-reader /* The note shown while page breaks settle. It sits in the document's own flow so it
+.docx-reader /* An indeterminate bar for work that cannot report a fraction. */
+.docx-settling-bar {
+  width: 220px;
+  height: 4px;
+  margin: 10px auto 0;
+  border-radius: 999px;
+  overflow: hidden;
+  background: color-mix(in srgb, var(--text-muted, #667085) 24%, transparent);
+}
+
+.docx-settling-fill {
+  display: block;
+  width: 40%;
+  height: 100%;
+  border-radius: inherit;
+  background: var(--accent, #2563eb);
+  animation: docx-settling-slide 1.15s ease-in-out infinite;
+}
+
+@keyframes docx-settling-slide {
+  0% { transform: translateX(-110%); }
+  100% { transform: translateX(300%); }
+}
+
+/* The note shown while page breaks settle. It sits in the document's own flow so it
    never covers the text the reader is already reading. */
 .docx-settling {
   position: sticky;
