@@ -181,4 +181,52 @@ describe('ink on a Word page', () => {
     })
     expect(wrapper.querySelector('[data-testid="docx-eraser-cursor"]')).toBeNull()
   })
+
+  it('erases at the configured eraser size, not the pen width', async () => {
+    // The Word reader used to pass only the pen width, so an 18px eraser removed a 2px
+    // hairline. The committed stroke must carry the eraser's own diameter.
+    const wrapper = document.createElement('div')
+    const host = document.createElement('div')
+    wrapper.append(host)
+    document.body.append(wrapper)
+    const page = surface(host, 0)
+
+    const commit = vi.fn((p: number, s: InkStroke): void => {
+      void p
+      void s
+    })
+    const root = createRoot(wrapper)
+    await act(async () => {
+      root.render(
+        createElement(DocxPageInk, {
+          host,
+          strokesOf: () => [],
+          tool: 'eraser',
+          color: '#f00',
+          widthPx: 2,
+          eraserSize: 18,
+          palmThreshold: 28,
+          drawing: true,
+          onCommit: commit,
+          onStrokeStart: () => undefined
+        })
+      )
+    })
+    await act(async () => {
+      await new Promise((r) => setTimeout(r, 20))
+    })
+
+    const canvas = page.querySelector('canvas.docx-ink-canvas') as HTMLCanvasElement
+    canvas.getBoundingClientRect = () =>
+      ({ left: 0, top: 0, width: 600, height: 800, right: 600, bottom: 800, x: 0, y: 0, toJSON: () => ({}) }) as DOMRect
+
+    await act(async () => {
+      pointer(canvas, 'pointerdown', { x: 100, y: 120 })
+      pointer(canvas, 'pointerup', { x: 100, y: 120 })
+    })
+
+    const [, stroke] = commit.mock.calls[0] as [number, InkStroke]
+    expect(stroke.tool).toBe('eraser')
+    expect(stroke.width).toBe(18)
+  })
 })

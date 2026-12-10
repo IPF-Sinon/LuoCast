@@ -1,6 +1,14 @@
 import { useEffect, useRef, useState, type ReactElement } from 'react'
 import { drawStroke, paintStrokes, type StrokeTool } from '../lib/stroke-canvas'
+import {
+  PALM_DEFAULT,
+  PointerStrokes,
+  contactSize,
+  isPalmContact,
+  palmEraseWidth
+} from '../lib/palm'
 import type { InkStroke } from '@shared/types'
+import { EraserCue as EraserCueMark } from './EraserCue'
 
 /**
  * Pen and eraser on the pages of a Word document.
@@ -17,6 +25,10 @@ export interface DocxPageInkProps {
   tool: StrokeTool
   color: string
   widthPx: number
+  /** The configured eraser diameter, so erasing matches the show's eraser. */
+  eraserSize?: number
+  /** Contact size at which a touch counts as a palm. */
+  palmThreshold?: number
   drawing: boolean
   onCommit: (page: number, stroke: InkStroke) => void
   onStrokeStart: () => void
@@ -34,7 +46,6 @@ const dprOf = (): number => Math.min(2, window.devicePixelRatio || 1)
 export function DocxPageInk(props: DocxPageInkProps): ReactElement | null {
   const { host } = props
   const layers = useRef(new Map<Element, PageLayer>())
-  const live = useRef<{ layer: PageLayer; pointerId: number; points: number[] } | null>(null)
   const latest = useRef(props)
   latest.current = props
   /**
@@ -151,71 +162,162 @@ export function DocxPageInk(props: DocxPageInkProps): ReactElement | null {
     }
   }, [props.strokesOf, props.drawing, props.tool, host])
 
+  /**
+   * Pointer handling, using the same tracker and the same palm rules as the slide layer.
+   *
+   * The Word reader used to run its own simplified version: one stroke slot, no palm
+   * detection, no multi-touch policy, and the pen width used as the eraser width. The
+   * result was a tool that erased a hairline under an 18px ring and broke when a hand
+   * rested on the screen. It now shares lib/palm with the show, and only the coordinate
+   * resolver differs — one page canvas here, the whole slide there.
+   */
+  const strokes = useRef(new PointerStrokes())
+  /**
+   * Which page each pointer started on.
+   *
+   * Remembered rather than recovered from pointer capture: a webview without
+   * setPointerCapture — and every jsdom test — would otherwise lose the stroke on release,
+   * because the canvas could not be found again.
+   */
+  const pointerLayer = useRef(new Map<number, PageLayer>())
+  const [palmMode, setPalmMode] = useState(false)
+  const latestRef = latest
+
   useEffect(() => {
     if (!host) return
-    const point = (layer: PageLayer, event: PointerEvent): { x: number; y: number } => {
+    const eraserOf = (): number => latestRef.current.eraserSize ?? 24
+    const thresholdOf = (): number => latestRef.current.palmThreshold ?? PALM_DEFAULT
+
+    const layerFor = (target: EventTarget | null): PageLayer | null => {
+      if (!(target instanceof HTMLCanvasElement)) return null
+      if (!target.classList.contains('docx-ink-canvas')) return null
+      for (const layer of layers.current.values()) if (layer.canvas === target) return layer
+      return null
+    }
+
+    /**
+     * The subset of a DOM pointer event the palm rules read.
+     *
+     * lib/palm is typed against React's synthetic event, whose pointerType is the closed
+     * union; a DOM event widens it to string. The fields it actually reads are identical,
+     * so this adapts rather than duplicating the palm logic.
+     */
+    const palmView = (event: PointerEvent): {
+      pointerType: 'pen' | 'mouse' | 'touch'
+      buttons: number
+      width: number
+      height: number
+    } => ({
+      pointerType: event.pointerType === 'pen' || event.pointerType === 'touch' ? event.pointerType : 'mouse',
+      buttons: event.buttons,
+      width: event.width,
+      height: event.height
+    })
+
+    const point = (layer: PageLayer, event: PointerEvent): [number, number] => {
       const rect = layer.canvas.getBoundingClientRect()
-      return {
-        x: (event.clientX - rect.left) / Math.max(1, rect.width),
-        y: (event.clientY - rect.top) / Math.max(1, rect.height)
-      }
+      return [
+        (event.clientX - rect.left) / Math.max(1, rect.width),
+        (event.clientY - rect.top) / Math.max(1, rect.height)
+      ]
     }
+
+    const repaint = (layer: PageLayer): void => {
+      paintStrokes(layer.canvas, [...latestRef.current.strokesOf(layer.page)], dprOf())
+    }
+
+    const drawOn = (layer: PageLayer, stroke: InkStroke): void => {
+      const ctx = layer.canvas.getContext('2d')
+      if (ctx) drawStroke(ctx, stroke, layer.canvas.width, layer.canvas.height, dprOf())
+    }
+
+    const beginErase = (layer: PageLayer, pointerId: number, x: number, y: number, width: number): void => {
+      const stroke: InkStroke = { tool: 'eraser', color: latestRef.current.color, width, points: [x, y] }
+      strokes.current.begin(pointerId, stroke)
+      drawOn(layer, stroke)
+    }
+
     const down = (event: PointerEvent): void => {
-      if (!latest.current.drawing || event.button !== 0 || live.current) return
-      const target = event.target
-      if (!(target instanceof HTMLCanvasElement)) return
-      if (!target.classList.contains('docx-ink-canvas')) return
-      const entry = [...layers.current.values()].find((layer) => layer.canvas === target)
-      if (!entry) return
+      const layer = layerFor(event.target)
+      if (!layer) return
+      const current = latestRef.current
+      if (!current.drawing && !isPalmContact(palmView(event), thresholdOf())) return
+      if (!strokes.current.accepts(event.pointerId)) return
       event.preventDefault()
-      if (latest.current.tool === 'eraser') {
-        setCue({ x: event.clientX, y: event.clientY, size: latest.current.widthPx })
+      event.stopPropagation()
+      layer.canvas.setPointerCapture?.(event.pointerId)
+      pointerLayer.current.set(event.pointerId, layer)
+      const [x, y] = point(layer, event)
+      current.onStrokeStart()
+
+      if (isPalmContact(palmView(event), thresholdOf())) {
+        const width = palmEraseWidth(contactSize(palmView(event)))
+        strokes.current.claimPalm(event.pointerId)
+        setPalmMode(true)
+        setCue({ x: event.clientX, y: event.clientY, size: width })
+        beginErase(layer, event.pointerId, x, y, width)
+        return
       }
-      latest.current.onStrokeStart()
-      const p = point(entry, event)
-      live.current = { layer: entry, pointerId: event.pointerId, points: [p.x, p.y] }
-      // Optional: jsdom and older webviews have no capture, and the stroke still works.
-      target.setPointerCapture?.(event.pointerId)
-      const ctx = target.getContext('2d')
-      if (ctx) {
-        drawStroke(ctx, { tool: latest.current.tool, color: latest.current.color, width: latest.current.widthPx, points: [p.x, p.y, p.x, p.y] }, target.width, target.height, dprOf())
+
+      const width = current.tool === 'eraser' ? eraserOf() : current.widthPx
+      const stroke: InkStroke = { tool: current.tool, color: current.color, width, points: [x, y] }
+      strokes.current.begin(event.pointerId, stroke)
+      drawOn(layer, stroke)
+      if (current.tool === 'eraser') {
+        setCue({ x: event.clientX, y: event.clientY, size: eraserOf() })
       }
     }
+
     const move = (event: PointerEvent): void => {
-      const active = live.current
-      if (!active || active.pointerId !== event.pointerId) return
-      if (latest.current.tool === 'eraser') {
-        setCue({ x: event.clientX, y: event.clientY, size: latest.current.widthPx })
+      if (!strokes.current.accepts(event.pointerId)) return
+      const stroke = strokes.current.get(event.pointerId)
+      if (!stroke) return
+      const layer = pointerLayer.current.get(event.pointerId) ?? layerFor(event.target)
+      if (!layer) return
+      event.preventDefault()
+
+      const palmNow = strokes.current.isPalm(event.pointerId)
+      if (palmNow) {
+        const width = palmEraseWidth(contactSize(palmView(event)))
+        stroke.width = Math.max(stroke.width, width)
+        setCue({ x: event.clientX, y: event.clientY, size: width })
+      } else if (latestRef.current.tool === 'eraser') {
+        setCue({ x: event.clientX, y: event.clientY, size: eraserOf() })
       }
-      const p = point(active.layer, event)
-      active.points.push(p.x, p.y)
-      const ctx = active.layer.canvas.getContext('2d')
-      if (!ctx) return
-      drawStroke(ctx, { tool: latest.current.tool, color: latest.current.color, width: latest.current.widthPx, points: active.points.slice(-4) }, active.layer.canvas.width, active.layer.canvas.height, dprOf())
+
+      const [x, y] = point(layer, event)
+      strokes.current.countFrame(event.pointerId)
+      stroke.points.push(x, y)
+      drawOn(layer, { ...stroke, points: stroke.points.slice(-4) })
     }
+
     const up = (event: PointerEvent): void => {
-      const active = live.current
-      if (!active || active.pointerId !== event.pointerId) return
-      live.current = null
+      const stroke = strokes.current.get(event.pointerId)
+      if (!stroke) return
+      const layer = pointerLayer.current.get(event.pointerId)
+      pointerLayer.current.delete(event.pointerId)
+      // end() also releases the palm claim, so the next contact is treated normally.
+      strokes.current.end(event.pointerId)
       setCue(null)
-      if (active.layer.canvas.hasPointerCapture?.(event.pointerId)) {
-        active.layer.canvas.releasePointerCapture(event.pointerId)
+      if (palmMode) setPalmMode(false)
+      if (layer) {
+        if (layer.canvas.hasPointerCapture?.(event.pointerId)) {
+          layer.canvas.releasePointerCapture(event.pointerId)
+        }
+        latestRef.current.onCommit(layer.page, stroke)
       }
-      const stroke: InkStroke = {
-        tool: latest.current.tool,
-        color: latest.current.color,
-        width: latest.current.widthPx,
-        points: active.points
-      }
-      latest.current.onCommit(active.layer.page, stroke)
     }
+
     const cancel = (event: PointerEvent): void => {
-      const active = live.current
-      if (!active || active.pointerId !== event.pointerId) return
-      live.current = null
+      const stroke = strokes.current.get(event.pointerId)
+      if (!stroke) return
+      const layer = pointerLayer.current.get(event.pointerId)
+      pointerLayer.current.delete(event.pointerId)
+      strokes.current.end(event.pointerId)
       setCue(null)
-      paintStrokes(active.layer.canvas, [...latest.current.strokesOf(active.layer.page)], dprOf())
+      if (layer) repaint(layer)
     }
+
     host.addEventListener('pointerdown', down, true)
     host.addEventListener('pointermove', move, true)
     host.addEventListener('pointerup', up, true)
@@ -228,13 +330,5 @@ export function DocxPageInk(props: DocxPageInkProps): ReactElement | null {
     }
   }, [host])
 
-  return cue ? (
-    <span
-      className="eraser-cursor"
-      data-testid="docx-eraser-cursor"
-      data-mode="eraser"
-      style={{ left: cue.x, top: cue.y, width: cue.size, height: cue.size }}
-      aria-hidden="true"
-    />
-  ) : null
+  return cue ? <EraserCueMark cue={cue} palm={palmMode} testId="docx-eraser-cursor" /> : null
 }

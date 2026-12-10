@@ -371,18 +371,37 @@ export function ThumbRail({ tab, queue, onSelect }: ThumbRailProps) {
   // A Word document has no slides, so its rail shows document pages.
   if (isNative) {
     return (
-      <aside className="rail" data-testid="thumb-rail" ref={setRail}>
-        {Array.from({ length: tab.pageCount }, (_, i) => (
-          <DocxThumb
-            key={tab.tabId + '-' + i}
-            deckId={tab.deckId}
-            pageIndex={i}
-            pageNumber={i + 1}
-            active={i === tab.currentPage}
-            onSelect={onSelect}
-            width={thumbWidth}
-          />
-        ))}
+      <aside
+        className="rail"
+        data-testid="thumb-rail"
+        ref={setRail}
+        onScroll={(event) => {
+          const element = event.currentTarget
+          setScroll({ top: element.scrollTop, height: element.clientHeight })
+        }}
+      >
+        {/* Windowed like the slide rail, and for a sharper reason.
+            Each thumbnail used to mount DocxView, and DocxView creates its own DOCX editor,
+            which deep-clones the whole document model three times and paginates the entire
+            file before painting anything. A 109-page vocabulary book therefore built 109
+            editors the moment the page count arrived, which is what made switching to a
+            Word tab — or simply opening one — take tens of seconds.
+            A page outside the window is now an empty box of the right height. */}
+        {Array.from({ length: tab.pageCount }, (_, i) =>
+          inWindow(i) ? (
+            <DocxThumb
+              key={tab.tabId + '-' + i}
+              deckId={tab.deckId}
+              pageIndex={i}
+              pageNumber={i + 1}
+              active={i === tab.currentPage}
+              onSelect={onSelect}
+              width={thumbWidth}
+            />
+          ) : (
+            <div key={tab.tabId + '-' + i} style={{ height: rowHeight(i) }} aria-hidden="true" />
+          )
+        )}
       </aside>
     )
   }

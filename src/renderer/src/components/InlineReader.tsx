@@ -153,7 +153,7 @@ export function InlineReader({
               color={penColor}
               widthPx={penWidth}
               onCommitStroke={(stroke) => commitStroke(index, stroke)}
-              onStrokeStart={() => setExpanded(false)}
+              onStrokeStart={() => undefined}
             />
           </div>
         ) : null
@@ -215,7 +215,7 @@ export function InlineReader({
           color={penColor}
           widthPx={penWidth}
           onCommitStroke={(stroke) => commitStroke(tab.currentPage, stroke)}
-          onStrokeStart={() => setExpanded(false)}
+          onStrokeStart={() => undefined}
         />
       </div>
     )
@@ -242,8 +242,14 @@ export function InlineReader({
             color={penColor}
             widthPx={penWidth}
             drawing={tool === 'pen' || tool === 'eraser'}
+            // The configured eraser, not the pen: erasing with a 2px pen width under an
+            // 18px ring was why the Word eraser felt like a different tool from the one in
+            // the show.
+            eraserSize={eraserSize}
+            palmThreshold={PALM_DEFAULT}
             onCommit={(page, stroke) => commitStroke(page, stroke)}
-            onStrokeStart={() => setExpanded(false)}
+            // Never fold the ball on its own, the same rule the other surfaces follow.
+            onStrokeStart={() => undefined}
           />
         </div>
       ) : (
@@ -347,9 +353,15 @@ export function InlineReader({
           }
           // Recorded, so clearing the page is not a one-way door either.
           pagePast.current.push(tab.ink)
-          const pages = tab.ink.map((page) =>
-            page.pageIndex === tab.currentPage ? { ...page, strokes: [] } : page
-          )
+          // A page with no entry yet is created rather than skipped: mapping over tab.ink
+          // left the array untouched, so "clear" on a page whose strokes had not been
+          // recorded did nothing at all and looked broken.
+          const hasEntry = tab.ink.some((page) => page.pageIndex === tab.currentPage)
+          const pages = hasEntry
+            ? tab.ink.map((page) =>
+                page.pageIndex === tab.currentPage ? { ...page, strokes: [] } : page
+              )
+            : [...tab.ink, { pageIndex: tab.currentPage, strokes: [] }]
           writeInk(pages)
         }}
         onToggleBoard={() => {

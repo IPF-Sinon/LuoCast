@@ -46,10 +46,12 @@ describe('choosing a tool does not put the fan away', () => {
     expect(onTool).not.toMatch(/setExpanded\(false\)/)
   })
 
-  it('still closes when a stroke starts', () => {
-    // The fan must get out of the way when the pen touches the page; that is the one moment
-    // it is genuinely in the way.
-    expect(inlineReader).toMatch(/onStrokeStart=\{\(\) => setExpanded\(false\)\}/)
+  it('does not fold itself when a stroke starts', () => {
+    // It used to fold on the first touch. That read as the menu closing on its own while
+    // the pen was in use, and it made every colour change a second trip through the ball.
+    // The fan now stays where the presenter left it, like the PDF column already did.
+    expect(inlineReader).not.toMatch(/onStrokeStart=\{\(\) => setExpanded\(false\)\}/)
+    expect(inlineReader).toMatch(/onStrokeStart=\{\(\) => undefined\}/)
   })
 
   it('still closes when the ball itself is tapped', () => {
