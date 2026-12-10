@@ -62,6 +62,15 @@
   min-height: 0;
   user-select: none;
   -webkit-user-select: none;
+  /*
+   * Fill the stage instead of the library's own default height.
+   *
+   * The viewer sizes .rpv-workspace from --rpv-height, which defaults to
+   * min(76vh, 780px). In a tall or half-width window that is shorter than the space the
+   * stage actually has, so the slide sat at the top of the stage with a large empty band
+   * underneath — the "not centred" report. The stage owns the height here.
+   */
+  --rpv-height: 100%;
 }
 
 .pptx-rpv-stage > * {
@@ -69,6 +78,34 @@
   height: 100%;
   min-width: 0;
   min-height: 0;
+}
+
+/*
+ * Centre the slide in its viewport, both ways.
+ *
+ * The library puts the slide in a wrapper sized to the scaled slide with margin: 0 auto,
+ * inside .rpv-viewport — a plain block with 34px padding. That centres it horizontally and
+ * starts it at the top edge vertically, so in a short window the slide sat against the top
+ * with a large empty band beneath it, which reads as "not centred".
+ *
+ * The wrapper keeps its own explicit width and height, so flex centring cannot stretch it:
+ * it is only being placed, not sized.
+ */
+.pptx-rpv-stage .rpv-viewport {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  /* No padding of our own: the stage already carries the inset, and the library's 34px
+     would be measured as room the slide does not have. */
+  padding: 0;
+}
+
+/* The wrapper keeps the library's own size, so flex cannot stretch it. Its own
+   margin: 0 auto is cleared here: an auto vertical margin wins over align-items and puts
+   the slide back at the top, which is the bug this rule exists to prevent. */
+.pptx-rpv-stage .rpv-viewport > * {
+  flex: 0 0 auto;
+  margin: 0;
 }
 
 .pptx-rpv-empty {

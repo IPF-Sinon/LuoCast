@@ -66,6 +66,14 @@ interface PptxSlideViewProps {
   fit?: boolean
   /** Accepted for call-site compatibility; the library owns fitting now. */
   fixedScale?: number
+  /**
+   * Draw at an explicit zoom instead of fitting this box.
+   *
+   * The magnifier holds a copy of the page and scales it itself, so that copy must be the
+   * page at its authored size. A copy that fitted itself to the lens first was already
+   * scaled down, and magnifying it again showed a blank rectangle.
+   */
+  fixedZoomPercent?: number
   /** How many steps of each trigger track have run. */
   triggerProgress?: Record<string, number>
   /** Called when the audience clicks a trigger button. */
@@ -181,7 +189,8 @@ export function PptxSlideView({
   elementTransforms,
   allowElementTransform = false,
   onTransformCommit,
-  sessionKey
+  sessionKey,
+  fixedZoomPercent
 }: PptxSlideViewProps): React.JSX.Element {
   const renderedSlide = useRef<{ index: number; element: HTMLElement } | null>(null)
   const stageRef = useRef<HTMLDivElement | null>(null)
@@ -199,6 +208,10 @@ export function PptxSlideView({
   const [zoomPercent, setZoomPercent] = useState<number | null>(null)
 
   useLayoutEffect(() => {
+    if (fixedZoomPercent !== undefined) {
+      setZoomPercent(fixedZoomPercent)
+      return
+    }
     const element = stageRef.current
     if (!element || !presentation) return
     const size = presentation.document?.size
@@ -221,7 +234,7 @@ export function PptxSlideView({
     const observer = new ResizeObserver(measure)
     observer.observe(element)
     return () => observer.disconnect()
-  }, [presentation, slide.index])
+  }, [presentation, slide.index, fixedZoomPercent])
 
   // The library does not parse a:highlight, so the slide part is scanned for it. This is
   // what stops page 44's white-on-highlight answer from being white on white.

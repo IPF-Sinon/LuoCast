@@ -1528,14 +1528,18 @@ export default function PlaybackPage() {
         >
           {isDocx ? (
             tab?.deckId ? (
-              <DocxView deckId={tab.deckId} pageIndex={pageIndex} fit />
+              // Authored size, for the same reason as the slide: the lens does the scaling.
+              <DocxView deckId={tab.deckId} pageIndex={pageIndex} fixedScale={1} />
             ) : null
           ) : slide ? (
             <PptxSlideView
               slide={slide}
               step={step}
               showAll
-              fit
+              // The lens scales its copy itself, so the copy must be the slide at its
+              // authored size. Letting it fit the lens box first scaled the copy down and
+              // then magnified that — a blank rectangle, which is what the lens showed.
+              fixedZoomPercent={100}
               presentation={tab?.pptxParsed ?? undefined}
               timing={tab?.pptxTiming ?? undefined}
             />
