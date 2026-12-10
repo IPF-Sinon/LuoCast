@@ -377,6 +377,19 @@ function DocxReaderSurface({ deckId, prepared, initialPage, onVisiblePage }: Rea
         pageVirtualization={virtualization}
         pageBackgroundColor="#ffffff"
         pageGapBackgroundColor="#e8edf3"
+        // Show the approximate layout immediately and let pagination settle underneath.
+        //
+        // The default hides the whole document behind a "Loading…" pill until the first
+        // pagination finishes, which on a vocabulary book is ten seconds of empty window.
+        // Painting first means the reader sees the document straight away and the page
+        // breaks correct themselves a moment later — and the page being read is on screen
+        // during the wait rather than after it.
+        deferInitialPaginationPaint={false}
+        loadingState={
+          <div className="docx-settling" role="status">
+            正在排版分页…（可先阅读，页码稍后校正）
+          </div>
+        }
         onPageCountChange={(count) => notePageCount(deckId, count)}
       />
     </div>

@@ -183,11 +183,9 @@ export function InlineReader({
     [category, tab.deckId, tab.filePath, tab.pptxParsed, tab.pdfDoc, tab.tabId, isNative, tool, penColor, penWidth, strokesOf, commitStroke, queue]
   )
 
-  // The engine's pagination is not the old one's, so ink stored by page index would
-  // be a page off. It is left untouched on disk and the reader says why it is hidden.
-  const legacyInk = category === 'docx' && tab.ink.some((page) => page.strokes.length > 0)
-  // Word pages take ink too now: the per-page layer maps a stroke to the page it was
-  // drawn on, so the index is the reader's own page index, the same one slides use.
+  // Word pages take ink: the per-page layer maps a stroke to the page it was drawn on, so
+  // the index is the reader's own page index, the same one slides use. The notice that
+  // used to explain why page ink was unavailable is gone with the limitation.
   const currentStrokes = strokesOf(tab.currentPage)
 
   /**
@@ -273,12 +271,6 @@ export function InlineReader({
           controllerRef={columnRef}
         />
       )}
-
-      {legacyInk ? (
-        <div className="docx-ink-notice" role="status" data-testid="docx-ink-notice">
-          旧版手写批注按旧分页坐标保存，新 DOCX 引擎的页码不同，已隐藏以免落在错误的段落上；新引擎下暂不支持页上手写。
-        </div>
-      ) : null}
 
       {/* The reading position, kept small: the page is what matters. */}
       {!boardOpen && (

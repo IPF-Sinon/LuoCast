@@ -62,33 +62,28 @@
   box-sizing: border-box;
 }
 
-.docx-reader .docx-loading {
+.docx-reader /* The note shown while page breaks settle. It sits in the document's own flow so it
+   never covers the text the reader is already reading. */
+.docx-settling {
+  position: sticky;
+  top: 8px;
+  margin: 8px auto;
+  width: fit-content;
+  padding: 4px 12px;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--bg-panel, #fff) 88%, transparent);
+  border: 1px solid color-mix(in srgb, var(--accent, #2563eb) 24%, transparent);
+  color: var(--text-muted, #475467);
+  font-size: 12px;
+  pointer-events: none;
+  z-index: 3;
+}
+
+.docx-loading {
   margin: 0;
   padding: 24px;
   color: var(--text-muted, #667085);
   text-align: center;
 }
 
-/*
- * Old ink is page-indexed. The engine's pagination is not the old renderer's, so a
- * stroke stored for page 12 would land on different text. The reader says so rather
- * than drawing the marks a page off.
- */
-.docx-ink-notice {
-  position: absolute;
-  top: 12px;
-  left: 50%;
-  transform: translateX(-50%);
-  z-index: 4;
-  max-width: min(640px, calc(100% - 32px));
-  padding: 8px 14px;
-  border: 1px solid color-mix(in srgb, var(--accent, #2563eb) 28%, transparent);
-  border-radius: 999px;
-  background: color-mix(in srgb, var(--bg-panel, #fff) 92%, transparent);
-  color: var(--text-muted, #475467);
-  box-shadow: 0 6px 20px rgba(15, 23, 42, 0.12);
-  font-size: 12px;
-  line-height: 1.45;
-  text-align: center;
-  pointer-events: none;
-}
+
