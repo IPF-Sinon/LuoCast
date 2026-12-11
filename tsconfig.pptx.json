@@ -34,6 +34,7 @@
     "tests/unit/kept-transforms.test.ts",
     "tests/unit/pptx-alternate-content.test.ts",
     "tests/unit/pptx-viewer-styles.test.ts",
+    "tests/unit/pptx-line-spacing.test.ts",
     "tests/unit/element-transform-pointer.test.ts",
     "tests/unit/docx-page-ink.test.ts",
     "tests/unit/snapshot-state.test.ts"
