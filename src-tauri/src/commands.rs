@@ -726,7 +726,7 @@ pub async fn check_for_updates(app: AppHandle) -> crate::updater::UpdateStatus {
 
 /// Open the release page for the newest version.
 #[tauri::command]
-pub fn open_update_page(app: AppHandle) -> Result<(), String> {
+pub fn open_update_page(_app: AppHandle) -> Result<(), String> {
     let status = crate::updater::last();
     if !status.error.is_empty() && status.url.is_empty() {
         return Err(status.error);

@@ -9,7 +9,7 @@
 use std::path::PathBuf;
 use tauri::AppHandle;
 
-use crate::types::{InkPage, InkTransform};
+use crate::types::InkPage;
 
 fn ink_path(app: &AppHandle, deck_id: &str) -> PathBuf {
     crate::paths::config_dir(app)
@@ -44,7 +44,7 @@ pub fn clear(app: &AppHandle, deck_id: &str) {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::types::InkStroke;
+    use crate::types::{InkStroke, InkTransform};
 
     #[test]
     fn strokes_survive_a_round_trip() {
