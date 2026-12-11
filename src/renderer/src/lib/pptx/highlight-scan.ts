@@ -16,7 +16,7 @@
 
 import type { Theme } from './colour'
 import { resolveColor } from './colour'
-import { attr, child, descendants, parseXml } from './xml'
+import { attr, child, descendants, parseXml, resolveAlternateContent } from './xml'
 
 /** One highlighted run: the text it covers and the colour behind it. */
 export interface HighlightRun {
@@ -39,6 +39,9 @@ export type HighlightTable = Map<number, HighlightRun[]>
 export function parseHighlights(xml: string, theme: Theme): HighlightRun[] {
   const doc = parseXml(xml)
   if (!doc) return []
+  // A shape wrapped in AlternateContent has two copies of its runs. Without picking one
+  // branch the same highlight would be seen twice and matched to the wrong span.
+  resolveAlternateContent(doc)
   const out: HighlightRun[] = []
 
   for (const r of descendants(doc.documentElement, 'r')) {

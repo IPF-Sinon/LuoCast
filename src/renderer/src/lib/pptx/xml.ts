@@ -12,6 +12,48 @@ export function parseXml(text: string): Document | null {
   return doc
 }
 
+/**
+ * Collapse mc:AlternateContent to the one branch this renderer can draw.
+ *
+ * A producer wraps two renderings of the same shape — a Choice with something only PowerPoint
+ * understands, and a Fallback with a picture of it. The library reads the fallback picture,
+ * but our own XML scans (highlights, table fills) walked BOTH branches, so the same shape was
+ * indexed twice under one id and a highlight could be matched to the wrong copy.
+ *
+ * The rule is stated rather than inferred: take the Choice, and if it is one of the branches
+ * we cannot render, take the Fallback instead. Anything else keeps the Fallback, which is the
+ * branch every producer is required to supply.
+ */
+export function resolveAlternateContent(root: Document): void {
+  // Repeated until no AlternateContent is left: a fallback can itself be wrapped.
+  for (let pass = 0; pass < 8; pass++) {
+    const wrappers = descendants(root.documentElement, 'AlternateContent')
+    if (wrappers.length === 0) return
+    for (const wrapper of wrappers) {
+      const choice = child(wrapper, 'Choice')
+      const fallback = child(wrapper, 'Fallback')
+      const chosen = choice && isRenderableChoice(choice) ? choice : fallback ?? choice
+      if (!chosen) continue
+      const parent = wrapper.parentNode
+      if (!parent) continue
+      // Move the chosen branch's children up into the wrapper's place, so id lookups see
+      // exactly one copy of the shape.
+      while (chosen.firstChild) parent.insertBefore(chosen.firstChild, wrapper)
+      parent.removeChild(wrapper)
+    }
+  }
+}
+
+/**
+ * Whether a Choice branch is something this renderer can draw.
+ *
+ * The one branch we cannot draw in practice is Office Math: a Choice carrying oMath is a
+ * formula the library does not lay out, and its Fallback is the picture of that formula.
+ */
+function isRenderableChoice(choice: Element): boolean {
+  return descendants(choice, 'oMath').length === 0 && descendants(choice, 'oMathPara').length === 0
+}
+
 /** Local name of an element or attribute, without its namespace prefix. */
 export function localName(node: { localName?: string | null; nodeName: string }): string {
   if (node.localName) return node.localName

@@ -25,7 +25,7 @@ import {
   tightenRowSpacing,
   type TableCellLike
 } from './table-layout'
-import { parseXml } from './xml'
+import { descendants, parseXml, resolveAlternateContent } from './xml'
 
 interface DeckSource {
   pptxUrl(deckId: string, partPath: string): string
@@ -377,10 +377,17 @@ async function repairTables(slides: ParsedSlideLike[], bytes: Uint8Array): Promi
     const xml = await readPart(bytes, partPath)
     if (!xml) continue
 
+    // The document is parsed once per part and indexed by table id.
+    //
+    // tableFillReport used to re-parse the whole slide XML for every table on it. A slide
+    // with four tables therefore inflated and parsed its part four times, which is real
+    // time on a part with embedded media. One parse, then look each table up.
+    const tables = tablesById(xml)
+
     walkTables(nodes, (node) => {
       const id = node.id
       if (!id) return
-      const report = tableFillReport(xml, id)
+      const report = tables.get(id) ?? null
       if (!report || report.unfilled.length === 0) return
       applyTableFillReport(node, report)
       // Line spacing is only touched for a table this pass already recognised as
@@ -388,6 +395,41 @@ async function repairTables(slides: ParsedSlideLike[], bytes: Uint8Array): Promi
       tightenRowSpacing(node, node.rowHeights, node.columnWidths)
     })
   }
+}
+
+/**
+ * Every table's fill report in one part, keyed by the table's cNvPr id.
+ *
+ * Reads the part once. A slide can carry several tables, and the old per-table path
+ * inflated and parsed the same XML for each of them.
+ */
+function tablesById(xml: string): Map<string, ReturnType<typeof tableFillReport> & {}> {
+  const out = new Map<string, ReturnType<typeof tableFillReport> & {}>()
+  const doc = parseXml(xml)
+  if (!doc) return out
+  // One branch per shape before anything is indexed, so a table that exists in both a
+  // Choice and its Fallback is seen once.
+  resolveAlternateContent(doc)
+  for (const table of descendants(doc.documentElement, 'tbl')) {
+    // A table's id lives on the non-visual properties of the graphic frame that holds it,
+    // so the report is built from the whole part and cached by that id.
+    const id = tableIdOf(table)
+    if (!id || out.has(id)) continue
+    const report = tableFillReport(xml, id)
+    if (report) out.set(id, report)
+  }
+  return out
+}
+
+/** The cNvPr id that identifies the graphic frame holding a table. */
+function tableIdOf(table: Element): string | null {
+  let node: Element | null = table
+  while (node) {
+    const id = node.getAttribute('id')
+    if (node.tagName.endsWith('cNvPr') && id) return id
+    node = node.parentElement
+  }
+  return null
 }
 
 /**
