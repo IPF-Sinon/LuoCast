@@ -6,6 +6,9 @@ export default tseslint.config(
   {
     ignores: [
       'out/**',
+      // Scratch space: staged builds, screenshots and probe scripts. Gitignored, and never
+      // part of the shipped application.
+      '.cache/**',
       'dist/**',
       'node_modules/**',
       'coverage/**',

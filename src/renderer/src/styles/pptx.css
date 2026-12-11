@@ -55,6 +55,29 @@
    min-width/min-height are part of the fix, not decoration: a flex item defaults to
    min-width:auto, which refuses to shrink below its content and reintroduces the same
    overflow the width alone was meant to prevent. */
+/*
+ * Undo the viewer's own page furniture.
+ *
+ * Its stylesheet is needed for the layout chain (workspace, viewport, scroller) but it also
+ * paints the root as a beige "paper" panel with its own border and a 14px ui-sans-serif font.
+ * That panel is the library's demo chrome, not part of a slide: without this the stage turned
+ * beige and any run without an explicit font inherited 14px instead of the deck's own.
+ */
+.pptx-rpv-stage .rpv-root {
+  background: transparent;
+  border: 0;
+  color: inherit;
+  font: inherit;
+}
+
+/* The stage and viewport paint their own colours too — a beige panel and a "paper" tint —
+   which covered the application's own stage background. */
+.pptx-rpv-stage .rpv-stage,
+.pptx-rpv-stage .rpv-viewport,
+.pptx-rpv-stage .rpv-workspace {
+  background: transparent;
+}
+
 .pptx-rpv-stage {
   width: 100%;
   height: 100%;

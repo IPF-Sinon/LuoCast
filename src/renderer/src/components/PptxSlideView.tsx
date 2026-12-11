@@ -1,4 +1,12 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
+// The viewer's own layout stylesheet.
+//
+// It was never imported: the package ships it at ./styles.css and injects nothing at
+// runtime, so every .rpv-* class rendered with no base layout at all. The workspace had no
+// height to take a percentage of, the viewport had no padding or scroll box, and the slide
+// sat at the top of the stage with the empty band beneath it that was reported as
+// "not centred". Imported before our own styles so the overrides below still win.
+import '@extend-ai/react-pptx/styles.css'
 import type {
   KeyboardEvent as ReactKeyboardEvent,
   MouseEvent as ReactMouseEvent,
