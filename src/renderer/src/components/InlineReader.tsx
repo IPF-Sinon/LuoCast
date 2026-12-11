@@ -24,6 +24,7 @@ import type { TabItem } from '../lib/tabs'
 // imported by the lazily loaded Playback page, so on a cold start the column had no
 // overflow and the document could not be scrolled at all.
 import '../styles/reader.css'
+import { captureSlideSnapshot } from '../lib/slide-snapshot'
 
 export interface InlineReaderProps {
   tab: TabItem
@@ -67,6 +68,75 @@ export function InlineReader({
    * rather than assuming the toggle succeeded.
    */
   const [fullscreen, setFullscreen] = useState(false)
+  /** Where the reading view's context menu is, in window coordinates. */
+  const [menu, setMenu] = useState<{ x: number; y: number } | null>(null)
+  /**
+   * What the wheel does in this column.
+   *
+   * Scrolling is the default: a reader moving through a document reaches for the wheel to
+   * move, and zooming instead would be a surprise. Kept per mount rather than saved, which
+   * is honest about what it is — a reading preference for this session.
+   */
+  const [wheelMode, setWheelMode] = useState<'scroll' | 'zoom'>('scroll')
+  /** A short message shown after a share, e.g. the path the page was saved to. */
+  const [readerNotice, setReaderNotice] = useState<string | null>(null)
+  /** True while a share is running, so a second press cannot start another. */
+  const [sharingPage, setSharingPage] = useState(false)
+
+  /**
+   * Save the page the reader is looking at.
+   *
+   * The column draws the page in a scroll container, so the capture root is that page's own
+   * element, not the whole scroller: capturing the scroller would put every mounted page in
+   * one image. The page's ink is already part of its DOM, so nothing has to be composed.
+   */
+  const sharePage = useCallback(async (): Promise<void> => {
+    if (sharingPage) return
+    setMenu(null)
+    // The column marks each page with data-page; the one on screen is the one to save.
+    const host = document.querySelector<HTMLElement>('.sc-page[data-page="' + tab.currentPage + '"]')
+    // Read the strokes at call time: this callback is created once per render, and the
+    // page may have been annotated since.
+    const pageStrokes =
+      useAppStore
+        .getState()
+        .tabs.find((entry) => entry.tabId === tab.tabId)
+        ?.ink.find((entry) => entry.pageIndex === tab.currentPage)?.strokes ?? []
+    if (!host) {
+      setReaderNotice('这一页还没有绘制完成，稍等一下再分享。')
+      return
+    }
+    setSharingPage(true)
+    try {
+      const snapshot = await captureSlideSnapshot({
+        root: host,
+        inkLayer: host.querySelector<HTMLCanvasElement>('canvas'),
+        state: {
+          tab: tab.title,
+          deck: tab.title,
+          page: tab.currentPage,
+          pageCount: tab.pageCount,
+          step: 0,
+          triggerProgress: {},
+          transform: {},
+          strokes: pageStrokes
+        }
+      })
+      const result = await platform().saveSlideSnapshot({
+        pngBase64: snapshot.pngBase64,
+        format: 'png',
+        title: tab.title,
+        pageIndex: tab.currentPage,
+        pageCount: tab.pageCount
+      })
+      if (!result.saved) return
+      setReaderNotice('本页已保存' + (result.path ? '：' + result.path : ''))
+    } catch (error) {
+      setReaderNotice(error instanceof Error ? error.message : String(error))
+    } finally {
+      setSharingPage(false)
+    }
+  }, [sharingPage, tab])
 
   useEffect(() => {
     let cancelled = false
@@ -222,7 +292,17 @@ export function InlineReader({
   }
 
   return (
-    <div className="inline-reader" data-testid="inline-reader" data-category={category}>
+    <div
+      className="inline-reader"
+      data-testid="inline-reader"
+      data-category={category}
+      // The reading view's own menu. A right-click on a page in a reading column is a
+      // request for navigation and the page it is on, not for the element tools a show has.
+      onContextMenu={(event) => {
+        event.preventDefault()
+        setMenu({ x: event.clientX, y: event.clientY })
+      }}
+    >
       {category === 'docx' && tab.deckId ? (
         // One engine session for the whole document: it paginates once and keeps only
         // the nearby pages mounted, which is what the old per-page renderer could not do.
@@ -265,6 +345,7 @@ export function InlineReader({
           color={penColor}
           widthPx={penWidth}
           palmThreshold={PALM_DEFAULT}
+          wheelMode={wheelMode}
           eraserSize={eraserSize}
           onCommitStroke={commitStroke}
           initialPage={tab.currentPage}
@@ -304,6 +385,111 @@ export function InlineReader({
           onCollapse={() => setBoardOpen(false)}
         />
       )}
+
+      {readerNotice ? (
+        <div className="preview-notice" role="status" data-testid="reader-notice">
+          <span>{readerNotice}</span>
+          <button type="button" onClick={() => setReaderNotice(null)} aria-label="关闭提示">
+            ×
+          </button>
+        </div>
+      ) : null}
+
+      {menu ? (
+        <>
+          <div
+            className="stage-menu-catcher"
+            onClick={() => setMenu(null)}
+            onContextMenu={(event) => {
+              event.preventDefault()
+              setMenu(null)
+            }}
+            role="presentation"
+          />
+          <div
+            className="stage-menu"
+            data-testid="reader-menu"
+            role="menu"
+            style={{
+              left: Math.min(menu.x, window.innerWidth - 168),
+              top: Math.min(menu.y, window.innerHeight - 230)
+            }}
+          >
+            <button
+              type="button"
+              role="menuitem"
+              data-testid="reader-menu-prev"
+              disabled={tab.currentPage <= 0}
+              onClick={() => {
+                setMenu(null)
+                useAppStore.getState().setPage(tab.tabId, Math.max(0, tab.currentPage - 1))
+              }}
+            >
+              上一页
+            </button>
+            <button
+              type="button"
+              role="menuitem"
+              data-testid="reader-menu-next"
+              disabled={tab.currentPage >= tab.pageCount - 1}
+              onClick={() => {
+                setMenu(null)
+                useAppStore
+                  .getState()
+                  .setPage(tab.tabId, Math.min(tab.pageCount - 1, tab.currentPage + 1))
+              }}
+            >
+              下一页
+            </button>
+            <button
+              type="button"
+              role="menuitem"
+              data-testid="reader-menu-share"
+              disabled={sharingPage}
+              onClick={() => void sharePage()}
+            >
+              {sharingPage ? '正在分享…' : '分享本页'}
+            </button>
+            <button
+              type="button"
+              role="menuitem"
+              data-testid="reader-menu-fullscreen"
+              onClick={() => {
+                setMenu(null)
+                onToggleFullscreen()
+              }}
+            >
+              {fullscreen ? '退出全屏' : '全屏'}
+            </button>
+            {/* A radio pair rather than a toggle, so the state is read as one choice of two
+                instead of a switch whose off-state is ambiguous. */}
+            <button
+              type="button"
+              role="menuitemradio"
+              aria-checked={wheelMode === 'zoom'}
+              data-testid="reader-menu-wheel-zoom"
+              onClick={() => {
+                setWheelMode('zoom')
+                setMenu(null)
+              }}
+            >
+              {wheelMode === 'zoom' ? '✓ ' : ''}滚轮缩放
+            </button>
+            <button
+              type="button"
+              role="menuitemradio"
+              aria-checked={wheelMode === 'scroll'}
+              data-testid="reader-menu-wheel-scroll"
+              onClick={() => {
+                setWheelMode('scroll')
+                setMenu(null)
+              }}
+            >
+              {wheelMode === 'scroll' ? '✓ ' : ''}滚轮滚动
+            </button>
+          </div>
+        </>
+      ) : null}
 
       <FloatingBallToolbar
         tool={tool}

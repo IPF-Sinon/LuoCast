@@ -67,6 +67,13 @@ export interface SingleColumnViewProps {
   widthPx: number
   /** Contact size at which a touch counts as a palm. */
   palmThreshold?: number
+  /**
+   * What a plain wheel does.
+   *
+   * Defaults to scrolling; a reader who wants to zoom with the wheel selects it from the
+   * menu, and Ctrl+wheel still zooms either way.
+   */
+  wheelMode?: 'scroll' | 'zoom'
   /** Diameter of the ordinary eraser, for the cue ring. */
   eraserSize?: number
   onPalmChange?: (active: boolean) => void
@@ -132,6 +139,7 @@ export function SingleColumnView(props: SingleColumnViewProps) {
     color,
     widthPx,
     palmThreshold,
+    wheelMode = 'scroll',
     eraserSize,
     onPalmChange,
     onCommitStroke,
@@ -381,20 +389,23 @@ export function SingleColumnView(props: SingleColumnViewProps) {
     recordAnchor()
   }, [zoom, recordAnchor])
 
-  // Desktop trackpads report a pinch as ctrl+wheel. Only that combination zooms:
-  // a plain wheel must keep scrolling the column.
+  // Desktop trackpads report a pinch as ctrl+wheel, which always zooms. A plain wheel
+  // scrolls by default; when the reader has asked for wheel zoom it zooms instead, so the
+  // same wheel can do either job without a modifier nobody discovers.
   useEffect(() => {
     const scroller = scrollerRef.current
     if (!scroller) return
     const onWheel = (event: WheelEvent): void => {
-      if (!event.ctrlKey) return
+      const wantsZoom = event.ctrlKey || wheelMode === 'zoom'
+      if (!wantsZoom) return
       event.preventDefault()
       const delta = event.deltaMode === 1 ? event.deltaY * 16 : event.deltaY
-      applyZoom(zoomRef.current * Math.exp(-delta * 0.0025), event.clientX, event.clientY)
+      // A gentler curve than before: the old 0.0025 moved a page several steps per tick.
+      applyZoom(zoomRef.current * Math.exp(-delta * 0.0018), event.clientX, event.clientY)
     }
     scroller.addEventListener('wheel', onWheel, { passive: false })
     return () => scroller.removeEventListener('wheel', onWheel)
-  }, [applyZoom])
+  }, [applyZoom, wheelMode])
 
   // Two-finger pinch on touch screens. touchmove must be non-passive to be able to
   // stop the browser from doing its own page zoom.

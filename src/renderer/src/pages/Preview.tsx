@@ -16,6 +16,7 @@ import { ThumbRail } from '../components/ThumbRail'
 import { SlideStage } from '../components/SlideStage'
 import { PptxSlideView } from '../components/PptxSlideView'
 import { PreviewInk } from '../components/PreviewInk'
+import { captureSlideSnapshot } from '../lib/slide-snapshot'
 import { TabBar } from '../components/TabBar'
 import { ChevronDown, ChevronUp, Folder, Play } from '../components/icons'
 import { SettingsSheet } from '../components/Sheets'
@@ -181,6 +182,10 @@ export default function PreviewPage({ active = true }: { active?: boolean }) {
   const [showExternal, setShowExternal] = useState(false)
   /** A short message shown over the footer, dismissed on its own. */
   const [notice, setNotice] = useState<string | null>(null)
+  /** Where the preview's context menu is, in window coordinates, or null when closed. */
+  const [previewMenu, setPreviewMenu] = useState<{ x: number; y: number } | null>(null)
+  /** True while a share is being captured, so a second press cannot start another. */
+  const [sharing, setSharing] = useState(false)
   const [aboutOpen, setAboutOpen] = useState(false)
   /**
    * A tab waiting on the "keep these annotations?" question.
@@ -815,6 +820,55 @@ export default function PreviewPage({ active = true }: { active?: boolean }) {
 
   const pageCount = tab?.pageCount ?? 0
   const pageIndex = tab?.currentPage ?? 0
+
+  /**
+   * Save the page on screen.
+   *
+   * The preview has no element editing of its own, so it captures the stage as it stands:
+   * the fitted page and the ink drawn over it. The page is read from the tab rather than
+   * from this render's copy, because the menu can stay open across a page turn.
+   */
+  const shareCurrentPage = useCallback(async (): Promise<void> => {
+    const root = stageEl
+    const item = useAppStore.getState().tabs.find((t) => t.tabId === activeTabId)
+    if (!root || !item || item.status !== 'ready' || sharing) return
+    const page = item.currentPage
+    const total = item.pageCount
+    setPreviewMenu(null)
+    setSharing(true)
+    try {
+      const snapshot = await captureSlideSnapshot({
+        root,
+        inkLayer: root.querySelector<HTMLCanvasElement>('canvas.preview-ink'),
+        state: {
+          tab: item.title,
+          deck: item.title,
+          page,
+          pageCount: total,
+          step: 0,
+          triggerProgress: {},
+          transform: {},
+          strokes: item.ink.find((entry) => entry.pageIndex === page)?.strokes ?? []
+        }
+      })
+      const result = await platform().saveSlideSnapshot({
+        pngBase64: snapshot.pngBase64,
+        format: 'png',
+        title: item.title,
+        pageIndex: page,
+        pageCount: total
+      })
+      // Cancelling is not a failure: nothing was written, so nothing is claimed.
+      if (!result.saved) return
+      // A capture warning is about the capture, not the save, and must not replace the
+      // message that says the file is on disk.
+      setNotice('本页已保存' + (result.path ? '：' + result.path : ''))
+    } catch (error) {
+      setNotice(error instanceof Error ? error.message : String(error))
+    } finally {
+      setSharing(false)
+    }
+  }, [stageEl, activeTabId, sharing])
   const isNative = tab?.engineMode === 'native-pptx'
   /**
    * A Word document rendered natively.
@@ -1182,6 +1236,13 @@ export default function PreviewPage({ active = true }: { active?: boolean }) {
           // Capture, not bubble: the slide renders its own DOM, and a pointer listener on
           // any shape inside it would otherwise be able to swallow the gesture before it
           // reached the stage.
+          // The stage's own right-click menu. There is no element editing in the preview,
+          // so it offers navigation, sharing and the window only.
+          onContextMenu={(event) => {
+            if (!tab || tab.status !== 'ready') return
+            event.preventDefault()
+            setPreviewMenu({ x: event.clientX, y: event.clientY })
+          }}
           onPointerDownCapture={onStagePointerDown}
           onPointerMoveCapture={onStagePointerMove}
           onPointerUpCapture={onStagePointerEnd}
@@ -1493,6 +1554,100 @@ export default function PreviewPage({ active = true }: { active?: boolean }) {
           })()
         }}
       />
+
+      {previewMenu ? (
+        <>
+          <div
+            className="stage-menu-catcher"
+            onClick={() => setPreviewMenu(null)}
+            onContextMenu={(event) => {
+              event.preventDefault()
+              setPreviewMenu(null)
+            }}
+            role="presentation"
+          />
+          <div
+            className="stage-menu"
+            data-testid="preview-menu"
+            role="menu"
+            style={{
+              left: Math.min(previewMenu.x, window.innerWidth - 148),
+              top: Math.min(previewMenu.y, window.innerHeight - 200)
+            }}
+          >
+            <button
+              type="button"
+              role="menuitem"
+              data-testid="preview-menu-prev"
+              disabled={!tab || pageIndex <= 0}
+              onClick={() => {
+                setPreviewMenu(null)
+                if (tab) useAppStore.getState().setPage(tab.tabId, Math.max(0, pageIndex - 1))
+              }}
+            >
+              上一页
+            </button>
+            <button
+              type="button"
+              role="menuitem"
+              data-testid="preview-menu-next"
+              disabled={!tab || pageIndex >= pageCount - 1}
+              onClick={() => {
+                setPreviewMenu(null)
+                if (tab) useAppStore.getState().setPage(tab.tabId, Math.min(pageCount - 1, pageIndex + 1))
+              }}
+            >
+              下一页
+            </button>
+            <button
+              type="button"
+              role="menuitem"
+              data-testid="preview-menu-start"
+              onClick={() => {
+                setPreviewMenu(null)
+                void startShow(false)
+              }}
+            >
+              从当前页开始放映
+            </button>
+            <button
+              type="button"
+              role="menuitem"
+              data-testid="preview-menu-share"
+              disabled={sharing || !tab || tab.status !== 'ready'}
+              title={sharing ? '正在生成分享文件…' : undefined}
+              onClick={() => void shareCurrentPage()}
+            >
+              {sharing ? '正在分享…' : '分享本页'}
+            </button>
+            <button
+              type="button"
+              role="menuitem"
+              data-testid="preview-menu-fit"
+              onClick={() => {
+                setPreviewMenu(null)
+                applyStage({ zoom: 1, pan: { x: 0, y: 0 } })
+              }}
+            >
+              适应窗口（居中）
+            </button>
+            <button
+              type="button"
+              role="menuitem"
+              data-testid="preview-menu-fullscreen"
+              onClick={() => {
+                setPreviewMenu(null)
+                void platform()
+                  .setFullscreen(!fullscreen)
+                  .then((on) => setFullscreen(on))
+                  .catch(() => undefined)
+              }}
+            >
+              {fullscreen ? '退出全屏' : '全屏'}
+            </button>
+          </div>
+        </>
+      ) : null}
 
       {notice ? (
         <div className="preview-notice" role="status" data-testid="preview-notice">
