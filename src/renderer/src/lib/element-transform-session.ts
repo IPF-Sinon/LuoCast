@@ -115,6 +115,46 @@ export class ElementTransformSession {
     return changed
   }
 
+  /**
+   * The pages of one tab that hold any transform.
+   *
+   * Used when saving what a show kept: writing only the pages that were actually changed
+   * keeps a long deck from gaining a row per page. A page whose transforms were all undone
+   * is gone from the map, so it is not listed.
+   */
+  pagesFor(tabId: string): number[] {
+    const prefix = tabId + ':'
+    const out: number[] = []
+    for (const key of this.pages.keys()) {
+      if (!key.startsWith(prefix)) continue
+      const page = Number(key.slice(prefix.length))
+      if (Number.isFinite(page)) out.push(page)
+    }
+    return out.sort((a, b) => a - b)
+  }
+
+  /** Replace one page's transforms wholesale, e.g. when the show starts from a file. */
+  hydrate(tabId: string, page: number, transforms: Record<string, ElementTransform> | null): void {
+    const key = ElementTransformSession.pageKey(tabId, page)
+    if (!transforms || Object.keys(transforms).length === 0) {
+      if (this.pages.delete(key)) this.touch(key)
+      return
+    }
+    const store = new Map<string, ElementTransform>()
+    for (const [nodeId, transform] of Object.entries(transforms)) {
+      if (!nodeId || isIdentityTransform(transform)) continue
+      store.set(nodeId, transformOf(transform))
+    }
+    // A saved page that turned out to hold only identity transforms is the same as no page:
+    // keeping an empty row would make it show up in the list of kept pages.
+    if (store.size === 0) {
+      if (this.pages.delete(key)) this.touch(key)
+      return
+    }
+    this.pages.set(key, store)
+    this.touch(key)
+  }
+
   /** Forget one page — used when a page's transforms are restored wholesale. */
   clearPage(tabId: string, page: number): boolean {
     const key = ElementTransformSession.pageKey(tabId, page)

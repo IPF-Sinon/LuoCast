@@ -71,6 +71,12 @@ pub fn apply_patch(current: &mut AppSettings, patch: SettingsPatch) {
     if let Some(v) = patch.ink_on_exit {
         current.ink_on_exit = v;
     }
+    if let Some(v) = patch.keep_element_move {
+        current.keep_element_move = v;
+    }
+    if let Some(v) = patch.keep_element_scale {
+        current.keep_element_scale = v;
+    }
     if let Some(v) = patch.bindings {
         current.bindings = v;
     }

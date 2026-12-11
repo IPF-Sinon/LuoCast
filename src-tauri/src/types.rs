@@ -110,6 +110,13 @@ pub struct AppSettings {
     pub nav_button_position: NavPosition,
     pub keep_toolbar_in_ink_mode: bool,
     pub ink_on_exit: InkOnExit,
+    /// Whether a show's element moves survive the show.
+    ///
+    /// Distinct from allow_element_move, which only grants permission to drag: keeping the
+    /// result is a different decision, and the default is not to.
+    pub keep_element_move: bool,
+    /// Whether a show's element scale and rotation survive the show.
+    pub keep_element_scale: bool,
     /// Per-category view and toolbar, so a document reads and a deck presents.
     pub bindings: Bindings,
     /// Start with Windows to preload the webview.
@@ -628,6 +635,10 @@ impl Default for AppSettings {
             nav_button_position: NavPosition::Side,
             keep_toolbar_in_ink_mode: true,
             ink_on_exit: InkOnExit::Ask,
+            // Off by default: keeping a moved answer key is a deliberate choice, and a deck
+            // that rearranged itself after one lesson would be a surprise.
+            keep_element_move: false,
+            keep_element_scale: false,
             bindings: Bindings::default(),
             autostart: false,
             close_to_tray: true,
@@ -721,6 +732,12 @@ pub struct InkStroke {
     pub tool: String,
     pub color: String,
     pub width: f64,
+    /// The width at each point when it is not constant, e.g. a palm eraser.
+    ///
+    /// Optional and skipped when empty, so a file written before this field existed loads
+    /// unchanged and a pen stroke stays one number per stroke instead of one per point.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub point_widths: Option<Vec<f64>>,
     /// Flat [x0, y0, x1, y1, ...] in slide-normalised coordinates.
     pub points: Vec<f64>,
 }
@@ -730,6 +747,24 @@ pub struct InkStroke {
 pub struct InkPage {
     pub page_index: u32,
     pub strokes: Vec<InkStroke>,
+    /// Element moves and scale the presenter asked to keep, keyed by shape.
+    ///
+    /// Absent in every file written before this field existed, so it is optional and
+    /// defaults to empty: an older annotation file still loads exactly as it did.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub transforms: Vec<InkTransform>,
+}
+
+/// One element's kept placement, in slide pixels and scale from the shape as authored.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct InkTransform {
+    pub node_id: String,
+    pub x: f64,
+    pub y: f64,
+    pub scale_x: f64,
+    pub scale_y: f64,
+    pub rotation_deg: f64,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -851,6 +886,8 @@ pub struct SettingsPatch {
     pub nav_button_position: Option<NavPosition>,
     pub keep_toolbar_in_ink_mode: Option<bool>,
     pub ink_on_exit: Option<InkOnExit>,
+    pub keep_element_move: Option<bool>,
+    pub keep_element_scale: Option<bool>,
     pub bindings: Option<Bindings>,
     pub autostart: Option<bool>,
     pub close_to_tray: Option<bool>,

@@ -47,7 +47,7 @@ type PageOp =
 import type { HyperlinkAction, SlideModel } from '../lib/pptx/types'
 import { PlayToolbar, type PlayTool, type PopoverKind } from '../components/PlayToolbar'
 import { captureSlideSnapshot, type SlideSnapshot } from '../lib/slide-snapshot'
-import { ExitInkDialog } from '../components/ExitInkDialog'
+import { ExitInkDialog, type ExitInkAnswer } from '../components/ExitInkDialog'
 import { SideNav } from '../components/SideNav'
 import { BoardPager } from '../components/BoardPager'
 import { InkLayer } from '../components/InkLayer'
@@ -181,6 +181,10 @@ export default function PlaybackPage() {
   }, [])
   const [keepToolbar, setKeepToolbar] = useState(true)
   const [inkOnExit, setInkOnExit] = useState<'ask' | 'keep' | 'discard'>('ask')
+  /** Whether this show moved or rescaled anything, so the exit prompt can offer to keep it. */
+  const [transformTouched, setTransformTouched] = useState(false)
+  const [keepElementMove, setKeepElementMove] = useState(false)
+  const [keepElementScale, setKeepElementScale] = useState(false)
   const [exitPrompt, setExitPrompt] = useState(false)
   /** True when this show changed the annotations, so exiting has something to ask about. */
   const [inkDirty, setInkDirty] = useState(false)
@@ -741,7 +745,28 @@ export default function PlaybackPage() {
     if (!current) return
     capturedEntry.current = true
     inkAtEntry.current = current.ink
-  }, [activeTabId])
+    // Kept placements live in the same annotation file, so the show starts already
+    // arranged the way the last one was left. Without this the save existed but nothing
+    // ever read it back.
+    for (const page of current.ink) {
+      const saved = page.transforms ?? []
+      if (saved.length === 0) continue
+      const asTransforms: Record<string, ElementTransform> = {}
+      for (const entry of saved) {
+        asTransforms[entry.nodeId] = {
+          x: entry.x,
+          y: entry.y,
+          scaleX: entry.scaleX,
+          scaleY: entry.scaleY,
+          rotationDeg: entry.rotationDeg
+        }
+      }
+      session.hydrate(current.tabId, page.pageIndex, asTransforms)
+    }
+    if (current.ink.some((page) => (page.transforms ?? []).length > 0)) {
+      setTransformVersion((value) => value + 1)
+    }
+  }, [activeTabId, session])
 
   const persistInk = useCallback(
     (pages: InkPage[]): void => {
@@ -928,6 +953,7 @@ export default function PlaybackPage() {
   const commitTransform = useCallback(
     (nodeId: string, before: ElementTransform | null, after: ElementTransform | null): void => {
       if (!session.write(activeTabId ?? '', pageIndex, nodeId, after)) return
+      setTransformTouched(true)
       pushOp(pageIndex, { kind: 'transform', nodeId, before, after })
       setTransformVersion((value) => value + 1)
     },
@@ -1023,18 +1049,80 @@ export default function PlaybackPage() {
     setExitPrompt(true)
   }, [inkDirty, inkOnExit, leaveNow, persistInk])
 
+  /**
+   * Write the transforms the presenter asked to keep into the deck's annotation file.
+   *
+   * They live beside the strokes rather than in a file of their own so one open reads a
+   * single document's annotations in one request, and so clearing a deck's annotations
+   * clears everything the deck remembers.
+   *
+   * What is kept is what the show left in the session: the presenter sees the result, and
+   * that is what should come back. A component that is not kept returns to the state the
+   * session held when the show started, which already includes anything kept before.
+   */
+  const persistKeptTransforms = useCallback(
+    async (answer: ExitInkAnswer): Promise<void> => {
+      const tabId = activeTabId ?? ''
+      const deckId = useAppStore.getState().tabs.find((t) => t.tabId === tabId)?.deckId
+      if (!deckId) return
+      try {
+        const pages = (await platform().loadInk(deckId)) ?? []
+        const byPage = new Map<number, InkPage>(
+          pages.map((page) => [page.pageIndex, { ...page, transforms: [...(page.transforms ?? [])] }])
+        )
+        // Every page the session touched, not every page of the deck: a 67-page deck must
+        // not gain 67 rows because one answer was moved.
+        for (const pageIndex of session.pagesFor(tabId)) {
+          const kept = session.read(tabId, pageIndex)
+          const page = byPage.get(pageIndex) ?? { pageIndex, strokes: [] }
+          const existing = new Map((page.transforms ?? []).map((entry) => [entry.nodeId, entry]))
+          for (const [nodeId, transform] of Object.entries(kept)) {
+            const previous = existing.get(nodeId)
+            const next = { nodeId, ...transform }
+            existing.set(nodeId, {
+              nodeId,
+              // A component the presenter chose not to keep returns to the entry baseline,
+              // which is what the previous entries held.
+              x: answer.keepElementMove ? next.x : previous?.x ?? 0,
+              y: answer.keepElementMove ? next.y : previous?.y ?? 0,
+              scaleX: answer.keepElementScale ? next.scaleX : previous?.scaleX ?? 1,
+              scaleY: answer.keepElementScale ? next.scaleY : previous?.scaleY ?? 1,
+              rotationDeg: answer.keepElementScale ? next.rotationDeg : previous?.rotationDeg ?? 0
+            })
+          }
+          page.transforms = [...existing.values()]
+          byPage.set(pageIndex, page)
+        }
+        await platform().saveInk(deckId, [...byPage.values()])
+      } catch {
+        // A failed write leaves the deck as it was; the next show simply starts from the
+        // file. Reporting it here would replace the exit the presenter already made.
+      }
+    },
+    [activeTabId, session]
+  )
+
   const decideExit = useCallback(
-    (choice: 'keep' | 'discard', remember: boolean): void => {
+    (choice: 'keep' | 'discard', answer: ExitInkAnswer): void => {
       setExitPrompt(false)
-      if (remember) {
+      if (answer.remember) {
         setInkOnExit(choice)
-        void platform().setSettings({ inkOnExit: choice })
+        setKeepElementMove(answer.keepElementMove)
+        setKeepElementScale(answer.keepElementScale)
+        void platform().setSettings({
+          inkOnExit: choice,
+          keepElementMove: answer.keepElementMove,
+          keepElementScale: answer.keepElementScale
+        })
       }
       if (choice === 'discard') persistInk(inkAtEntry.current)
+      // Kept transforms are written beside the ink, so the next show and the preview read
+      // them from the same file the annotations live in.
+      void persistKeptTransforms(answer)
       setInkDirty(false)
       leaveNow()
     },
-    [persistInk, leaveNow]
+    [persistInk, leaveNow, persistKeptTransforms]
   )
 
   // Presentation preferences, read once when the show starts.
@@ -1053,6 +1141,8 @@ export default function PlaybackPage() {
       toolbarAutoHideRef.current = settings.toolbarAutoHide ?? DEFAULT_TOOLBAR_AUTO_HIDE
       sideNavAutoHideRef.current = settings.sideNavAutoHide ?? DEFAULT_SIDE_NAV_AUTO_HIDE
       setInkOnExit(settings.inkOnExit ?? 'ask')
+      setKeepElementMove(settings.keepElementMove === true)
+      setKeepElementScale(settings.keepElementScale === true)
       setPalmThreshold(clampPalmThreshold(settings.palmThreshold ?? PALM_DEFAULT))
       // The category decides how the file is read: a deck presents a slide at a
       // time, a document reads as one column. Older settings files carry no
@@ -1825,6 +1915,9 @@ export default function PlaybackPage() {
         open={exitPrompt}
         onDecide={decideExit}
         onCancel={() => setExitPrompt(false)}
+        hasTransforms={transformTouched}
+        keepElementMove={keepElementMove}
+        keepElementScale={keepElementScale}
       />
 
       {toast ? (

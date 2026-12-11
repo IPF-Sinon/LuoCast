@@ -9,7 +9,7 @@
 use std::path::PathBuf;
 use tauri::AppHandle;
 
-use crate::types::InkPage;
+use crate::types::{InkPage, InkTransform};
 
 fn ink_path(app: &AppHandle, deck_id: &str) -> PathBuf {
     crate::paths::config_dir(app)
@@ -57,6 +57,15 @@ mod tests {
                 color: "#ef4444".into(),
                 width: 2.0,
                 points: vec![0.1, 0.2, 0.3, 0.4],
+                point_widths: None,
+            }],
+            transforms: vec![InkTransform {
+                node_id: "shape-1".into(),
+                x: 12.0,
+                y: -4.5,
+                scale_x: 1.25,
+                scale_y: 1.0,
+                rotation_deg: 15.0,
             }],
         }];
         std::fs::write(&path, serde_json::to_string(&pages).unwrap()).unwrap();

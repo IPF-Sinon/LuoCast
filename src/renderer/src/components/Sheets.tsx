@@ -841,6 +841,38 @@ export function SettingsSheet({ open, onClose, onSaved }: SettingsSheetProps) {
           </div>
           <div className="sheet-row" data-section="general">
             <div>
+              <label htmlFor="keep-move">结束放映后保留移动位置</label>
+              <p className="sheet-hint">默认关闭；关闭则每场放映开始时元素回到上次保存的位置</p>
+            </div>
+            <div className="sheet-actions">
+              <input
+                id="keep-move"
+                type="checkbox"
+                data-testid="keep-move"
+                checked={settings?.keepElementMove ?? false}
+                disabled={busy || !settings}
+                onChange={(e) => void patch({ keepElementMove: e.target.checked })}
+              />
+            </div>
+          </div>
+          <div className="sheet-row" data-section="general">
+            <div>
+              <label htmlFor="keep-scale">结束放映后保留缩放与旋转</label>
+              <p className="sheet-hint">默认关闭；只保留缩放和旋转，移动位置由上一项单独决定</p>
+            </div>
+            <div className="sheet-actions">
+              <input
+                id="keep-scale"
+                type="checkbox"
+                data-testid="keep-scale"
+                checked={settings?.keepElementScale ?? false}
+                disabled={busy || !settings}
+                onChange={(e) => void patch({ keepElementScale: e.target.checked })}
+              />
+            </div>
+          </div>
+          <div className="sheet-row" data-section="general">
+            <div>
               <label>WPS 程序位置</label>
               <p className="sheet-hint">
                 {settings?.wpsPath

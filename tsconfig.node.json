@@ -63,6 +63,7 @@
     "tests/unit/pptx-overlay-trigger.test.ts",
     "tests/unit/element-transform.test.ts",
     "tests/unit/element-transform-session.test.ts",
+    "tests/unit/kept-transforms.test.ts",
     "tests/unit/element-transform-pointer.test.ts",
     "tests/unit/docx-page-ink.test.ts",
     "tests/unit/board-collapse.test.ts",

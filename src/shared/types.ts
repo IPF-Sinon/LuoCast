@@ -127,6 +127,16 @@ export interface AppSettings {
   keepToolbarInInkMode: boolean
   /** What to do with this session's annotations when the show ends. */
   inkOnExit: 'ask' | 'keep' | 'discard'
+  /**
+   * Whether a show's element moves are kept after the show ends.
+   *
+   * Separate from allowElementMove, which is permission to drag at all: a presenter may want
+   * to move an answer out of the way for one lesson without the deck staying that way, and
+   * may equally want the new position to survive. Default off, so nothing changes silently.
+   */
+  keepElementMove: boolean
+  /** Whether a show's element scale and rotation are kept after the show ends. */
+  keepElementScale: boolean
   /** Per-category default view and toolbar, so a document reads and a deck presents. */
   bindings: Record<DocumentCategory, CategoryBinding>
   /** Start with Windows to preload the webview, so a later launch is instant. */
@@ -364,7 +374,27 @@ export interface InkStroke {
   points: number[]
 }
 
-export type InkPage = { pageIndex: number; strokes: InkStroke[] }
+/** One element's kept placement, in slide pixels and scale from the shape as authored. */
+export interface InkTransform {
+  nodeId: string
+  x: number
+  y: number
+  scaleX: number
+  scaleY: number
+  rotationDeg: number
+}
+
+export type InkPage = {
+  pageIndex: number
+  strokes: InkStroke[]
+  /**
+   * Moves and scale the presenter asked to keep.
+   *
+   * Absent in every file written before the option existed, so a reader must treat a
+   * missing list as "nothing kept" rather than as an error.
+   */
+  transforms?: InkTransform[]
+}
 
 /** Lightweight format probe result, used before committing to a conversion. */
 export type ProbeResult =
