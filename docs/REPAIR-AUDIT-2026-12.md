@@ -183,6 +183,22 @@ sanyun2/gpt-6.1-sol high（baseline-final-review / task-51）已完成只读基�
 
 终审也确认无缺陷的项：URL 回归修复、三处书写面逐点宽度、keep 配置持久化、缩放曲线归一化。
 
+## v2.7.18 发布
+
+已发布：https://github.com/IPF-Sinon/LuoCast/releases/tag/v2.7.18（commit fe9f03a）
+
+| 产物 | 大小 |
+|---|---:|
+| LuoCast-v2.7.18-x64-Setup.exe | 19,796,781 B |
+| LuoCast-v2.7.18-x64-portable.exe | 22,912,512 B |
+| sha256sums.txt | 195 B |
+
+CI 证据（package windows 日志）：
+- 安装版冒烟：`[paths] data root mode=Install path=C:\Users\runneradmin\AppData\Roaming\com.ipf.sinon.pptplayer`，renderer ready。
+- 便携版冒烟：`[paths] data root mode=Portable path=…\target\portable\release\LuoCastData created=true`，并通过“portable data created at …\LuoCastData”。两者确为不同编译产物。
+
+发布过程中修掉两个我引入的 CI 问题：`tauri build` 不支持 `--target-dir`（改用 `CARGO_TARGET_DIR`）；且该变量需相对 `src-tauri`（tauri 的工作目录），否则产物落到 `src-tauri/src-tauri/`。
+
 ## 当前状态
 
 已完成：
