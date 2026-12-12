@@ -16,6 +16,7 @@ import { ThumbRail } from '../components/ThumbRail'
 import { SlideStage } from '../components/SlideStage'
 import { PptxSlideView } from '../components/PptxSlideView'
 import { PreviewInk } from '../components/PreviewInk'
+import type { ElementTransform } from '../lib/element-transform'
 import { captureSlideSnapshot } from '../lib/slide-snapshot'
 import { TabBar } from '../components/TabBar'
 import { ChevronDown, ChevronUp, Folder, Play } from '../components/icons'
@@ -822,6 +823,27 @@ export default function PreviewPage({ active = true }: { active?: boolean }) {
   const pageIndex = tab?.currentPage ?? 0
 
   /**
+   * The placements this page was left in, keyed by shape.
+   *
+   * They are saved beside the ink, so the preview reads the same file the show does and
+   * shows what the presenter arranged rather than the deck as authored.
+   */
+  const keptTransforms = useMemo(() => {
+    const saved = tab?.ink.find((page) => page.pageIndex === pageIndex)?.transforms ?? []
+    const out: Record<string, ElementTransform> = {}
+    for (const entry of saved) {
+      out[entry.nodeId] = {
+        x: entry.x,
+        y: entry.y,
+        scaleX: entry.scaleX,
+        scaleY: entry.scaleY,
+        rotationDeg: entry.rotationDeg
+      }
+    }
+    return out
+  }, [tab?.ink, pageIndex])
+
+  /**
    * Save the page on screen.
    *
    * The preview has no element editing of its own, so it captures the stage as it stands:
@@ -1293,6 +1315,10 @@ export default function PreviewPage({ active = true }: { active?: boolean }) {
                   presentation={tab.pptxParsed ?? undefined}
                   timing={tab.pptxTiming ?? undefined}
                   highlights={tab?.pptxHighlights ?? undefined}
+                  // The placements a show was told to keep. Without them the preview showed
+                  // the deck as authored while a show opened it rearranged, so the same page
+                  // looked different in the two places.
+                  elementTransforms={keptTransforms}
                   onDoubleClick={() => void startShow()}
                 />
                 {/* Ink is stored as a fraction of the page, so the overlay only has to be

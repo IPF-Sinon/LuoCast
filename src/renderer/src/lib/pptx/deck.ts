@@ -22,6 +22,7 @@ import { loadTheme } from './colour'
 import {
   applyTableFillReport,
   tableFillReport,
+  tableFillReportFromDocument,
   tightenRowSpacing,
   type TableCellLike
 } from './table-layout'
@@ -415,21 +416,30 @@ function tablesById(xml: string): Map<string, ReturnType<typeof tableFillReport>
     // so the report is built from the whole part and cached by that id.
     const id = tableIdOf(table)
     if (!id || out.has(id)) continue
-    const report = tableFillReport(xml, id)
+    // From the document parsed above, not from the XML text: a slide with four tables used
+    // to parse itself four times.
+    const report = tableFillReportFromDocument(doc, id)
     if (report) out.set(id, report)
   }
   return out
 }
 
-/** The cNvPr id that identifies the graphic frame holding a table. */
+/**
+ * The cNvPr id that identifies the graphic frame holding a table.
+ *
+ * The id is not an ancestor of the table: a graphicFrame carries a nvGraphicFramePr, and
+ * the cNvPr lives inside that, as a sibling branch of the table rather than above it. Climbing
+ * from the table upwards therefore found nothing on any deck — measured against the seven
+ * courseware archives, 0 of 31 tables were identified, so every table repair silently did
+ * nothing. The frame is found first, then the id inside it.
+ */
 function tableIdOf(table: Element): string | null {
   let node: Element | null = table
-  while (node) {
-    const id = node.getAttribute('id')
-    if (node.tagName.endsWith('cNvPr') && id) return id
-    node = node.parentElement
-  }
-  return null
+  while (node && node.localName !== 'graphicFrame') node = node.parentElement
+  if (!node) return null
+  const props = node.getElementsByTagNameNS('*', 'nvGraphicFramePr')[0] ?? node
+  const id = props.getElementsByTagNameNS('*', 'cNvPr')[0]?.getAttribute('id')
+  return id ?? null
 }
 
 /**

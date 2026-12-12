@@ -150,6 +150,16 @@ function cellsOf(row: Element): Element[] {
 export function tableFillReport(xmlText: string, id: string): TableFillReport | null {
   const doc = parseXml(xmlText)
   if (!doc) return null
+  return tableFillReportFromDocument(doc, id)
+}
+
+/**
+ * The same report from a part that has already been parsed.
+ *
+ * A slide with four tables used to inflate and parse its part four times, because every
+ * call took the XML text and started again. The caller parses once and passes the document.
+ */
+export function tableFillReportFromDocument(doc: Document, id: string): TableFillReport | null {
   const table = findTable(doc, id)
   if (!table) return null
 

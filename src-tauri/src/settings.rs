@@ -265,6 +265,15 @@ pub fn parse_settings(value: &serde_json::Value) -> AppSettings {
     if let Some(v) = value.get("allowElementTransform").and_then(|v| v.as_bool()) {
         out.allow_element_transform = v;
     }
+    // Without these two the exit dialog's answer survived only until the next launch:
+    // apply_patch wrote them into the running settings, but the file was re-read on every
+    // start and the values went back to their defaults.
+    if let Some(v) = value.get("keepElementMove").and_then(|v| v.as_bool()) {
+        out.keep_element_move = v;
+    }
+    if let Some(v) = value.get("keepElementScale").and_then(|v| v.as_bool()) {
+        out.keep_element_scale = v;
+    }
     if let Some(v) = value.get("wpsPath").and_then(|v| v.as_str()) {
         out.wps_path = v.trim().to_string();
     }
@@ -709,6 +718,24 @@ mod tests {
         let patched = parse_settings(&serde_json::json!({ "allowElementTransform": true }));
         assert!(patched.allow_element_transform);
         assert!(patched.allow_element_move);
+    }
+
+    #[test]
+    fn the_exit_dialog_answer_survives_a_restart() {
+        // The file is what a restart reads. Writing the value into the running settings
+        // alone meant the answer was forgotten on the next launch.
+        let saved = serde_json::json!({
+            "keepElementMove": true,
+            "keepElementScale": true
+        });
+        let loaded = parse_settings(&saved);
+        assert!(loaded.keep_element_move);
+        assert!(loaded.keep_element_scale);
+
+        // A file written before the option existed keeps the default: not kept.
+        let older = parse_settings(&serde_json::json!({}));
+        assert!(!older.keep_element_move);
+        assert!(!older.keep_element_scale);
     }
 
     #[test]

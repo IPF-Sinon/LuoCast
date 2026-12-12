@@ -33,6 +33,7 @@
     "tests/unit/element-transform-session.test.ts",
     "tests/unit/kept-transforms.test.ts",
     "tests/unit/pptx-alternate-content.test.ts",
+    "tests/unit/pptx-table-id.test.ts",
     "tests/unit/pptx-viewer-styles.test.ts",
     "tests/unit/pptx-line-spacing.test.ts",
     "tests/unit/element-transform-pointer.test.ts",

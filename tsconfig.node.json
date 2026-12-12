@@ -74,6 +74,7 @@
     "tests/unit/open-progress.test.ts",
     "tests/unit/snapshot-capture.test.ts",
     "tests/unit/snapshot-state.test.ts",
-    "tests/unit/snapshot-icons.test.ts"
+    "tests/unit/snapshot-icons.test.ts",
+    "tests/unit/pptx-table-id.test.ts"
   ]
 }

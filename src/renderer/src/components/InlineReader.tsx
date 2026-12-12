@@ -82,6 +82,62 @@ export function InlineReader({
   const [readerNotice, setReaderNotice] = useState<string | null>(null)
   /** True while a share is running, so a second press cannot start another. */
   const [sharingPage, setSharingPage] = useState(false)
+  /**
+   * The page the menu was opened on.
+   *
+   * Captured when the menu opens rather than read when an item is clicked: the reader may
+   * scroll under it, and "share this page" has to mean the page that was right-clicked.
+   */
+  const [menuPage, setMenuPage] = useState<number | null>(null)
+  /** The whole reading surface, for measuring a right-click against the pages inside it. */
+  const rootRef = useRef<HTMLDivElement | null>(null)
+
+  // Escape closes the menu; a wheel press does too, because a menu left open over a page
+  // that has moved on would act on the wrong page.
+  useEffect(() => {
+    if (!menu) return
+    const onKey = (event: KeyboardEvent): void => {
+      if (event.key !== 'Escape') return
+      event.preventDefault()
+      event.stopPropagation()
+      setMenu(null)
+    }
+    const onWheel = (): void => setMenu(null)
+    window.addEventListener('keydown', onKey, true)
+    window.addEventListener('wheel', onWheel, { passive: true })
+    return () => {
+      window.removeEventListener('keydown', onKey, true)
+      window.removeEventListener('wheel', onWheel)
+    }
+  }, [menu])
+
+  /**
+   * Which page of the reading column a point belongs to.
+   *
+   * Measured from the page boxes themselves, because the formats do not share one marker: a
+   * column page carries data-page, a Word page is wrapped in data-docx-page-wrapper. Falling
+   * back to the current page is what the menu did before, so a share could target a page the
+   * reader was not looking at.
+   */
+  const pageAtPoint = useCallback(
+    (x: number, y: number): number => {
+      const root = rootRef.current
+      if (root) {
+        const wrappers = root.querySelectorAll<HTMLElement>(
+          '.sc-page[data-page], [data-docx-page-wrapper]'
+        )
+        for (const element of wrappers) {
+          const box = element.getBoundingClientRect()
+          if (x < box.left || x > box.right || y < box.top || y > box.bottom) continue
+          const raw = element.dataset.page ?? element.dataset.index
+          const page = Number(raw)
+          if (Number.isFinite(page)) return page
+        }
+      }
+      return tab.currentPage
+    },
+    [tab.currentPage]
+  )
 
   /**
    * Save the page the reader is looking at.
@@ -93,15 +149,23 @@ export function InlineReader({
   const sharePage = useCallback(async (): Promise<void> => {
     if (sharingPage) return
     setMenu(null)
-    // The column marks each page with data-page; the one on screen is the one to save.
-    const host = document.querySelector<HTMLElement>('.sc-page[data-page="' + tab.currentPage + '"]')
+    // Whichever page the menu was opened on. A column page marks itself data-page; a Word
+    // page is wrapped in data-docx-page-wrapper. Looking only for the column marker is why
+    // a share from a Word document never found its page at all.
+    const target = menuPage ?? tab.currentPage
+    const host =
+      rootRef.current?.querySelector<HTMLElement>('.sc-page[data-page="' + target + '"]') ??
+      rootRef.current?.querySelector<HTMLElement>(
+        '[data-docx-page-wrapper][data-index="' + target + '"]'
+      ) ??
+      null
     // Read the strokes at call time: this callback is created once per render, and the
     // page may have been annotated since.
     const pageStrokes =
       useAppStore
         .getState()
         .tabs.find((entry) => entry.tabId === tab.tabId)
-        ?.ink.find((entry) => entry.pageIndex === tab.currentPage)?.strokes ?? []
+        ?.ink.find((entry) => entry.pageIndex === target)?.strokes ?? []
     if (!host) {
       setReaderNotice('这一页还没有绘制完成，稍等一下再分享。')
       return
@@ -114,7 +178,7 @@ export function InlineReader({
         state: {
           tab: tab.title,
           deck: tab.title,
-          page: tab.currentPage,
+          page: target,
           pageCount: tab.pageCount,
           step: 0,
           triggerProgress: {},
@@ -126,7 +190,7 @@ export function InlineReader({
         pngBase64: snapshot.pngBase64,
         format: 'png',
         title: tab.title,
-        pageIndex: tab.currentPage,
+        pageIndex: target,
         pageCount: tab.pageCount
       })
       if (!result.saved) return
@@ -136,7 +200,7 @@ export function InlineReader({
     } finally {
       setSharingPage(false)
     }
-  }, [sharingPage, tab])
+  }, [sharingPage, tab, menuPage])
 
   useEffect(() => {
     let cancelled = false
@@ -293,13 +357,24 @@ export function InlineReader({
 
   return (
     <div
+      ref={rootRef}
       className="inline-reader"
       data-testid="inline-reader"
       data-category={category}
-      // The reading view's own menu. A right-click on a page in a reading column is a
-      // request for navigation and the page it is on, not for the element tools a show has.
-      onContextMenu={(event) => {
+      // Capture, not bubble.
+      //
+      // The Word viewer's own context menu runs on its root element, calls preventDefault
+      // and stops propagation, so a bubble listener here never fired: right-clicking a
+      // document showed the library's Copy menu instead of this one. Capture runs first,
+      // identifies the page under the pointer, and reserves the event.
+      onContextMenuCapture={(event) => {
+        // A text selection keeps the system menu: copying a passage out of a document is a
+        // real thing to want, and this menu cannot do it.
+        const selection = window.getSelection()
+        if (selection && !selection.isCollapsed && String(selection).trim() !== '') return
         event.preventDefault()
+        event.stopPropagation()
+        setMenuPage(pageAtPoint(event.clientX, event.clientY))
         setMenu({ x: event.clientX, y: event.clientY })
       }}
     >
@@ -309,6 +384,7 @@ export function InlineReader({
         <div className="docx-reader-host" ref={setDocxHost}>
           <DocxReader
             key={tab.deckId}
+            wheelMode={wheelMode}
             deckId={tab.deckId}
             initialPage={tab.currentPage}
             onVisiblePage={(page) => {
@@ -411,8 +487,10 @@ export function InlineReader({
             data-testid="reader-menu"
             role="menu"
             style={{
-              left: Math.min(menu.x, window.innerWidth - 168),
-              top: Math.min(menu.y, window.innerHeight - 230)
+              // Clamped so a menu opened near an edge lands fully on screen.
+              left: Math.min(menu.x, window.innerWidth - 176),
+              top: Math.min(menu.y, window.innerHeight - 248),
+              maxHeight: window.innerHeight - 16
             }}
           >
             <button
@@ -422,7 +500,11 @@ export function InlineReader({
               disabled={tab.currentPage <= 0}
               onClick={() => {
                 setMenu(null)
-                useAppStore.getState().setPage(tab.tabId, Math.max(0, tab.currentPage - 1))
+                const page = Math.max(0, tab.currentPage - 1)
+                // Move the host and the column together: the column follows the page the
+                // app reports, and scrolling here alone would fight that.
+                useAppStore.getState().setPage(tab.tabId, page)
+                columnRef.current?.scrollToPage(page)
               }}
             >
               上一页
@@ -434,9 +516,9 @@ export function InlineReader({
               disabled={tab.currentPage >= tab.pageCount - 1}
               onClick={() => {
                 setMenu(null)
-                useAppStore
-                  .getState()
-                  .setPage(tab.tabId, Math.min(tab.pageCount - 1, tab.currentPage + 1))
+                const page = Math.min(tab.pageCount - 1, tab.currentPage + 1)
+                useAppStore.getState().setPage(tab.tabId, page)
+                columnRef.current?.scrollToPage(page)
               }}
             >
               下一页

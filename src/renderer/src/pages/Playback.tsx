@@ -1035,7 +1035,11 @@ export default function PlaybackPage() {
   }, [fullscreen])
 
   const exitShow = useCallback((): void => {
-    if (!inkDirty || inkOnExit === 'keep') {
+    // A show that only moved something still has something to ask about: the old test
+    // looked at ink alone, so a presenter who dragged an answer and drew nothing was never
+    // offered the chance to keep the new position.
+    const hasChanges = inkDirty || transformTouched
+    if (!hasChanges || inkOnExit === 'keep') {
       leaveNow()
       return
     }
@@ -1047,7 +1051,7 @@ export default function PlaybackPage() {
       return
     }
     setExitPrompt(true)
-  }, [inkDirty, inkOnExit, leaveNow, persistInk])
+  }, [inkDirty, transformTouched, inkOnExit, leaveNow, persistInk])
 
   /**
    * Write the transforms the presenter asked to keep into the deck's annotation file.
@@ -1061,14 +1065,22 @@ export default function PlaybackPage() {
    * session held when the show started, which already includes anything kept before.
    */
   const persistKeptTransforms = useCallback(
-    async (answer: ExitInkAnswer): Promise<void> => {
+    async (
+      answer: ExitInkAnswer,
+      /** The strokes to write beside the transforms; without them the file is stale. */
+      strokes: InkPage[]
+    ): Promise<string | null> => {
       const tabId = activeTabId ?? ''
       const deckId = useAppStore.getState().tabs.find((t) => t.tabId === tabId)?.deckId
-      if (!deckId) return
+      if (!deckId) return null
       try {
-        const pages = (await platform().loadInk(deckId)) ?? []
+        // The strokes come from the live tab, not from a fresh read of the file.
+        //
+        // This used to load the file and write it back whole, so everything drawn during
+        // the show was replaced by whatever the file held when the dialog was answered —
+        // the session's own annotations were discarded by the save meant to keep them.
         const byPage = new Map<number, InkPage>(
-          pages.map((page) => [page.pageIndex, { ...page, transforms: [...(page.transforms ?? [])] }])
+          strokes.map((page) => [page.pageIndex, { ...page, transforms: [...(page.transforms ?? [])] }])
         )
         // Every page the session touched, not every page of the deck: a 67-page deck must
         // not gain 67 rows because one answer was moved.
@@ -1093,10 +1105,15 @@ export default function PlaybackPage() {
           page.transforms = [...existing.values()]
           byPage.set(pageIndex, page)
         }
-        await platform().saveInk(deckId, [...byPage.values()])
-      } catch {
-        // A failed write leaves the deck as it was; the next show simply starts from the
-        // file. Reporting it here would replace the exit the presenter already made.
+        const saved = [...byPage.values()]
+        await platform().saveInk(deckId, saved)
+        // Keep the in-memory copy in step with what was written, so the preview and a
+        // later show read the kept placements without a round trip to disk.
+        if (activeTabId) useAppStore.getState().updateTab(activeTabId, { ink: saved, inkDirty: false })
+        return null
+      } catch (error) {
+        // The write failed: say so rather than leave the presenter believing it was kept.
+        return error instanceof Error ? error.message : String(error)
       }
     },
     [activeTabId, session]
@@ -1115,14 +1132,27 @@ export default function PlaybackPage() {
           keepElementScale: answer.keepElementScale
         })
       }
-      if (choice === 'discard') persistInk(inkAtEntry.current)
-      // Kept transforms are written beside the ink, so the next show and the preview read
-      // them from the same file the annotations live in.
-      void persistKeptTransforms(answer)
-      setInkDirty(false)
-      leaveNow()
+      // The live tab holds everything drawn and moved during this show.
+      const live = useAppStore.getState().tabs.find((entry) => entry.tabId === activeTabId)
+      const draft = choice === 'discard' ? inkAtEntry.current : live?.ink ?? []
+      // Wait for the write before leaving.
+      //
+      // It used to fire the save and exit in the same tick: the window tore the renderer
+      // down first, so the file could be left as it was with no sign that anything failed.
+      void (async () => {
+        if (choice === 'discard') persistInk(draft)
+        const failure = await persistKeptTransforms(answer, draft)
+        if (failure) {
+          // Stay put and say what went wrong; exiting would hide the loss.
+          setToast('无法保存批注：' + failure)
+          setInkDirty(true)
+          return
+        }
+        setInkDirty(false)
+        leaveNow()
+      })()
     },
-    [persistInk, leaveNow, persistKeptTransforms]
+    [persistInk, leaveNow, persistKeptTransforms, activeTabId]
   )
 
   // Presentation preferences, read once when the show starts.

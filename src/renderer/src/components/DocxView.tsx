@@ -258,6 +258,14 @@ export interface DocxReaderProps {
   /** Zero-based page the reader should land on. */
   initialPage: number
   onVisiblePage: (pageIndex: number) => void
+  /**
+   * What a plain wheel does.
+   *
+   * The reading column's own menu offers 滚轮缩放 / 滚轮滚动, and Word pages go through
+   * this reader rather than the column, so the choice has to arrive here too — before, the
+   * menu changed its own label and the document kept scrolling either way.
+   */
+  wheelMode?: 'scroll' | 'zoom'
 }
 
 /**
@@ -268,7 +276,7 @@ export interface DocxReaderProps {
  * is the reading position the host stores. The old column mounted a renderer per
  * page and measured every page before it could show anything.
  */
-export function DocxReader({ deckId, initialPage, onVisiblePage }: DocxReaderProps) {
+export function DocxReader({ deckId, initialPage, onVisiblePage, wheelMode = 'scroll' }: DocxReaderProps) {
   const prepared = useDocx(deckId, true)
   if (!prepared) {
     return (
@@ -289,6 +297,7 @@ export function DocxReader({ deckId, initialPage, onVisiblePage }: DocxReaderPro
       prepared={prepared}
       initialPage={initialPage}
       onVisiblePage={onVisiblePage}
+      wheelMode={wheelMode}
     />
   )
 }
@@ -298,9 +307,17 @@ interface ReaderSurfaceProps {
   prepared: PreparedDocx
   initialPage: number
   onVisiblePage: (pageIndex: number) => void
+  /** What a plain wheel does in the column; Ctrl+wheel always zooms. */
+  wheelMode: 'scroll' | 'zoom'
 }
 
-function DocxReaderSurface({ deckId, prepared, initialPage, onVisiblePage }: ReaderSurfaceProps) {
+function DocxReaderSurface({
+  deckId,
+  prepared,
+  initialPage,
+  onVisiblePage,
+  wheelMode
+}: ReaderSurfaceProps) {
   const editor = useDocxEditor({ document: prepared.parsed })
   const { pagination } = useDocxPagination(editor)
   const [scrollElement, setScrollElement] = useState<HTMLDivElement | null>(null)
@@ -368,11 +385,42 @@ function DocxReaderSurface({ deckId, prepared, initialPage, onVisiblePage }: Rea
     [scrollElement]
   )
 
+  /**
+   * Wheel zoom for this reader.
+   *
+   * The viewer is given an explicit zoom once the reader has zoomed at least once; until
+   * then it keeps fit-width, which is what makes a page readable when the window is small.
+   * Ctrl+wheel works as a trackpad pinch in both modes, so a pinch is never lost.
+   */
+  const [zoomPercent, setZoomPercent] = useState<number | null>(null)
+
+  useEffect(() => {
+    const scroller = scrollElement
+    if (!scroller) return
+    const onWheel = (event: WheelEvent): void => {
+      if (!event.ctrlKey && wheelMode !== 'zoom') return
+      event.preventDefault()
+      // A wheel tick is 100 pixels in pixel mode and 3 lines in line mode; without this the
+      // same physical notch moved a page by wildly different amounts between devices.
+      const delta = event.deltaMode === 1 ? event.deltaY * 16 : event.deltaY
+      setZoomPercent((current) => {
+        const base = current ?? 100
+        // A gentler curve than the old one, so one notch is a visible step rather than a
+        // jump of several.
+        const next = base * Math.exp(-delta * 0.0018)
+        return Math.min(400, Math.max(25, Math.round(next)))
+      })
+    }
+    scroller.addEventListener('wheel', onWheel, { passive: false })
+    return () => scroller.removeEventListener('wheel', onWheel)
+  }, [scrollElement, wheelMode])
+
   return (
     <div
       className="docx-reader"
       data-testid="docx-reader"
       data-ready="true"
+      data-wheel-mode={wheelMode}
       ref={setScrollElement}
     >
       <DocxEditorViewer
@@ -380,6 +428,7 @@ function DocxReaderSurface({ deckId, prepared, initialPage, onVisiblePage }: Rea
         className="docx-reader-viewer"
         mode="read-only"
         defaultZoom="fit-width"
+        {...(zoomPercent === null ? {} : { zoom: zoomPercent })}
         pageVirtualization={virtualization}
         pageBackgroundColor="#ffffff"
         pageGapBackgroundColor="#e8edf3"
