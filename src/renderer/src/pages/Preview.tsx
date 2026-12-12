@@ -843,6 +843,20 @@ export default function PreviewPage({ active = true }: { active?: boolean }) {
    * They are saved beside the ink, so the preview reads the same file the show does and
    * shows what the presenter arranged rather than the deck as authored.
    */
+  // Escape closes the preview menu, like every other menu in the app. Without it the menu
+  // could only be dismissed by clicking its backdrop, which a keyboard user cannot do.
+  useEffect(() => {
+    if (!previewMenu) return
+    const onKey = (event: KeyboardEvent): void => {
+      if (event.key !== 'Escape') return
+      event.preventDefault()
+      event.stopPropagation()
+      setPreviewMenu(null)
+    }
+    window.addEventListener('keydown', onKey, true)
+    return () => window.removeEventListener('keydown', onKey, true)
+  }, [previewMenu])
+
   const keptTransforms = useMemo(() => {
     const saved = tab?.ink.find((page) => page.pageIndex === pageIndex)?.transforms ?? []
     const out: Record<string, ElementTransform> = {}

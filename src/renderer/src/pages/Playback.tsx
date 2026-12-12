@@ -935,7 +935,16 @@ export default function PlaybackPage() {
         })
         // Cancelling is not an error: nothing was written, so nothing is said.
         if (!result.saved) return
-        if (snapshot.warnings.length > 0) showToast(snapshot.warnings[0])
+        // Say it worked. A warning about the capture is not a substitute for the one thing
+        // the presenter needs to know: the file exists. Before, a successful save was silent
+        // and only the rare warning appeared, which read as "nothing happened".
+        const saved =
+          format === 'html'
+            ? '本页已保存为 HTML'
+            : '本页已保存为图片' + (result.path ? '：' + result.path : '')
+        // One message, not two: a second toast would replace the first within the same tick,
+        // and the warning is a caveat on the save, not a separate event.
+        showToast(snapshot.warnings.length > 0 ? saved + '（' + snapshot.warnings[0] + '）' : saved)
       } catch (error) {
         showToast(error instanceof Error ? error.message : String(error))
       }
