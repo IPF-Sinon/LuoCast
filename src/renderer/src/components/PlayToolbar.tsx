@@ -1,5 +1,10 @@
 import { useEffect, useRef, useState } from 'react'
 import type { ReactNode } from 'react'
+
+/** Widest the pen/eraser panel gets, matching .ink-popover's max-width. */
+const POPOVER_WIDTH = 320
+/** Smallest gap the panel keeps from a window edge. */
+const POPOVER_MARGIN = 8
 import {
   Board,
   ChevronDown,
@@ -228,8 +233,13 @@ export function PlayToolbar(props: PlayToolbarProps) {
     if (!cluster || !button) return undefined
     const clusterBox = cluster.getBoundingClientRect()
     const buttonBox = button.getBoundingClientRect()
-    const centre = buttonBox.left + buttonBox.width / 2 - clusterBox.left
-    return { left: centre }
+    // The panel is centred on this anchor and is up to POPOVER_WIDTH wide, so an anchor on
+    // an edge button would put half of it off the window. Clamp the anchor itself: the
+    // stylesheet centres on it, so clamping here is what actually keeps the panel on screen.
+    const half = POPOVER_WIDTH / 2 + POPOVER_MARGIN
+    const centreInWindow = buttonBox.left + buttonBox.width / 2
+    const clampedInWindow = Math.min(window.innerWidth - half, Math.max(half, centreInWindow))
+    return { left: clampedInWindow - clusterBox.left }
   }
 
   const toggleChrome = (): void => {

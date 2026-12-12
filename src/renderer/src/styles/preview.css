@@ -218,6 +218,13 @@
   height: 100%;
   min-width: 0;
   min-height: 0;
+  /*
+   * The ink layer below sizes itself from cqw/cqh, which resolve against the nearest
+   * container. Without one here they fell back to the viewport while the slide itself was
+   * fitted to this box, so the annotations were scaled against a different rectangle from the
+   * slide and drifted off it. Declaring the container is what makes the two agree.
+   */
+  container-type: size;
 }
 
 .preview-page-frame > .pptx-stage {

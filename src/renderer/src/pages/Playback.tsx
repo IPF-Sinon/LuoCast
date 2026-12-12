@@ -1005,10 +1005,6 @@ export default function PlaybackPage() {
    * leaving in a hurry, and a modal that traps them in the show is worse than
    * applying the default.
    */
-  const exitNow = useCallback((): void => {
-    if (inkDirty && inkOnExit === 'discard') persistInk(inkAtEntry.current)
-    leaveNow()
-  }, [inkDirty, inkOnExit, persistInk, leaveNow])
 
   /**
    * Whether the window is fullscreen.
@@ -1128,6 +1124,37 @@ export default function PlaybackPage() {
     [activeTabId, session]
   )
 
+  const exitNow = useCallback((): void => {
+    // Escape still has to honour placements the presenter kept: leaving without writing them
+    // dropped the one thing they did in the show. Discard throws them away with the ink;
+    // keep (and the ask default, treated as keep here because a modal would trap a hurried
+    // exit) writes what the session holds.
+    if (!inkDirty && !transformTouched) {
+      leaveNow()
+      return
+    }
+    const live = useAppStore.getState().tabs.find((entry) => entry.tabId === activeTabId)
+    const strokes = inkOnExit === 'discard' ? inkAtEntry.current : live?.ink ?? []
+    const answer: ExitInkAnswer = {
+      remember: false,
+      keepElementMove: inkOnExit === 'discard' ? false : keepElementMove,
+      keepElementScale: inkOnExit === 'discard' ? false : keepElementScale
+    }
+    void persistKeptTransforms(answer, strokes).then((failure) => {
+      if (failure) setToast('无法保存批注：' + failure)
+      leaveNow()
+    })
+  }, [
+    inkDirty,
+    transformTouched,
+    inkOnExit,
+    activeTabId,
+    keepElementMove,
+    keepElementScale,
+    persistKeptTransforms,
+    leaveNow
+  ])
+
   const decideExit = useCallback(
     (choice: 'keep' | 'discard', answer: ExitInkAnswer): void => {
       setExitPrompt(false)
@@ -1149,7 +1176,9 @@ export default function PlaybackPage() {
       // It used to fire the save and exit in the same tick: the window tore the renderer
       // down first, so the file could be left as it was with no sign that anything failed.
       void (async () => {
-        if (choice === 'discard') persistInk(draft)
+        // One write, not two. persistKeptTransforms writes the whole annotation file —
+        // strokes included — so a separate discard write to the same file would race it and
+        // the last writer would win nondeterministically.
         const failure = await persistKeptTransforms(answer, draft)
         if (failure) {
           // Stay put and say what went wrong; exiting would hide the loss.
