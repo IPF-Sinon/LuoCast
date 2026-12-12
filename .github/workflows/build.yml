@@ -312,8 +312,10 @@ jobs:
           # binary and renaming it, which is what this step used to do, shipped an artifact
           # that wrote into the user profile and still said "portable" on the tin.
           # tauri build has no --target-dir; CARGO_TARGET_DIR is how cargo is told where to
-          # put its output, and tauri forwards the environment to the build it runs.
-          $env:CARGO_TARGET_DIR = 'src-tauri/target/portable'
+          # put its output, and tauri forwards the environment to the build it runs. The path
+          # is relative to src-tauri, because that is tauri's working directory: a
+          # repo-root-relative path put the executable under src-tauri/src-tauri/.
+          $env:CARGO_TARGET_DIR = 'target/portable'
           pnpm exec tauri build --bundles nsis --features portable 2>&1 | Tee-Object -FilePath tauri-portable.log
           if ($LASTEXITCODE -ne 0) {
             Get-Content tauri-portable.log -Tail 80
