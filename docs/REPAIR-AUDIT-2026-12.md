@@ -123,6 +123,26 @@ sanyun2/gpt-6.1-sol high（baseline-final-review / task-51）已完成只读基�
 
 全量扫描（7 份 / 397 页）正在后台进行，按每批 3 页限制以适配 Browserless 30 秒请求上限，超时会重试。
 
+## 本轮已实现并提交
+
+| 提交 | 内容 |
+|---|---|
+| d4859a6 | DOCX 右键改为捕获阶段接管（保留选中文本用系统菜单）；分享定位真实页；滚轮模式接入 Word；表格 ID 改为按 graphicFrame 子树查找（0/31 → 31/31 命中）且每 part 只解析一次；仅移动也弹保留提示；保存改用实时内存而非回读文件（此前会丢弃放映中笔画）；等待写入后再退出并报错可见；keep 配置补 parse；预览应用已保留的摆放 |
+| 83c74b9 | DOCX 掌擦改为逐点宽度（与 PPT/白板一致）；预览滚轮改为归一化 delta + 更缓曲线；Cargo 声明 portable feature；CI 独立编译便携版并复制该产物；冒烟脚本校验便携数据目录；首次启动提示数据位置 |
+| 84c6e40 | 真实应用浏览器验收宿主：只替换壳层，课件经 Range 与按部件读取，跑应用自身 loader/修表/覆盖层 |
+| 009a0b4 | 归档 URL 改走 platform 接缝，并加测试禁止回退到 deck.localhost |
+| 63c8da2 | 放映分享成功提示；预览菜单支持 Escape 关闭 |
+
+门禁：typecheck、lint、685 项单测全部通过。
+
+## 尚未完成（发布前必须）
+
+1. 真实浏览器全页复核（当前进度）：已审计 eco 25、lesson 64、g1 49、exam 67、expr 27/57、chr 7/73、dna 2/62。Browserless 在高负载下频繁 408，需在服务空闲时补齐 chr/expr/dna 剩余页，并逐页看图，不以“文件已生成”计数。
+2. 用户点名页复核：exam 第66页仍检测到文字越界 2 处，尚未定位到具体容器（该页为 sz=2800、wrap=square/无自动缩放，疑似上游文本框排版）；g1 6/41/44/48、eco 20/21/24/25 未检出越界，需截图确认。
+3. DOCX 右键运行时验证：浏览器宿主对“打开 Word”的 payload 还不完整（`Cannot read properties of undefined (reading 'deckId')`），需补齐 docx 打开所需字段后再跑真实右键。
+4. 独立 sanyun2/gpt-6.1-sol high 终审修复后提交。
+5. 发布 release 并核对产物。
+
 ## 发布门槛
 
 1. 指定执行路由可用后，按write scopes执行、行为测试和真实界面复测。

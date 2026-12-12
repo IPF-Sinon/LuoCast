@@ -68,6 +68,13 @@ const ink = new Map<string, InkPage[]>()
 
 const noop = (): void => undefined
 
+/** The extension a staged deck is served under, taken from its real file name. */
+function extensionOf(id: string): string {
+  const entry = deckIndex.find((item) => item.id === id)
+  const match = entry?.file.match(/\.[^.]+$/)
+  return match ? match[0].toLowerCase() : '.pptx'
+}
+
 /**
  * The shell the application talks to, backed by the local static server.
  *
@@ -77,30 +84,13 @@ const noop = (): void => undefined
  */
 const browserApi: PlatformApi = {
   probe: async () => ({ ok: false, error: { code: 'browser', message: 'not available' } }),
-  open: async (path: string) => {
-    const entry = deckIndex.find((item) => item.file === path)
-    if (!entry) return null
-    const result: NativeOpenResult = {
-      ok: true,
-      deckId: entry.id,
-      engineMode: 'native-pptx',
-      slideCount: entry.slides,
-      slideSize: { width: 1280, height: 720 },
-      slidePaths: [],
-      sourcePath: entry.file,
-      sourceBytes: entry.bytes,
-      format: {
-        kind: 'deck',
-        container: 'zip',
-        declaredExt: 'pptx',
-        extMismatch: false,
-        encrypted: false,
-        label: 'PPTX',
-        reason: null
-      }
-    } as NativeOpenResult
-    return result
-  },
+  // The PDF/engine fallback cannot exist in a browser: there is no converter behind it. Saying
+  // so is correct — the app then shows its own message rather than a stack trace from a
+  // half-built answer.
+  open: async () => ({
+    ok: false,
+    error: { message: '浏览器验收环境没有 PDF 转换引擎', detail: 'browser harness' }
+  }),
   openNative: async (path: string) => {
     const entry = deckIndex.find((item) => item.file === path)
     if (!entry) return null
@@ -135,8 +125,10 @@ const browserApi: PlatformApi = {
   onFileDrop: () => noop,
   onDragEvent: () => noop,
   // The app asks for the whole archive and then for individual parts; the harness server
-  // answers both from the same staged file.
-  deckUrl: (deckId) => DECK_BASE + deckId + '.pptx',
+  // answers both from the same staged file. The extension has to be the real one: a Word
+  // document fetched under a .pptx name is a 404, which is how an unopenable deck was
+  // mistaken for a renderer fault during acceptance.
+  deckUrl: (deckId) => DECK_BASE + deckId + extensionOf(deckId),
   pptxUrl: (deckId, partPath) =>
     new URL('parts/' + deckId + '/' + encodeURIComponent(partPath), location.href).toString(),
   setFullscreen: async (on: boolean) => on,

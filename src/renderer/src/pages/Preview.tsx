@@ -569,6 +569,9 @@ export default function PreviewPage({ active = true }: { active?: boolean }) {
         document.title = zh.windowTitle(existing?.title ?? '')
         noteOpened(filePath)
       } catch (err) {
+        // Log what failed: the message alone names no line, and a failed open is exactly the
+        // case where the log is all a bug report has.
+        console.error('open failed', err)
         update(tabId, { status: 'error', error: { message: '无法打开该文件', detail: String(err) } })
       } finally {
         unsubscribe()

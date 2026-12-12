@@ -40,11 +40,31 @@ const archives = new Map()
 /** The staged archive for a deck id, or null when there is none. */
 function archiveFor(id) {
   if (archives.has(id)) return archives.get(id)
-  const file = join(deckDir, id + '.pptx')
-  const value = existsSync(file) ? readFileSync(file) : null
+  // The staged file's real extension decides the name; a Word document is not a .pptx.
+  const entry = indexEntries.find((item) => item.id === id)
+  const names = entry ? [entry.file] : []
+  names.push(id + '.pptx', id + '.docx', id + '.pdf', id + '.xlsx')
+  let value = null
+  for (const name of names) {
+    const file = join(deckDir, name)
+    if (existsSync(file)) {
+      value = readFileSync(file)
+      break
+    }
+  }
   archives.set(id, value)
   return value
 }
+
+/** The staged index, read once so an id can be mapped to its real file name. */
+const indexEntries = (() => {
+  const file = join(deckDir, 'index.json')
+  try {
+    return existsSync(file) ? JSON.parse(readFileSync(file, 'utf8')) : []
+  } catch {
+    return []
+  }
+})()
 
 const server = createServer((request, response) => {
   const url = new URL(request.url ?? '/', 'http://localhost')
@@ -63,8 +83,8 @@ const server = createServer((request, response) => {
   }
 
   // The archive itself, read whole: this is what the loader's transfer step asks for.
-  if (pathname.startsWith('/decks/') && pathname.endsWith('.pptx')) {
-    const id = pathname.slice('/decks/'.length, -'.pptx'.length)
+  if (pathname.startsWith('/decks/') && /\.(pptx|docx|xlsx|pdf)$/i.test(pathname)) {
+    const id = pathname.slice('/decks/'.length).replace(/\.[^.]+$/, '')
     const bytes = archiveFor(id)
     if (!bytes) {
       response.writeHead(404).end('no deck')
