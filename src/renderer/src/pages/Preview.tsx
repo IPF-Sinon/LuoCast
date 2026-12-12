@@ -724,6 +724,21 @@ export default function PreviewPage({ active = true }: { active?: boolean }) {
       setShowExternal(boot.settings.showOpenExternal)
       setFullscreen(boot.fullscreen)
       setRecent(boot.settings.recentFiles)
+      // Say where a portable build keeps its files, the first time it creates them.
+      //
+      // The data folder travels with the executable, so a teacher who copies the program to
+      // a USB stick has to know the folder goes with it. The settings sheet shows this too,
+      // but only to someone who opens it; the point of the notice is not needing to.
+      if (boot.dataRoot?.mode === 'portable' && (boot.dataRoot.created || boot.dataRoot.migrated)) {
+        setNotice(
+          (boot.dataRoot.migrated
+            ? '便携版：已把原来的设置与批注复制到程序目录。'
+            : '便携版：数据保存在程序所在目录。') +
+            '移动程序时请一并移动该目录：' +
+            boot.dataRoot.path
+        )
+      }
+      if (boot.dataRoot?.error) setNotice(boot.dataRoot.error)
       // Asked in the background, and only when the preference is on. The answer is kept
       // by the host, so the settings sheet shows the result without another request; a
       // failure is silent here and reported where the user asked for it.
@@ -959,9 +974,13 @@ export default function PreviewPage({ active = true }: { active?: boolean }) {
       const live = stageLive.current
       if (!live.enabled) return
       event.preventDefault()
-      // A trackpad pinch reports small deltas, so it needs the steeper curve to cover the
-      // same range without a dozen tiny ticks.
-      const factor = event.ctrlKey ? Math.exp(-event.deltaY * 0.01) : Math.exp(-event.deltaY * 0.0015)
+      // A wheel tick is 100 pixels in pixel mode and 3 lines in line mode; normalising it is
+      // what keeps one notch moving a page by the same amount on every device.
+      const delta = event.deltaMode === 1 ? event.deltaY * 16 : event.deltaY
+      // A gentler curve than the old 0.0015/0.01: the steeper one moved the page several
+      // steps per tick, which read as the preview jumping rather than zooming. A trackpad
+      // pinch still gets a longer reach, but not ten times the wheel's.
+      const factor = Math.exp(-delta * (event.ctrlKey ? 0.003 : 0.0009))
       zoomAt(live.view.zoom * factor, event.clientX, event.clientY)
     }
     element.addEventListener('wheel', onWheel, { passive: false })

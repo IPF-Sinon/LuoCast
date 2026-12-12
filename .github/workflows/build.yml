@@ -303,6 +303,24 @@ jobs:
           # lite/full variant. There is one build now, so the name is just the product.
           & ./scripts/smoke-test.ps1 -Exe 'src-tauri/target/release/LuoCast.exe' -Label 'LuoCast'
 
+      - name: Build the portable executable
+        shell: pwsh
+        run: |
+          # A separate compilation with the portable feature on.
+          #
+          # The portable build keeps its data beside the executable. Copying the install
+          # binary and renaming it, which is what this step used to do, shipped an artifact
+          # that wrote into the user profile and still said "portable" on the tin.
+          pnpm exec tauri build --bundles nsis --features portable --target-dir src-tauri/target/portable 2>&1 | Tee-Object -FilePath tauri-portable.log
+          if ($LASTEXITCODE -ne 0) {
+            Get-Content tauri-portable.log -Tail 80
+            throw 'portable build failed'
+          }
+          if (-not (Test-Path 'src-tauri/target/portable/release/LuoCast.exe')) {
+            throw 'portable executable missing'
+          }
+          & ./scripts/smoke-test.ps1 -Exe 'src-tauri/target/portable/release/LuoCast.exe' -Label 'LuoCast-portable' -ExpectDataMode 'portable'
+
       - name: Package artifacts
         shell: pwsh
         run: |
@@ -331,9 +349,9 @@ jobs:
           }
           Copy-Item $installer.FullName "artifacts/LuoCast-${{ steps.ver.outputs.tag }}-x64-Setup.exe" -Force
 
-          # The portable is a single .exe. It used to be a zip wrapping one file plus
-          # engine.json; the manifest is gone, so there is nothing left to wrap.
-          Copy-Item 'src-tauri/target/release/LuoCast.exe' "artifacts/LuoCast-${{ steps.ver.outputs.tag }}-x64-portable.exe" -Force
+          # The portable is the executable built with the portable feature, not a renamed
+          # copy of the install one: the two keep their data in different places.
+          Copy-Item 'src-tauri/target/portable/release/LuoCast.exe' "artifacts/LuoCast-${{ steps.ver.outputs.tag }}-x64-portable.exe" -Force
           Write-Host 'artifacts verified'
 
       - name: Report artifact sizes

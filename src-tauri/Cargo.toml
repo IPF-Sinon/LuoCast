@@ -9,6 +9,15 @@ rust-version = "1.77"
 name = "ppt_player_lib"
 crate-type = ["rlib"]
 
+# The two distribution shapes.
+#
+# The install build keeps its data under the platform's app-data directory; the portable
+# build keeps it beside the executable. Without a declared feature the portable branch could
+# never be compiled in, so the "portable" artifact was the install binary under another name.
+[features]
+default = []
+portable = []
+
 [build-dependencies]
 tauri-build = { version = "2", features = [] }
 

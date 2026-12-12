@@ -1,5 +1,12 @@
 import { useEffect, useRef, useState, type ReactElement } from 'react'
-import { drawStroke, paintStrokes, type StrokeTool } from '../lib/stroke-canvas'
+import {
+  appendStrokePoint,
+  drawStroke,
+  lastStrokeSegment,
+  paintStrokes,
+  settleStrokeWidths,
+  type StrokeTool
+} from '../lib/stroke-canvas'
 import {
   PALM_DEFAULT,
   PointerStrokes,
@@ -277,18 +284,24 @@ export function DocxPageInk(props: DocxPageInkProps): ReactElement | null {
       event.preventDefault()
 
       const palmNow = strokes.current.isPalm(event.pointerId)
-      if (palmNow) {
-        const width = palmEraseWidth(contactSize(palmView(event)))
-        stroke.width = Math.max(stroke.width, width)
-        setCue({ x: event.clientX, y: event.clientY, size: width })
-      } else if (latestRef.current.tool === 'eraser') {
-        setCue({ x: event.clientX, y: event.clientY, size: eraserOf() })
-      }
+      // Each sample keeps the width it was actually drawn at.
+      //
+      // This used to raise the whole stroke to the largest contact ever seen, so a hand
+      // that rolled off the panel kept erasing at the widest size it had been — the
+      // reported overflow. The shared helper records the width per point, which is what a
+      // repaint replays.
+      const sampleWidth = palmNow
+        ? palmEraseWidth(contactSize(palmView(event)))
+        : latestRef.current.tool === 'eraser'
+          ? eraserOf()
+          : latestRef.current.widthPx
+      if (palmNow) setCue({ x: event.clientX, y: event.clientY, size: sampleWidth })
+      else if (latestRef.current.tool === 'eraser') setCue({ x: event.clientX, y: event.clientY, size: sampleWidth })
 
       const [x, y] = point(layer, event)
       strokes.current.countFrame(event.pointerId)
-      stroke.points.push(x, y)
-      drawOn(layer, { ...stroke, points: stroke.points.slice(-4) })
+      appendStrokePoint(stroke, x, y, sampleWidth)
+      drawOn(layer, lastStrokeSegment(stroke))
     }
 
     const up = (event: PointerEvent): void => {
@@ -304,7 +317,9 @@ export function DocxPageInk(props: DocxPageInkProps): ReactElement | null {
         if (layer.canvas.hasPointerCapture?.(event.pointerId)) {
           layer.canvas.releasePointerCapture(event.pointerId)
         }
-        latestRef.current.onCommit(layer.page, stroke)
+        // Committed the same way the slide and the board commit: one width when the swipe
+        // never changed size, a per-point array when it did.
+        latestRef.current.onCommit(layer.page, settleStrokeWidths(stroke))
       }
     }
 

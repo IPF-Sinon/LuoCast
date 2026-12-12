@@ -13,7 +13,10 @@
 param(
   [Parameter(Mandatory = $true)][string]$Exe,
   [Parameter(Mandatory = $true)][string]$Label,
-  [int]$TimeoutSeconds = 90
+  [int]$TimeoutSeconds = 90,
+  # "portable" makes this check that the build really kept its data beside the executable.
+  # A renamed install binary reports "install" here and fails.
+  [ValidateSet('install', 'portable')][string]$ExpectDataMode = 'install'
 )
 
 $ErrorActionPreference = 'Stop'
@@ -22,7 +25,16 @@ if (-not (Test-Path $Exe)) { throw "$Label smoke test: $Exe is missing" }
 
 $out = Join-Path $env:RUNNER_TEMP "smoke-$Label.out"
 $err = Join-Path $env:RUNNER_TEMP "smoke-$Label.err"
-$log = Join-Path $env:APPDATA 'com.ipf.sinon.pptplayer\config\ppt-player.log'
+# Where the log lives depends on the distribution shape: an install build writes under app
+# data, a portable one beside its executable. Reading the wrong path would report a working
+# build as a failure, or let a mis-built artifact pass.
+$exeDir = Split-Path -Parent (Resolve-Path $Exe)
+$log = if ($ExpectDataMode -eq 'portable') {
+  Join-Path $exeDir 'LuoCastData\config\ppt-player.log'
+} else {
+  Join-Path $env:APPDATA 'com.ipf.sinon.pptplayer\config\ppt-player.log'
+}
+$dataDir = if ($ExpectDataMode -eq 'portable') { Join-Path $exeDir 'LuoCastData' } else { $null }
 
 # The log lives in app data and survives between steps and between runs on a reused
 # runner, so a stale marker from an earlier launch would satisfy this test.
@@ -62,6 +74,15 @@ Write-Host "--- $Label app log ---"
 if (Test-Path $log) { Get-Content $log | Select-Object -Last 40 }
 
 if ($ready) {
+  if ($ExpectDataMode -eq 'portable') {
+    # The renderer marker alone does not prove the distribution shape: a portable build must
+    # have created its own folder beside the executable, which is the one thing that makes it
+    # different from the install build.
+    if (-not (Test-Path $dataDir)) {
+      throw "$Label smoke test failed: the renderer started but no portable data folder was created at $dataDir"
+    }
+    Write-Host "$Label smoke test passed: portable data created at $dataDir"
+  }
   Write-Host "$Label smoke test passed: the renderer mounted and reported ready"
   exit 0
 }
