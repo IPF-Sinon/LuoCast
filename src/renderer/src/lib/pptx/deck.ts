@@ -153,7 +153,7 @@ export function timingFromSourceXml(
  * that only exists there.
  */
 export function rawDeckUrl(deckId: string): string {
-  return platform().deckUrl(deckId)
+  return platform().rawDeckUrl(deckId)
 }
 
 /**

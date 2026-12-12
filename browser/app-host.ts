@@ -129,6 +129,7 @@ const browserApi: PlatformApi = {
   // document fetched under a .pptx name is a 404, which is how an unopenable deck was
   // mistaken for a renderer fault during acceptance.
   deckUrl: (deckId) => DECK_BASE + deckId + extensionOf(deckId),
+  rawDeckUrl: (deckId) => DECK_BASE + deckId + extensionOf(deckId),
   pptxUrl: (deckId, partPath) =>
     new URL('parts/' + deckId + '/' + encodeURIComponent(partPath), location.href).toString(),
   setFullscreen: async (on: boolean) => on,

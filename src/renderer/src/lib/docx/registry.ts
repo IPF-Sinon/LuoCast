@@ -19,6 +19,8 @@ import type { DocModel, ParsedDocxDocument } from '@extend-ai/react-docx'
 export interface DocxSource {
   /** URL of one part inside the opened archive. Kept for callers that only have parts. */
   pptxUrl(deckId: string, partPath: string): string
+  /** URL of the document's original archive, when the host exposes one. */
+  rawDeckUrl?(deckId: string): string
   /**
    * URL of the converted deck. The engine reads the whole .docx rather than asking
    * for its parts, and the shell exposes the original bytes beside that URL.
@@ -66,6 +68,10 @@ const EMPTY_PAGE = { width: 794, height: 1123 }
  * or a different shell can supply `deckUrl` directly.
  */
 function rawDeckUrl(api: DocxSource, deckId: string): string {
+  // The host's own route first: the PDF URL is a different resource and substituting its
+  // name would fetch a PDF here too. The PDF-derived form stays for a stub host that only
+  // implements deckUrl.
+  if (api.rawDeckUrl) return api.rawDeckUrl(deckId)
   const pdf = api.deckUrl?.(deckId)
   if (pdf) return pdf.replace(/\/deck\.pdf(?:[?#].*)?$/, '/raw')
   return 'http://deck.localhost/' + deckId + '/raw'

@@ -133,7 +133,10 @@ describe('4. the raw deck is fetched safely', () => {
     // acceptance build) serves its own origin. A hard-coded deck.localhost URL can only work
     // under the shell that registers that protocol.
     const source = readCode('src/renderer/src/lib/pptx/deck.ts')
-    expect(source).toMatch(/rawDeckUrl[\s\S]{0,200}platform\(\)\.deckUrl\(deckId\)/)
+    // A dedicated route: the deck's PDF and its original archive are different resources,
+    // and reusing the PDF URL handed a PDF to a ZIP parser.
+    expect(source).toMatch(/rawDeckUrl[\s\S]{0,200}platform\(\)\.rawDeckUrl\(deckId\)/)
+    expect(source).not.toMatch(/platform\(\)\.deckUrl\(deckId\)/)
     expect(source).not.toMatch(/deck\.localhost/)
   })
 

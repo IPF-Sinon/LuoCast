@@ -117,6 +117,14 @@ export interface PlatformApi {
   // ---- asset URLs
   /** URL of a converted deck's PDF. */
   deckUrl(deckId: string): string
+  /**
+   * URL of a deck's original archive, read whole by the WASM parser.
+   *
+   * Separate from deckUrl: a deck's PDF and its original archive are different resources,
+   * and the shell serves them on different routes (/deck.pdf and /raw). Reusing the PDF URL
+   * for the archive fetched a PDF and handed it to a ZIP parser.
+   */
+  rawDeckUrl(deckId: string): string
   /** URL of one part inside a natively opened PPTX. */
   pptxUrl(deckId: string, partPath: string): string
 
@@ -464,6 +472,7 @@ const tauriApi: PlatformApi = {
       if (first) cb(first)
     }),
   deckUrl: (deckId) => 'http://deck.localhost/' + deckId + '/deck.pdf',
+  rawDeckUrl: (deckId) => 'http://deck.localhost/' + deckId + '/raw',
   pptxUrl: (deckId, partPath) => 'http://pptx.localhost/' + deckId + '/' + partPath,
 
   setFullscreen: (on) => call<boolean>('set_fullscreen', { on }),

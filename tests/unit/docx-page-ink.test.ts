@@ -28,6 +28,24 @@ function surface(host: HTMLElement, index: number): HTMLDivElement {
   return page
 }
 
+/**
+ * Wait until a condition holds, inside act so the update it awaits is flushed.
+ *
+ * A fixed sleep is a race with the machine: 20 ms is plenty when the suite runs alone and
+ * not enough when it runs beside fifty other files, which is how this case used to fail
+ * without anything being wrong.
+ */
+async function until(check: () => boolean, timeoutMs = 2000): Promise<void> {
+  const deadline = Date.now() + timeoutMs
+  while (Date.now() < deadline) {
+    if (check()) return
+    await act(async () => {
+      await new Promise((r) => setTimeout(r, 10))
+    })
+  }
+  throw new Error('condition not met within ' + timeoutMs + ' ms')
+}
+
 function pointer(target: Element, type: string, init: { x: number; y: number; id?: number }): void {
   const event = new window.Event(type, { bubbles: true })
   Object.defineProperty(event, 'pointerId', { value: init.id ?? 1 })
@@ -119,9 +137,7 @@ describe('ink on a Word page', () => {
 
     // A page that appears while the pointer tool is active must not take strokes.
     const idlePage = surface(host, 1)
-    await act(async () => {
-      await new Promise((r) => setTimeout(r, 20))
-    })
+    await until(() => !!idlePage.querySelector('canvas.docx-ink-canvas'))
     const idleCanvas = idlePage.querySelector('canvas.docx-ink-canvas') as HTMLCanvasElement
     expect(idleCanvas.style.pointerEvents).toBe('none')
 
@@ -130,9 +146,7 @@ describe('ink on a Word page', () => {
       root.render(createElement(DocxPageInk, { ...props, drawing: true }))
     })
     const freshPage = surface(host, 2)
-    await act(async () => {
-      await new Promise((r) => setTimeout(r, 20))
-    })
+    await until(() => !!freshPage.querySelector('canvas.docx-ink-canvas'))
     const freshCanvas = freshPage.querySelector('canvas.docx-ink-canvas') as HTMLCanvasElement
     expect(freshCanvas.style.pointerEvents).toBe('auto')
   })
