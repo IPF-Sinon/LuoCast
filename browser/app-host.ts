@@ -21,7 +21,6 @@ interface DeckEntry {
 }
 
 let deckIndex: DeckEntry[] = []
-let current: DeckEntry | null = null
 
 const SETTINGS_DEFAULT: AppSettings = {
   cacheBudgetMb: 512,
@@ -81,7 +80,6 @@ const browserApi: PlatformApi = {
   open: async (path: string) => {
     const entry = deckIndex.find((item) => item.file === path)
     if (!entry) return null
-    current = entry
     const result: NativeOpenResult = {
       ok: true,
       deckId: entry.id,
@@ -106,7 +104,6 @@ const browserApi: PlatformApi = {
   openNative: async (path: string) => {
     const entry = deckIndex.find((item) => item.file === path)
     if (!entry) return null
-    current = entry
     return {
       ok: true,
       deckId: entry.id,

@@ -128,8 +128,13 @@ describe('4. the raw deck is fetched safely', () => {
     globalThis.fetch = originalFetch
   })
 
-  it('builds the raw deck URL from the deck id', () => {
-    expect(readCode('src/renderer/src/lib/pptx/deck.ts')).toMatch(/deck\.localhost.*\/raw/)
+  it('builds the raw deck URL through the host, not a hard-coded scheme', () => {
+    // Resolved through the platform seam so a host that is not the Tauri shell (the browser
+    // acceptance build) serves its own origin. A hard-coded deck.localhost URL can only work
+    // under the shell that registers that protocol.
+    const source = readCode('src/renderer/src/lib/pptx/deck.ts')
+    expect(source).toMatch(/rawDeckUrl[\s\S]{0,200}platform\(\)\.deckUrl\(deckId\)/)
+    expect(source).not.toMatch(/deck\.localhost/)
   })
 
   it('returns null on a non-200 response', async () => {
