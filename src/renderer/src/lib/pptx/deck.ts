@@ -27,6 +27,7 @@ import {
   type TableCellLike
 } from './table-layout'
 import { descendants, parseXml, resolveAlternateContent } from './xml'
+import { platform } from '../../platform/api'
 
 interface DeckSource {
   pptxUrl(deckId: string, partPath: string): string
@@ -144,9 +145,15 @@ export function timingFromSourceXml(
   return { steps, triggers, transition }
 }
 
-/** The deck bytes for react-pptx, as served by the host. */
+/**
+ * The deck bytes for react-pptx, as served by the host.
+ *
+ * Resolved through the platform seam, like every other host URL, so a host that is not the
+ * Tauri shell (the browser acceptance build) serves its own origin rather than a scheme
+ * that only exists there.
+ */
 export function rawDeckUrl(deckId: string): string {
-  return 'http://deck.localhost/' + deckId + '/raw'
+  return platform().deckUrl(deckId)
 }
 
 /**
