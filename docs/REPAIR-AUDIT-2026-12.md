@@ -161,6 +161,18 @@ sanyun2/gpt-6.1-sol high（baseline-final-review / task-51）已完成只读基�
 - 补白板“点击外部收起并吞掉后续 click”的行为测试（此前无覆盖）。
 - 门禁：typecheck、lint、**689 通过 / 5 跳过（694）**，连续两轮全绿。
 
+## 终审（sanyun2/gpt-6.1-sol high）结论与处理
+
+终审结论 NEEDS WORK，提出 1 个 P0 与 4 个 P1。逐项处理：
+
+- **P0（CI 必红）已修**：`pptx-table-id.test.ts` 曾写死本机绝对路径且无守卫，CI 上文件不存在会失败。现改为 `it.runIf(existsSync(path))`：无课件时跳过，有课件时断言全部 31 张表都能识别。
+- **P1-1 已修**：PPTX 预览分支的 `.preview-page-frame` 没有尺寸容器，`PreviewInk` 的 cqw/cqh 退化为视口单位，批注与页面按不同矩形缩放。现在该容器声明 `container-type: size`。
+- **P1-2 已修**：discard 退出时对同一 ink 文件并发两次写（persistInk 与 persistKeptTransforms），后写覆盖先写。现已合并为一次原子写。
+- **P1-3 已修**：Esc 退出（exitNow）此前只保存笔迹、不保存已保留的移动/缩放。现在与正常退出同样写入，并尊重 discard。
+- **P1-4 已用证据说明**：exam 第 66 页与 eco 第 25 页的重叠，用**未经洛映代码的原始上游库**渲染同样复现（截图 `.cache/shots/raw-exam66.png`、`.cache/shots/raw-eco25.png`），因此是源课件版式，非渲染缺陷。不按页特判。
+
+终审也确认无缺陷的项：URL 回归修复、三处书写面逐点宽度、keep 配置持久化、缩放曲线归一化。
+
 ## 尚未完成（发布前必须）
 
 1. 真实浏览器全页复核（当前进度）：已审计 eco 25、lesson 64、g1 49、exam 67、expr 27/57、chr 7/73、dna 2/62。Browserless 在高负载下频繁 408，需在服务空闲时补齐 chr/expr/dna 剩余页，并逐页看图，不以“文件已生成”计数。
