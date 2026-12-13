@@ -393,26 +393,53 @@ function DocxReaderSurface({
    * Ctrl+wheel works as a trackpad pinch in both modes, so a pinch is never lost.
    */
   const [zoomPercent, setZoomPercent] = useState<number | null>(null)
+  /**
+   * The zoom being accumulated, in full precision.
+   *
+   * The committed value is a whole percent, because that is what the viewer takes. Rounding
+   * every event to a whole percent threw away the sub-percent movement of a gentle scroll or
+   * a trackpad, so a turn either did nothing or jumped two percents at once — the reader
+   * steps that feel unsmooth. The exact value is kept here and only the display is rounded.
+   */
+  const zoomExact = useRef<number | null>(null)
+  const zoomFrame = useRef(0)
+  /**
+   * The last value handed to the viewer, so the wheel can start from it without being a
+   * dependency of the listener: rebuilding the listener on every committed percent would
+   * drop a frame of the gesture each time.
+   */
+  const zoomCommitted = useRef<number | null>(null)
+  zoomCommitted.current = zoomPercent
 
   useEffect(() => {
     const scroller = scrollElement
     if (!scroller) return
+    const commit = (): void => {
+      zoomFrame.current = 0
+      const exact = zoomExact.current
+      if (exact === null) return
+      const rounded = Math.min(400, Math.max(25, Math.round(exact)))
+      setZoomPercent((current) => (current === rounded ? current : rounded))
+    }
     const onWheel = (event: WheelEvent): void => {
       if (!event.ctrlKey && wheelMode !== 'zoom') return
       event.preventDefault()
       // A wheel tick is 100 pixels in pixel mode and 3 lines in line mode; without this the
       // same physical notch moved a page by wildly different amounts between devices.
       const delta = event.deltaMode === 1 ? event.deltaY * 16 : event.deltaY
-      setZoomPercent((current) => {
-        const base = current ?? 100
-        // A gentler curve than the old one, so one notch is a visible step rather than a
-        // jump of several.
-        const next = base * Math.exp(-delta * 0.0018)
-        return Math.min(400, Math.max(25, Math.round(next)))
-      })
+      const base = zoomExact.current ?? zoomCommitted.current ?? 100
+      zoomExact.current = Math.min(400, Math.max(25, base * Math.exp(-delta * 0.0012)))
+      // One update per frame rather than one per event: a trackpad reports dozens of tiny
+      // deltas per gesture, and re-rendering the viewer for each of them is what made a
+      // zoom drag instead of follow the hand.
+      if (zoomFrame.current === 0) zoomFrame.current = requestAnimationFrame(commit)
     }
     scroller.addEventListener('wheel', onWheel, { passive: false })
-    return () => scroller.removeEventListener('wheel', onWheel)
+    return () => {
+      scroller.removeEventListener('wheel', onWheel)
+      if (zoomFrame.current !== 0) cancelAnimationFrame(zoomFrame.current)
+      zoomFrame.current = 0
+    }
   }, [scrollElement, wheelMode])
 
   return (
