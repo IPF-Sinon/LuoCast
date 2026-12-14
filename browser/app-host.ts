@@ -21,6 +21,9 @@ interface DeckEntry {
 }
 
 let deckIndex: DeckEntry[] = []
+/** Whether a show is running, and who wants to know — the shell's play-state event. */
+let playActive = false
+const playListeners: Array<(state: { active: boolean }) => void> = []
 
 const SETTINGS_DEFAULT: AppSettings = {
   cacheBudgetMb: 512,
@@ -134,9 +137,23 @@ const browserApi: PlatformApi = {
     new URL('parts/' + deckId + '/' + encodeURIComponent(partPath), location.href).toString(),
   setFullscreen: async (on: boolean) => on,
   isFullscreen: async () => false,
-  enterPlayback: async () => undefined,
-  exitPlayback: async () => undefined,
-  onPlayState: () => noop,
+  // The shell tells the app when a show starts and ends; without that the app never leaves
+  // the preview page, so playback could not be exercised here at all.
+  enterPlayback: async () => {
+    playActive = true
+    for (const listener of playListeners) listener({ active: true })
+  },
+  exitPlayback: async () => {
+    playActive = false
+    for (const listener of playListeners) listener({ active: false })
+  },
+  onPlayState: (cb) => {
+    playListeners.push(cb)
+    return () => {
+      const index = playListeners.indexOf(cb)
+      if (index >= 0) playListeners.splice(index, 1)
+    }
+  },
   onWindowState: () => noop,
   // Progress is reported through openProgressChannel, not through these.
   onProgress: () => noop,
@@ -189,7 +206,7 @@ const browserApi: PlatformApi = {
   openLog: async () => undefined,
   revealCache: async () => undefined,
   clearCache: async () => undefined,
-  playState: () => ({ active: false, deckId: '', pageIndex: 0 }),
+  playState: () => ({ active: playActive, deckId: '', pageIndex: 0 }),
   windowState: () => ({ fullscreen: false, maximized: false }),
   progress: () => ({ deckId: '', stage: 'probe', ratio: 0, message: '' }),
   openProgress: () => ({ deckId: '', path: '', stage: 'transfer', ratio: null, message: '' }),
@@ -197,6 +214,16 @@ const browserApi: PlatformApi = {
 } as unknown as PlatformApi
 
 setPlatform(browserApi)
+
+/** Start a show through the same seam the app's own control uses. */
+export async function enterPlaybackForCheck(deckId: string, page: number): Promise<void> {
+  await browserApi.enterPlayback(deckId, page)
+}
+
+/** End it again. */
+export async function exitPlaybackForCheck(): Promise<void> {
+  await browserApi.exitPlayback()
+}
 
 /** The decks this page can open, in a fixed order so a run is reproducible. */
 export async function loadDeckIndex(): Promise<DeckEntry[]> {

@@ -24,6 +24,7 @@ declare global {
   interface Window {
     __openDeck?: (id: string) => Promise<void>
     __store?: () => { tabs: unknown[]; activeTabId: string | null }
+    __enterPlayback?: (deckId: string, page: number) => Promise<void>
   }
 }
 
@@ -35,6 +36,10 @@ void loadDeckIndex().then(async () => {
   }
   // The store itself, for a sweep that changes the page through the app's own action.
   ;(window as unknown as { __appStore?: unknown }).__appStore = useAppStore
+  // Let a check enter a show the way the app's own control does: through the platform seam,
+  // which then tells the app over the play-state event.
+  const host = await import('./app-host')
+  window.__enterPlayback = host.enterPlaybackForCheck
   window.__openDeck = async (id: string) => {
     const { fileOf } = await import('./app-host')
     const file = fileOf(id)

@@ -5,3 +5,9 @@ allowBuilds:
   electron: true
   esbuild: true
   electron-winstaller: false
+patchedDependencies:
+  '@extend-ai/react-pptx@0.6.5': patches/@extend-ai__react-pptx@0.6.5.patch
+
+# The patched dependency has to be reinstalled for the patch to apply, and a CI run or an
+# agent has no terminal to answer the prompt.
+confirmModulesPurge: false

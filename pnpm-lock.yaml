@@ -4,6 +4,9 @@ settings:
   autoInstallPeers: true
   excludeLinksFromLockfile: false
 
+patchedDependencies:
+  '@extend-ai/react-pptx@0.6.5': ab7ce38eb04892095699e8b4a3944ebfa22fa1ee1d0e614f8908f716811c055b
+
 importers:
 
   .:
@@ -13,7 +16,7 @@ importers:
         version: 0.15.5(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
       '@extend-ai/react-pptx':
         specifier: 0.6.5
-        version: 0.6.5(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
+        version: 0.6.5(patch_hash=ab7ce38eb04892095699e8b4a3944ebfa22fa1ee1d0e614f8908f716811c055b)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
       '@tauri-apps/api':
         specifier: 2.12.5
         version: 2.12.5
@@ -1693,7 +1696,7 @@ snapshots:
       react: 19.3.1
       react-dom: 19.3.1(react@19.3.1)
 
-  '@extend-ai/react-pptx@0.6.5(react-dom@19.3.1(react@19.3.1))(react@19.3.1)':
+  '@extend-ai/react-pptx@0.6.5(patch_hash=ab7ce38eb04892095699e8b4a3944ebfa22fa1ee1d0e614f8908f716811c055b)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)':
     dependencies:
       react: 19.3.1
       react-dom: 19.3.1(react@19.3.1)

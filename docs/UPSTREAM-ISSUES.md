@@ -15,6 +15,18 @@
 
 **期望**：无。这里更可能是源课件问题；仅记录以免被误判为本项目缺陷。若上游想做增强，可在 `wrap="none"` 且框宽远小于内容时提供可选裁切或告警，但默认行为不应偏离 PPT。
 
+### 已打的补丁（patches/@extend-ai__react-pptx@0.6.5.patch）
+
+上游只实现了“不换行”的一半语义：`white-space: pre` 让行盒按内容伸展，但行仍是块级、占满容器宽度，于是 CSS `text-align: center` 挪不动它，整段贴左缘向右溢出。PowerPoint 的行为是：不换行的行按自然宽度排，再按段落对齐相对**框**摆放——居中就左右等量溢出，右对齐向左溢出。
+
+补丁（两处，均在 `applyText`）：
+1. `wrap=none/nowrap` 时给文本容器加 `display:flex; flex-direction:column`，让每行可独立对齐
+2. 每行加 `width:max-content; flex:0 0 auto`，并按 `paragraph.alignment` 设 `alignSelf`（center→center，right→flex-end）
+
+实测（12月份月考评讲 第 67 页，放映态）：补丁前橙色答案「聚乙二醇融合法、灭活病毒诱导法、电融合法」整段贴左缘向右溢出、压住题干右端并被页边裁掉；补丁后该行以框中心为基准左右等量溢出，与 PowerPoint 语义一致。
+
+仍然存在（源课件本身）：答案框很窄（约 344px）而文字很长，居中溢出后仍会覆盖正文行——这是作者排版，补丁不改变 PPT 语义。
+
 ## 2 · react-docx：自绘右键菜单会拦截宿主的上下文菜单
 
 **实测（react-docx 0.15.5，`dist/index.js` `onViewerContextMenu`）**
