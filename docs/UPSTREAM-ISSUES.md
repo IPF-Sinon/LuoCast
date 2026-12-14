@@ -19,9 +19,11 @@
 
 上游只实现了“不换行”的一半语义：`white-space: pre` 让行盒按内容伸展，但行仍是块级、占满容器宽度，于是 CSS `text-align: center` 挪不动它，整段贴左缘向右溢出。PowerPoint 的行为是：不换行的行按自然宽度排，再按段落对齐相对**框**摆放——居中就左右等量溢出，右对齐向左溢出。
 
-补丁（两处，均在 `applyText`）：
-1. `wrap=none/nowrap` 时给文本容器加 `display:flex; flex-direction:column`，让每行可独立对齐
+补丁（均在 `applyText`）：
+1. `wrap=none/nowrap` 时给文本容器加 `display:flex; flex-direction:column; align-items:flex-start`——最后一项必需：flex 子项默认 stretch 会拉满宽度，把 `max-content` 抵消掉（第一版漏了它，补丁实际无效）
 2. 每行加 `width:max-content; flex:0 0 auto`，并按 `paragraph.alignment` 设 `alignSelf`（center→center，right→flex-end）
+
+实测（第1课时 第48页，预览态）：补丁前答案行被压在框宽 333px 内；补丁后为 400px / 697px，即各自的内容宽度。
 
 实测（12月份月考评讲 第 67 页，放映态）：补丁前橙色答案「聚乙二醇融合法、灭活病毒诱导法、电融合法」整段贴左缘向右溢出、压住题干右端并被页边裁掉；补丁后该行以框中心为基准左右等量溢出，与 PowerPoint 语义一致。
 
