@@ -26,10 +26,19 @@ const decks = new Map<string, DeckThumbs>()
 /** How many rendered thumbnails to keep per deck. */
 const CAPACITY = 48
 
-function bucket(width: number): number {
-  // Rendered images are keyed by a rounded width so a resize does not render every page
-  // again for a two-pixel difference.
-  return Math.max(48, Math.round(width / 16) * 16)
+/**
+ * The width to rasterise at, in device pixels.
+ *
+ * The rail asks for a CSS width. Rendering that at a pixel ratio of 1 gives an image with
+ * half the detail the screen can show on a 2x display, which is what made every thumbnail
+ * look soft. The ratio is baked into the requested width and the image is drawn back at the
+ * CSS size, so the rail is sharp without the caller having to know about DPI.
+ */
+function renderWidth(cssWidth: number): number {
+  const ratio = Math.min(3, Math.max(1, Math.round((globalThis.devicePixelRatio || 1) * 2) / 2))
+  // Rounded to a 16px bucket so a resize does not re-render every page for a two-pixel
+  // difference, and so the cache key stays stable.
+  return Math.max(48, Math.round((cssWidth * ratio) / 16) * 16)
 }
 
 function store(deck: DeckThumbs, key: number, url: string): void {
@@ -71,7 +80,7 @@ export async function slideThumbnail(
     decks.set(deckId, deck)
   }
 
-  const key = slideIndex * 4096 + bucket(width)
+  const key = slideIndex * 8192 + renderWidth(width)
   const cached = deck.cache.get(key)
   if (cached) return cached
   const inFlight = deck.pending.get(key)
@@ -81,7 +90,7 @@ export async function slideThumbnail(
     try {
       const result = await deck.renderer.renderSlide(slideIndex, {
         output: 'blob',
-        maxWidth: bucket(width),
+        maxWidth: renderWidth(width),
         pixelRatio: 1
       })
       const url = URL.createObjectURL(result.data as Blob)

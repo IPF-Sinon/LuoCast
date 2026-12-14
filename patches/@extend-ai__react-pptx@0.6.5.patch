@@ -1,19 +1,22 @@
 diff --git a/dist/index.js b/dist/index.js
-index 9b32596a8efdb40eb89bc0c28295dd85ed026dc8..b5a1082e0689495d4c712be6ad66bcbda1795532 100644
+index 9b32596a8efdb40eb89bc0c28295dd85ed026dc8..08936ad07e081626a4a13d12069d977322062303 100644
 --- a/dist/index.js
 +++ b/dist/index.js
-@@ -3841,6 +3841,10 @@ function applyText(container, paragraphs, options = {}) {
+@@ -3841,6 +3841,13 @@ function applyText(container, paragraphs, options = {}) {
    const counters = /* @__PURE__ */ new Map();
    const wraps = !/^(?:none|nowrap)$/i.test(options.textWrap ?? "square");
    container.style.whiteSpace = wraps ? "pre-wrap" : "pre";
 +  if (!wraps) {
 +    container.style.display = "flex";
 +    container.style.flexDirection = "column";
++    // Without this a flex item stretches to the container's width, which would undo the
++    // max-content width below and pin the line back to the frame's edge.
++    container.style.alignItems = "flex-start";
 +  }
    container.style.overflowWrap = "normal";
    for (const [paragraphIndex, paragraph] of paragraphs.entries()) {
      const line = document.createElement("div");
-@@ -3916,6 +3920,12 @@ function applyText(container, paragraphs, options = {}) {
+@@ -3916,6 +3923,12 @@ function applyText(container, paragraphs, options = {}) {
          sourceOffset += run.text.length;
        }
      }
