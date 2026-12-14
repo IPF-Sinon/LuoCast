@@ -27,6 +27,12 @@
 
 仍然存在（源课件本身）：答案框很窄（约 344px）而文字很长，居中溢出后仍会覆盖正文行——这是作者排版，补丁不改变 PPT 语义。
 
+数值复核（第 67 页，预览态，舞台 1066px）：
+- 「聚乙二醇融合法、灭活病毒诱导法、电融合法」lineW=622，leftOver=-344，rightOver=-100，alignSelf=center
+- 「抗体检测」lineW=124，leftOver=-834，rightOver=-108，alignSelf=center
+两行都以框中心对齐、向两侧溢出；补丁前左侧恒为 0，全部向右。
+回归检查：12月份月考评讲 第 26 页（表格）补丁后与补丁前一致，表头未截断、单元格文字在格内——补丁只影响 `wrap=none` 的框。
+
 ## 2 · react-docx：自绘右键菜单会拦截宿主的上下文菜单
 
 **实测（react-docx 0.15.5，`dist/index.js` `onViewerContextMenu`）**
