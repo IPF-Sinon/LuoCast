@@ -17,23 +17,23 @@
 
 ### 已打的补丁（patches/@extend-ai__react-pptx@0.6.5.patch）
 
-上游只实现了“不换行”的一半语义：`white-space: pre` 让行盒按内容伸展，但行仍是块级、占满容器宽度，于是 CSS `text-align: center` 挪不动它，整段贴左缘向右溢出。PowerPoint 的行为是：不换行的行按自然宽度排，再按段落对齐相对**框**摆放——居中就左右等量溢出，右对齐向左溢出。
+上游 renderer 原先对 spAutoFit 只让形状增高、宽度仍固定；近满页正文框因此提前换行，窄答案框也无法扩到答案文字宽度。PowerPoint/WPS 的目标行为是形状随文本双向扩展。另一个 wrap=none 的行对齐缺陷仍由本补丁一并处理。
 
-补丁（均在 `applyText`）：
-1. `wrap=none/nowrap` 时给文本容器加 `display:flex; flex-direction:column; align-items:flex-start`——最后一项必需：flex 子项默认 stretch 会拉满宽度，把 `max-content` 抵消掉（第一版漏了它，补丁实际无效）
-2. 每行加 `width:max-content; flex:0 0 auto`，并按 `paragraph.alignment` 设 `alignSelf`（center→center，right→flex-end）
+补丁内容（react-pptx dist/index.js）：
+1. spAutoFit：形状 width=max-content，minWidth 保留源框宽度；maxWidth 为父 slide/group 坐标系内从形状 x 到右边界的剩余百分比。textBody 与 textContent 设 max-content，并各自受 100% 上限约束。
+2. wrap=none/nowrap：flex 列容器加 align-items:flex-start；行使用 max-content，自身按段落 center/right 对齐。
 
-实测（第1课时 第48页，预览态）：补丁前答案行被压在框宽 333px 内；补丁后为 400px / 697px，即各自的内容宽度。
+实测（第1课时 第48页，Browserless 真实应用）：源正文框宽约 1199px，右侧剩余约 46px；修复后扩展到约 1037px，第二行容纳“检测”，正文从 5 行变为 WPS 截图中的 4 行。答案框坐标与两条填空线对应，答案文字均在该页 PPTX XML 中。
 
-实测（12月份月考评讲 第 67 页，放映态）：补丁前橙色答案「聚乙二醇融合法、灭活病毒诱导法、电融合法」整段贴左缘向右溢出、压住题干右端并被页边裁掉；补丁后该行以框中心为基准左右等量溢出，与 PowerPoint 语义一致。
+回归实测：月考第26页表格补丁前后截图相同，表头和单元格布局保持不变。月考第66页的 spAutoFit 长答案会按定义扩展到可用页宽，可能与正文区域重叠；需要用 WPS 实机对照检查，不按课件名或页码特判。
 
-仍然存在（源课件本身）：答案框很窄（约 344px）而文字很长，居中溢出后仍会覆盖正文行——这是作者排版，补丁不改变 PPT 语义。
+150% 行距继承也曾被独立审查指出存在 1.15 倍系数差异；当前未更改此全局换算，以避免扩大改动范围。若 Windows 实机仍与 WPS 有纵向差异，再单独比较后处理。
 
-数值复核（第 67 页，预览态，舞台 1066px）：
-- 「聚乙二醇融合法、灭活病毒诱导法、电融合法」lineW=622，leftOver=-344，rightOver=-100，alignSelf=center
-- 「抗体检测」lineW=124，leftOver=-834，rightOver=-108，alignSelf=center
-两行都以框中心对齐、向两侧溢出；补丁前左侧恒为 0，全部向右。
-回归检查：12月份月考评讲 第 26 页（表格）补丁后与补丁前一致，表头未截断、单元格文字在格内——补丁只影响 `wrap=none` 的框。
+月考第66页仍存在源码答案较长、画面中与题干相交的风险；本次未对该页做 WPS 实机对照，不能将其判为上游或源课件缺陷。补丁按通用 spAutoFit 语义实现，不按文件名或页码特判。
+
+回归实测：月考第26页表格补丁前后截图相同，表头和单元格布局保持不变。
+
+高 DPI 缩略图属于洛映侧修复：在 thumbnails.ts 按 devicePixelRatio 请求栅格尺寸；2x Browserless 中 CSS 149px 缩略图自然宽度实测 304px。
 
 ## 2 · react-docx：自绘右键菜单会拦截宿主的上下文菜单
 

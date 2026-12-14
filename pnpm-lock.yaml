@@ -5,7 +5,7 @@ settings:
   excludeLinksFromLockfile: false
 
 patchedDependencies:
-  '@extend-ai/react-pptx@0.6.5': 9197b98519df7b9b4192bc1cab0441bbba64d48de5b751ccba9bc2b0ffc33019
+  '@extend-ai/react-pptx@0.6.5': 16acae818b3993303efa658a3545165de7a06eaa49ad72f0adef4063f63802da
 
 importers:
 
@@ -16,7 +16,7 @@ importers:
         version: 0.15.5(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
       '@extend-ai/react-pptx':
         specifier: 0.6.5
-        version: 0.6.5(patch_hash=9197b98519df7b9b4192bc1cab0441bbba64d48de5b751ccba9bc2b0ffc33019)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
+        version: 0.6.5(patch_hash=16acae818b3993303efa658a3545165de7a06eaa49ad72f0adef4063f63802da)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
       '@tauri-apps/api':
         specifier: 2.12.5
         version: 2.12.5
@@ -1696,7 +1696,7 @@ snapshots:
       react: 19.3.1
       react-dom: 19.3.1(react@19.3.1)
 
-  '@extend-ai/react-pptx@0.6.5(patch_hash=9197b98519df7b9b4192bc1cab0441bbba64d48de5b751ccba9bc2b0ffc33019)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)':
+  '@extend-ai/react-pptx@0.6.5(patch_hash=16acae818b3993303efa658a3545165de7a06eaa49ad72f0adef4063f63802da)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)':
     dependencies:
       react: 19.3.1
       react-dom: 19.3.1(react@19.3.1)
