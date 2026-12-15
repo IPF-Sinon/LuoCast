@@ -319,10 +319,11 @@ jobs:
           # The portable build uses its own bundle identifier so the single-instance mutex
           # cannot collide with the install build: sharing it meant launching the portable exe
           # while the install version was running handed the file to that instance and exited.
-          # Passed inline rather than as a file, because --config resolves relative to the
-          # directory the tauri CLI runs in, which is not where src-tauri lives.
+          # A file passed by absolute path: PowerShell strips the quotes out of an inline JSON
+          # string when it hands it to a native command, which tauri then rejects, and a
+          # relative --config resolves against wherever the CLI runs rather than the repo.
           # Its data root is still LuoCastData beside the executable (paths.rs).
-          $portableConfig = '{"identifier":"com.ipf.sinon.pptplayer.portable"}'
+          $portableConfig = Join-Path $PWD 'src-tauri/tauri.portable.conf.json'
           pnpm exec tauri build --bundles nsis --features portable --config $portableConfig 2>&1 | Tee-Object -FilePath tauri-portable.log
           if ($LASTEXITCODE -ne 0) {
             Get-Content tauri-portable.log -Tail 80
