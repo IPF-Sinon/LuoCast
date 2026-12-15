@@ -23,7 +23,9 @@ describe('the whiteboard unrolls visibly', () => {
   it('starts rolled up and ends fully open', () => {
     const frames = css.slice(css.indexOf('@keyframes board-unroll'))
     expect(frames).toContain('inset(0 0 100% 0)')
-    expect(frames).toContain('inset(0 0 0 0)')
+    // Fully open means "not clipped at all": the inset goes negative so the paper's own
+    // drop shadow is not cut off at the border box.
+    expect(frames).toContain('inset(-48px -48px -48px -48px)')
     // No fill mode: a filling animation would own clip-path after it ends and the roll-up
     // transition could not interpolate away from it.
     expect(block('.whiteboard')).toMatch(/animation:\s*board-unroll[^;]*;/)
@@ -47,6 +49,6 @@ describe('the whiteboard unrolls visibly', () => {
   it('shows the board whole when the system asks for reduced motion', () => {
     const reduce = css.slice(css.indexOf('@media (prefers-reduced-motion: reduce)'))
     expect(reduce).toContain('animation: none')
-    expect(reduce).toMatch(/\.whiteboard\[data-closing='true'\][\s\S]{0,120}clip-path: inset\(0 0 0 0\)/)
+    expect(reduce).toMatch(/\.whiteboard\[data-closing='true'\][\s\S]{0,160}clip-path: inset\(-48px/)
   })
 })

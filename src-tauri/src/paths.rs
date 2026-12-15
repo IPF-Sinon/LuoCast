@@ -86,8 +86,8 @@ pub fn webview_data_dir() -> Option<PathBuf> {
 
 /// The platform app-data folder the install build uses, computed without an app handle.
 ///
-/// Needed before Tauri exists, both to decide the portable layout and to look for an older
-/// install settings when a portable launch is the first one.
+/// Needed before Tauri exists, to decide where an install build keeps its data. A portable
+/// build never reads it.
 pub fn install_app_data_dir() -> Option<PathBuf> {
     dirs::data_dir().map(|dir| dir.join(APP_IDENTIFIER))
 }

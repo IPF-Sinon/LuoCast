@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 
-/** Matches .whiteboard's height transition in reader.css. */
+/** Matches .whiteboard's clip-path transition in reader.css (the roll is a reveal, not a resize). */
 export const BOARD_ANIMATION_MS = 220
 
 export interface BoardVisibility {

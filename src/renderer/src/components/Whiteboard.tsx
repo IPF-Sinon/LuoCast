@@ -415,6 +415,9 @@ export function Whiteboard({
   }
 
   const onDown = (event: ReactPointerEvent<HTMLCanvasElement>): void => {
+    // Only the primary button draws, matching the slide's ink layer: a right press is not a
+    // request to put a mark on the board.
+    if (event.button !== 0) return
     const pointerId = event.pointerId
     const palm = isPalmContact(event, palmThreshold)
     // While a palm owns the surface every other contact is ignored, so the fingertips of

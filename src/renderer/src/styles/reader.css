@@ -46,7 +46,9 @@
   /* Unroll from the top edge without changing the canvas size. Animating height would
      resize the drawing surface every frame, so the ink is repainted mid-gesture and the
      motion is not what the presenter sees. clip-path reveals the same final layout. */
-  clip-path: inset(0 0 0 0);
+  /* Expanded past the border box on purpose: a clip at exactly 0 clips the paper's and the
+     roll bar's own drop shadows, which are part of how the blind reads as hanging. */
+  clip-path: inset(-48px -48px -48px -48px);
   /* Runs once, when the blind is mounted: it unrolls from the top edge.
      No fill mode: a filling animation keeps owning clip-path after it ends, and a
      transition cannot interpolate away from an animated value — the roll-up then jumped
@@ -61,7 +63,7 @@
     clip-path: inset(0 0 100% 0);
   }
   to {
-    clip-path: inset(0 0 0 0);
+    clip-path: inset(-48px -48px -48px -48px);
   }
 }
 
@@ -164,7 +166,7 @@
   }
   /* With no motion the blind must appear and vanish whole, never stay clipped. */
   .whiteboard[data-closing='true'] {
-    clip-path: inset(0 0 0 0);
+    clip-path: inset(-48px -48px -48px -48px);
   }
 }
 

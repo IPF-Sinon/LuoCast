@@ -1334,7 +1334,11 @@ export default function PreviewPage({ active = true }: { active?: boolean }) {
                 pageIndex={pageIndex}
                 onSelectSheet={(index) => useAppStore.getState().setPage(tab.tabId, index)}
                 fit
-                strokes={tab.ink.find((page) => page.pageIndex === pageIndex)?.strokes ?? []}
+                strokes={
+                  tab.decorations?.ink === false
+                    ? []
+                    : tab.ink.find((page) => page.pageIndex === pageIndex)?.strokes ?? []
+                }
                 drawing={false}
                 tool="pen"
                 color="#ef4444"
@@ -1367,7 +1371,11 @@ export default function PreviewPage({ active = true }: { active?: boolean }) {
                     annotations survive leaving the show. */}
                 <PreviewInk
                   ratio={stageRatio}
-                  strokes={tab.decorations?.ink === false ? [] : tab.ink.find((page) => page.pageIndex === pageIndex)?.strokes ?? []}
+                  strokes={
+                    tab.decorations?.ink === false
+                      ? []
+                      : tab.ink.find((page) => page.pageIndex === pageIndex)?.strokes ?? []
+                  }
                 />
               </div>
             ) : tab.pdfDoc ? (
