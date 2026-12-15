@@ -1337,8 +1337,9 @@ export default function PlaybackPage() {
               onSelectSheet={(sheetIndex) =>
                 activeTabId && useAppStore.getState().setPage(activeTabId, sheetIndex)
               }
-              strokes={tab?.ink.find((page) => page.pageIndex === index)?.strokes ?? []}
-              drawing={tool === 'pen' || tool === 'eraser'}
+              // The column's own sheet page follows the same decoration switch as the rest.
+              strokes={decorations?.ink === false ? [] : tab?.ink.find((page) => page.pageIndex === index)?.strokes ?? []}
+              drawing={(tool === 'pen' || tool === 'eraser') && decorations?.ink !== false}
               tool={tool === 'eraser' ? 'eraser' : 'pen'}
               color={penColor}
               widthPx={penWidth}

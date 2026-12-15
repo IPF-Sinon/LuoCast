@@ -60,6 +60,17 @@ describe('the decorations submenu', () => {
     expect(preview).not.toMatch(/setDecorationVisibility[\s\S]{0,80}setSettings/)
   })
 
+  it('stays reachable by pointer, not only by keyboard', () => {
+    // The panel is fixed-positioned outside its parent, so the pointer crosses a few pixels
+    // that belong to neither. Closing on the first mouseleave unmounted the panel on the way
+    // to it, and the submenu could only be opened with the keyboard.
+    expect(submenu).toContain('onMouseLeave={hideSoon}')
+    expect(submenu).toContain('onMouseEnter={cancelHide}')
+    expect(submenu).toMatch(/hideTimer\.current = window\.setTimeout/)
+    // Flush against the item: a gap is the space that swallowed the pointer.
+    expect(submenu).not.toContain('rect.right + 4')
+  })
+
   it('keeps checkbox clicks from closing the menu', () => {
     // The submenu stops the click from reaching the backdrop; only share items close it.
     expect(submenu).toContain('onClick={(event) => event.stopPropagation()}')

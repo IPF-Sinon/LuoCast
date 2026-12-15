@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import type { ReactNode } from 'react'
 
 interface ContextSubmenuProps {
@@ -26,13 +26,40 @@ export function ContextSubmenu({
   const [pos, setPos] = useState<{ left: number; top: number } | null>(null)
   const itemRef = useRef<HTMLButtonElement | null>(null)
   const panelRef = useRef<HTMLDivElement | null>(null)
+  /**
+   * Hiding waits a moment.
+   *
+   * The panel is positioned outside its parent (so the parent's overflow cannot clip it),
+   * which means the pointer crosses a few pixels that belong to neither. Closing on the
+   * first mouseleave unmounted the panel on the way to it, so the submenu could only be
+   * reached by keyboard. A short grace period is cancelled the moment the pointer arrives.
+   */
+  const hideTimer = useRef<number | null>(null)
+
+  const cancelHide = useCallback((): void => {
+    if (hideTimer.current !== null) {
+      window.clearTimeout(hideTimer.current)
+      hideTimer.current = null
+    }
+  }, [])
+
+  useEffect(() => cancelHide, [cancelHide])
 
   const show = (): void => {
-    if (!disabled) setOpen(true)
+    if (disabled) return
+    cancelHide()
+    setOpen(true)
   }
   const hide = (): void => {
     setOpen(false)
     setPos(null)
+  }
+  const hideSoon = (): void => {
+    cancelHide()
+    hideTimer.current = window.setTimeout(() => {
+      hideTimer.current = null
+      hide()
+    }, 180)
   }
 
   useEffect(() => {
@@ -57,8 +84,9 @@ export function ContextSubmenu({
     const rect = item.getBoundingClientRect()
     const width = panel.offsetWidth || 170
     const height = panel.offsetHeight || 150
-    let left = rect.right + 4
-    if (left + width > window.innerWidth - 8) left = rect.left - width - 4
+    // Flush against the item, not 4px away: the panel has to be reachable by pointer.
+    let left = rect.right
+    if (left + width > window.innerWidth - 8) left = rect.left - width
     left = Math.max(8, Math.min(left, window.innerWidth - width - 8))
     let top = rect.top
     if (top + height > window.innerHeight - 8) top = window.innerHeight - height - 8
@@ -67,7 +95,7 @@ export function ContextSubmenu({
   }, [open])
 
   return (
-    <div className="stage-menu-item" onMouseEnter={show} onMouseLeave={hide}>
+    <div className="stage-menu-item" onMouseEnter={show} onMouseLeave={hideSoon}>
       <button
         ref={itemRef}
         type="button"
@@ -109,6 +137,8 @@ export function ContextSubmenu({
             visibility: pos ? 'visible' : 'hidden'
           }}
           onClick={(event) => event.stopPropagation()}
+          onMouseEnter={cancelHide}
+          onMouseLeave={hideSoon}
         >
           {children}
         </div>
