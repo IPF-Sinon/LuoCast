@@ -678,6 +678,13 @@ export function InlineReader({
             })
             return
           }
+          // With ink hidden, clearing would delete strokes the reader cannot see. The clear
+          // is recorded and therefore undoable, but a delete of invisible content is still
+          // a surprise: ask for the ink to be shown first.
+          if (decorations.ink === false) {
+            showReaderNotice('批注已隐藏，先勾选“显示修饰 → 批注”再清除。')
+            return
+          }
           // Recorded, so clearing the page is not a one-way door either.
           pagePast.current.push(tab.ink)
           // A page with no entry yet is created rather than skipped: mapping over tab.ink

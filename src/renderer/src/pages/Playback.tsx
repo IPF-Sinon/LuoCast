@@ -884,12 +884,18 @@ export default function PlaybackPage() {
   const clearInk = useCallback((): void => {
     const current = useAppStore.getState().tabs.find((t) => t.tabId === activeTabId)
     if (!current) return
+    // Hidden ink is still the reader's work. Clearing it while it is invisible deletes
+    // content the presenter cannot see, so the switch has to be turned back on first.
+    if (decorations?.ink === false) {
+      showToast('批注已隐藏，先勾选“显示修饰 → 批注”再清除')
+      return
+    }
     // Clearing is recorded as a change, so one undo brings every stroke back.
     pushOp(pageIndex, { kind: 'ink', before: toSnapshot(rawStrokes), after: [] })
     const nextPages = current.ink.map((p) => (p.pageIndex === pageIndex ? { ...p, strokes: [] } : p))
     persistInk(nextPages)
     setInkDirty(true)
-  }, [activeTabId, pageIndex, persistInk, rawStrokes, pushOp])
+  }, [activeTabId, pageIndex, persistInk, rawStrokes, pushOp, decorations?.ink, showToast])
 
   /** This page's transforms, for the slide view. The version is the change signal. */
   const currentTransforms = useMemo(

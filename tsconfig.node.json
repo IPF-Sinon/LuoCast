@@ -82,6 +82,8 @@
     "tests/unit/board-visibility.test.ts",
     "tests/unit/decorations.test.ts",
     "tests/unit/menu-share-submenu.test.ts",
-    "tests/unit/board-animation.test.ts"
+    "tests/unit/board-animation.test.ts",
+    "tests/unit/ink-primary-button.test.ts",
+    "tests/unit/decoration-clear-guard.test.ts"
   ]
 }
