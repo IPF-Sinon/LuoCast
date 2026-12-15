@@ -91,3 +91,21 @@ Lite 与 Full 的差别只在 `bundle.resources`：Full 通过 `tauri.full.conf.
 
 打包前 `scripts/set-variant.mjs` 把 variant 写进 `resources/engine.json`，否则本地打 lite 会
 带着「full」的元数据。
+
+## 数据目录与便携版
+
+安装版的数据在平台应用数据目录（`com.ipf.sinon.pptplayer`）；便携版只在可执行文件旁的
+`LuoCastData` 里读写。两者不共享任何内容：便携版首次启动不会从安装版复制设置或批注，
+目录无法确定或不可写时报告错误，而不是回退到用户目录。
+
+WebView2 自己的 profile（localStorage、缓存）同样属于数据：主窗口在 setup 里用
+`WebviewWindowBuilder::data_directory` 建到便携目录下的 `webview`，所以 `tauri.conf.json`
+的 main 窗口是 `"create": false`。便携包使用独立的 bundle identifier，单实例互斥量因此
+不会把便携版的文件转交给正在运行的安装版。
+
+## 显示修饰
+
+`TabItem.decorations` 是每个标签页的 `{ ink, move, scale }`，只存在于会话内，不写入设置或
+批注文件。预览、放映、单列阅读与分享导出都经 `lib/decorations.ts` 取可见内容：隐藏批注只是
+不画洛映自己的笔迹（源课件的文字、图片、动画不受影响），隐藏移动/缩放显示原始位置与尺寸，
+原始数据一律不改，重新勾选即恢复。隐藏批注时拒绝「清除」，因为那会删掉看不见的内容。
