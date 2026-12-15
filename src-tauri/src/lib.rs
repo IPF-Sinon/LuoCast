@@ -199,13 +199,26 @@ pub fn run() {
         .setup(move |app| {
             log::init(app.handle());
 
-            // The window is declared in tauri.conf.json, so it already exists here.
-            // Building a second one with the same label made setup fail with
-            // WebviewLabelAlreadyExists, and because release builds abort on panic and
-            // hide the console, that surfaced as the app silently never appearing.
-            let window = app
-                .get_webview_window("main")
-                .ok_or_else(|| "the main window declared in tauri.conf.json is missing")?;
+            // The main window is declared with "create": false so it is built here instead
+            // of by the runtime. That is what lets a portable build point WebView2's own
+            // profile (localStorage, cache) at LuoCastData beside the executable; without
+            // it WebView2 would keep that data under the install profile.
+            let window = {
+                let config = app
+                    .config()
+                    .app
+                    .windows
+                    .iter()
+                    .find(|w| w.label == "main")
+                    .cloned()
+                    .ok_or("the main window declared in tauri.conf.json is missing")?;
+                let mut builder = tauri::WebviewWindowBuilder::from_config(app.handle(), &config)?;
+                if let Some(dir) = paths::webview_data_dir() {
+                    let _ = std::fs::create_dir_all(&dir);
+                    builder = builder.data_directory(dir);
+                }
+                builder.build()?
+            };
 
             // Put the window back before it is shown, so it never appears in one place and
             // then jumps to another.

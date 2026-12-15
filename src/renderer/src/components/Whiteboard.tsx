@@ -185,12 +185,14 @@ export function Whiteboard({
    * dragged from there.
    */
   const [height, setHeight] = useState(() => initialBoardHeight())
-  /** False on the first frame: the blind starts at zero and unrolls to its height. */
-  const [entered, setEntered] = useState(false)
-  useEffect(() => {
-    const id = requestAnimationFrame(() => setEntered(true))
-    return () => cancelAnimationFrame(id)
-  }, [])
+  /*
+   * The unroll is a CSS animation on mount, not a transition from a state flag.
+   *
+   * A transition needs the clipped value to be painted first, and a single
+   * requestAnimationFrame can run before that paint: the blind then appeared fully open with
+   * no motion at all, which is exactly what was reported. An animation declared on the
+   * element starts with the element, so the first painted frame is the rolled-up one.
+   */
   /** The window height the clamp is measured against, kept current for the drag. */
   const [viewport, setViewport] = useState(() => (typeof window === 'undefined' ? 0 : window.innerHeight))
 
@@ -539,7 +541,7 @@ export function Whiteboard({
         className="whiteboard"
         data-testid="whiteboard"
         data-closing={closing ? 'true' : undefined}
-        style={{ height: entered ? height : 0 }}
+        style={{ height }}
       >
         <div className="whiteboard-paper">
           <canvas

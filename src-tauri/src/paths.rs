@@ -18,8 +18,8 @@ pub const PORTABLE_DIR_NAME: &str = "LuoCastData";
 
 /// The app identifier the platform app-data directory is built from.
 ///
-/// Must match "identifier" in tauri.conf.json: it is what app_data_dir resolves to, and what
-/// the migration reads from when a portable build is launched after an install.
+/// Must match "identifier" in tauri.conf.json: it is what app_data_dir resolves to for the
+/// install build. The portable build never reads it.
 pub const APP_IDENTIFIER: &str = "com.ipf.sinon.pptplayer";
 
 /// Whether this binary is the portable build.
@@ -49,9 +49,39 @@ pub fn data_root(app: &AppHandle) -> PathBuf {
     if let Some(path) = RESOLVED_ROOT.lock().ok().and_then(|slot| slot.clone()) {
         return path;
     }
+    if portable_build() {
+        // A portable build must never fall back to the install profile. If the exe folder is
+        // unknown there is no valid portable root; return an empty path so writes fail loudly
+        // instead of leaking into the user's install data.
+        return exe_dir().map(|dir| dir.join(PORTABLE_DIR_NAME)).unwrap_or_default();
+    }
     app.path()
         .app_data_dir()
         .unwrap_or_else(|_| std::env::temp_dir().join("ppt-player"))
+}
+
+/// The folder containing this executable, or None when the OS cannot say.
+pub fn exe_dir() -> Option<PathBuf> {
+    std::env::current_exe()
+        .ok()
+        .and_then(|exe| exe.parent().map(Path::to_path_buf))
+}
+
+/// Where the portable build keeps WebView2's profile (localStorage, cache, etc).
+///
+/// None for the install build, which keeps Tauri's normal local-data profile. A portable
+/// build stores it beside the executable with the rest of its data, so the two builds never
+/// share a WebView profile.
+pub fn webview_data_dir() -> Option<PathBuf> {
+    if !portable_build() {
+        return None;
+    }
+    let root = RESOLVED_ROOT
+        .lock()
+        .ok()
+        .and_then(|slot| slot.clone())
+        .or_else(|| exe_dir().map(|dir| dir.join(PORTABLE_DIR_NAME)))?;
+    Some(root.join("webview"))
 }
 
 /// The platform app-data folder the install build uses, computed without an app handle.
@@ -96,65 +126,6 @@ pub fn choose_data_root(
     })
 }
 
-/// What a migration copied.
-#[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
-pub struct MigrationReport {
-    pub copied: u32,
-    pub skipped: u32,
-}
-
-/// Copy a previous install settings and annotations into a fresh portable data folder.
-///
-/// Only config is carried over. The cache is rebuilt from the files it was derived from, and
-/// copying a folder of rendered PNGs would make the first portable launch wait for no reason;
-/// work is scratch space by definition. The target wins on a name collision, because the
-/// portable folder is the newer statement of intent, and the legacy folder is never deleted:
-/// the install build may still be in use.
-pub fn migrate_legacy_config(legacy_root: &Path, target_root: &Path) -> MigrationReport {
-    let mut report = MigrationReport::default();
-    let source = legacy_root.join("config");
-    if !source.is_dir() {
-        return report;
-    }
-    copy_tree_missing(&source, &target_root.join("config"), &mut report, 0);
-    report
-}
-
-/// Recursively copy files that do not already exist in the target.
-fn copy_tree_missing(from: &Path, to: &Path, report: &mut MigrationReport, depth: u32) {
-    // A guard rather than a promise: the config folder is two levels deep today, and this
-    // stops a symlink loop from turning the copy into an infinite walk.
-    if depth > 8 {
-        return;
-    }
-    let Ok(entries) = std::fs::read_dir(from) else {
-        return;
-    };
-    let _ = std::fs::create_dir_all(to);
-    for entry in entries.flatten() {
-        // The log belongs to this machine, not the user: carrying it over would make the new
-        // install log open with another installation history.
-        if entry.file_name() == "ppt-player.log" {
-            continue;
-        }
-        let path = entry.path();
-        let dest = to.join(entry.file_name());
-        match entry.file_type() {
-            Ok(kind) if kind.is_dir() => copy_tree_missing(&path, &dest, report, depth + 1),
-            Ok(kind) if kind.is_file() => {
-                if dest.exists() {
-                    report.skipped += 1;
-                } else if std::fs::copy(&path, &dest).is_ok() {
-                    report.copied += 1;
-                } else {
-                    report.skipped += 1;
-                }
-            }
-            _ => {}
-        }
-    }
-}
-
 /// Whether a folder can be written to, creating it first if it does not exist.
 ///
 /// A probe file rather than a permission bit: on Windows a read-only attribute, a full disk and
@@ -175,7 +146,7 @@ fn is_writable(dir: &Path) -> bool {
 /// decision made here. A folder that cannot be written gets an explicit error state and is
 /// still the resolved root: writes then fail where the user can see them, instead of landing
 /// silently in a temp directory nobody will ever look at.
-pub fn prepare_data_root(choice: &DataRootChoice, legacy_root: &Path) -> DataRootInfo {
+pub fn prepare_data_root(choice: &DataRootChoice) -> DataRootInfo {
     let created = !choice.path.is_dir();
     let mut error = None;
     if let Err(err) = std::fs::create_dir_all(&choice.path) {
@@ -194,26 +165,13 @@ pub fn prepare_data_root(choice: &DataRootChoice, legacy_root: &Path) -> DataRoo
             choice.path.display()
         ));
     }
-    // Only the first portable launch migrates: after that the folder is the user own, and
-    // re-copying from an install that may still be in daily use would resurrect old settings.
-    let mut migrated = false;
-    if choice.mode == DataMode::Portable && error.is_none() && created {
-        let report = migrate_legacy_config(legacy_root, &choice.path);
-        migrated = report.copied > 0;
-        if report.copied > 0 || report.skipped > 0 {
-            crate::logln!(
-                "[paths] migrated config from {}: {} copied, {} skipped",
-                legacy_root.display(),
-                report.copied,
-                report.skipped
-            );
-        }
-    }
+    // A portable build never imports the install build's settings or annotations: the two
+    // profiles are deliberately isolated, and an existing LuoCastData is left untouched.
     let info = DataRootInfo {
         mode: choice.mode,
         path: choice.path.to_string_lossy().to_string(),
         created,
-        migrated,
+        migrated: false,
         error,
     };
     if let Ok(mut slot) = RESOLVED_ROOT.lock() {
@@ -230,23 +188,43 @@ pub fn prepare_data_root(choice: &DataRootChoice, legacy_root: &Path) -> DataRoo
 /// Called from lib.rs before the logger is pointed at a file and before settings are loaded.
 pub fn prepare_for_launch() -> DataRootInfo {
     let portable = portable_build();
-    let legacy = install_app_data_dir().unwrap_or_else(|| std::env::temp_dir().join("ppt-player"));
-    let exe_dir = std::env::current_exe()
-        .ok()
-        .and_then(|exe| exe.parent().map(Path::to_path_buf));
-    match choose_data_root(portable, exe_dir.as_deref(), &legacy) {
-        Ok(choice) => prepare_data_root(&choice, &legacy),
-        Err(message) => {
-            // No way to locate the executable: keep a defined folder so the settings sheet
-            // can show where things would go, but carry the error so the UI states the
-            // problem instead of presenting a working portable build.
-            let choice = DataRootChoice {
-                mode: DataMode::Portable,
-                path: legacy.join(PORTABLE_DIR_NAME),
-            };
-            let mut info = prepare_data_root(&choice, &legacy);
-            info.error = Some(message);
-            info
+    let exe_dir = exe_dir();
+    if portable {
+        match choose_data_root(true, exe_dir.as_deref(), Path::new("")) {
+            Ok(choice) => prepare_data_root(&choice),
+            Err(message) => {
+                // Never fall back to the install profile: a portable launch that cannot find
+                // its own folder must say so and stay inert.
+                let info = DataRootInfo {
+                    mode: DataMode::Portable,
+                    path: String::new(),
+                    created: false,
+                    migrated: false,
+                    error: Some(message),
+                };
+                if let Ok(mut slot) = RESOLVED_INFO.lock() {
+                    *slot = Some(info.clone());
+                }
+                info
+            }
+        }
+    } else {
+        let legacy = install_app_data_dir().unwrap_or_else(|| std::env::temp_dir().join("ppt-player"));
+        match choose_data_root(false, exe_dir.as_deref(), &legacy) {
+            Ok(choice) => prepare_data_root(&choice),
+            Err(message) => {
+                let info = DataRootInfo {
+                    mode: DataMode::Install,
+                    path: String::new(),
+                    created: false,
+                    migrated: false,
+                    error: Some(message),
+                };
+                if let Ok(mut slot) = RESOLVED_INFO.lock() {
+                    *slot = Some(info.clone());
+                }
+                info
+            }
         }
     }
 }
@@ -257,7 +235,7 @@ pub fn data_root_info(app: &AppHandle) -> DataRootInfo {
         return info;
     }
     DataRootInfo {
-        mode: DataMode::Install,
+        mode: if portable_build() { DataMode::Portable } else { DataMode::Install },
         path: data_root(app).to_string_lossy().to_string(),
         created: false,
         migrated: false,
@@ -373,59 +351,50 @@ mod tests {
             mode: crate::types::DataMode::Portable,
             path: blocked.clone(),
         };
-        let info = prepare_data_root(&choice, dir.path());
+        let info = prepare_data_root(&choice);
         assert!(info.error.is_some(), "an unusable folder must report an error");
         assert_eq!(info.mode, crate::types::DataMode::Portable);
         assert_eq!(info.path, blocked.to_string_lossy().to_string());
     }
 
     #[test]
-    fn migration_copies_settings_and_ink_but_never_cache_or_work() {
-        // The rules that stop a portable launch from dragging a folder of rendered PNGs
-        // along, and from overwriting what the portable folder already holds.
+    fn a_fresh_portable_root_does_not_copy_an_install_profile() {
+        // A portable launch starts empty. The install profile may hold settings and ink, but
+        // it must not be read or copied into LuoCastData.
         let root = tempfile::tempdir().unwrap();
-        let legacy = root.path().join("legacy");
-        let target = root.path().join("portable");
+        let install = root.path().join("install");
+        let exe_dir = root.path().join("usb");
+        std::fs::create_dir_all(install.join("config").join("ink")).unwrap();
+        std::fs::write(install.join("config").join("settings.json"), b"install-sentinel").unwrap();
+        std::fs::write(install.join("config").join("ink").join("deck.json"), b"install-ink").unwrap();
+        std::fs::create_dir_all(&exe_dir).unwrap();
 
-        std::fs::create_dir_all(legacy.join("config").join("ink")).unwrap();
-        std::fs::write(legacy.join("config").join("settings.json"), b"old").unwrap();
-        std::fs::write(legacy.join("config").join("ink").join("deck1.json"), b"strokes").unwrap();
-        std::fs::write(legacy.join("config").join("ppt-player.log"), b"log").unwrap();
-        std::fs::create_dir_all(legacy.join("cache")).unwrap();
-        std::fs::write(legacy.join("cache").join("page.png"), b"png").unwrap();
-        std::fs::create_dir_all(legacy.join("work")).unwrap();
-        std::fs::write(legacy.join("work").join("scratch"), b"tmp").unwrap();
-
-        // The target already has its own settings: the target wins on a collision.
-        std::fs::create_dir_all(target.join("config")).unwrap();
-        std::fs::write(target.join("config").join("settings.json"), b"new").unwrap();
-
-        let report = migrate_legacy_config(&legacy, &target);
-        assert!(report.copied >= 1);
-        assert!(report.skipped >= 1);
-
-        // Target settings are untouched; the ink that was missing is copied in.
-        assert_eq!(std::fs::read(target.join("config").join("settings.json")).unwrap(), b"new");
+        let choice = choose_data_root(true, Some(&exe_dir), &install).unwrap();
+        let info = prepare_data_root(&choice);
+        assert_eq!(info.mode, crate::types::DataMode::Portable);
+        assert_eq!(info.path, exe_dir.join(PORTABLE_DIR_NAME).to_string_lossy());
+        assert!(!info.migrated);
+        assert!(!exe_dir.join(PORTABLE_DIR_NAME).join("config").join("settings.json").exists());
+        assert!(!exe_dir.join(PORTABLE_DIR_NAME).join("config").join("ink").exists());
         assert_eq!(
-            std::fs::read(target.join("config").join("ink").join("deck1.json")).unwrap(),
-            b"strokes"
+            std::fs::read(install.join("config").join("settings.json")).unwrap(),
+            b"install-sentinel"
         );
-        // Cache, work and the log are not carried over.
-        assert!(!target.join("cache").exists());
-        assert!(!target.join("work").exists());
-        assert!(!target.join("config").join("ppt-player.log").exists());
-        // The legacy folder is left alone: the install build may still be in use.
-        assert!(legacy.join("cache").join("page.png").exists());
-        assert!(legacy.join("config").join("settings.json").exists());
     }
 
     #[test]
-    fn migration_without_a_legacy_install_copies_nothing() {
+    fn an_existing_portable_root_is_not_overwritten() {
         let root = tempfile::tempdir().unwrap();
-        let legacy = root.path().join("nothing-here");
-        let target = root.path().join("portable");
-        let report = migrate_legacy_config(&legacy, &target);
-        assert_eq!(report.copied, 0);
-        assert_eq!(report.skipped, 0);
+        let exe_dir = root.path().join("usb");
+        let target = exe_dir.join(PORTABLE_DIR_NAME);
+        std::fs::create_dir_all(target.join("config")).unwrap();
+        std::fs::write(target.join("config").join("settings.json"), b"portable-sentinel").unwrap();
+        let choice = choose_data_root(true, Some(&exe_dir), Path::new("")).unwrap();
+        let info = prepare_data_root(&choice);
+        assert!(!info.created);
+        assert_eq!(
+            std::fs::read(target.join("config").join("settings.json")).unwrap(),
+            b"portable-sentinel"
+        );
     }
 }

@@ -79,6 +79,9 @@
     "tests/unit/board-outside-press.test.ts",
     "tests/unit/pptx-autofit-patch.test.ts",
     "tests/unit/timed-notice.test.ts",
-    "tests/unit/board-visibility.test.ts"
+    "tests/unit/board-visibility.test.ts",
+    "tests/unit/decorations.test.ts",
+    "tests/unit/menu-share-submenu.test.ts",
+    "tests/unit/board-animation.test.ts"
   ]
 }

@@ -1237,11 +1237,9 @@ export function SettingsSheet({ open, onClose, onSaved }: SettingsSheetProps) {
               <p className="sheet-hint" data-testid="data-root-path" style={{ wordBreak: 'break-all' }}>
                 {dataRoot?.path || '—'}
               </p>
-              {dataRoot && (dataRoot.created || dataRoot.migrated) ? (
+              {dataRoot?.created ? (
                 <p className="sheet-hint" data-testid="data-root-notice">
-                  {dataRoot.migrated
-                    ? '首次运行：已从旧位置复制设置与批注（不含缓存）'
-                    : '首次运行：已创建数据目录'}
+                  首次运行：已创建数据目录
                 </p>
               ) : null}
               {dataRoot?.error ? (

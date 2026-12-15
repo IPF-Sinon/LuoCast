@@ -316,7 +316,10 @@ jobs:
           # is relative to src-tauri, because that is tauri's working directory: a
           # repo-root-relative path put the executable under src-tauri/src-tauri/.
           $env:CARGO_TARGET_DIR = 'target/portable'
-          pnpm exec tauri build --bundles nsis --features portable 2>&1 | Tee-Object -FilePath tauri-portable.log
+          # The portable build uses its own bundle identifier so the single-instance mutex and
+          # any platform app-data paths cannot collide with the install build. Its data root is
+          # still LuoCastData beside the executable (paths.rs, webview_data_dir).
+          pnpm exec tauri build --bundles nsis --features portable --config src-tauri/tauri.portable.conf.json 2>&1 | Tee-Object -FilePath tauri-portable.log
           if ($LASTEXITCODE -ne 0) {
             Get-Content tauri-portable.log -Tail 80
             throw 'portable build failed'

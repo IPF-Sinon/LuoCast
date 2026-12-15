@@ -11,6 +11,7 @@ import { categoryOf } from '@shared/formats'
 import { zh } from '@shared/strings.zh'
 import { PALM_DEFAULT, clampPalmThreshold } from '../lib/palm'
 import { useBoardVisibility } from '../lib/board-visibility'
+import { ContextSubmenu } from '../components/ContextSubmenu'
 import { DEFAULT_NAV_POSITION, useAppStore } from '../store'
 import { RenderQueue, renderPageToCanvas } from '../lib/render'
 import {
@@ -736,7 +737,9 @@ export default function PlaybackPage() {
     }
   }, [doc, pageIndex, box.width, box.height, queue, isNative])
 
-  const currentStrokes = tab?.ink.find((p) => p.pageIndex === pageIndex)?.strokes ?? []
+  const decorations = tab?.decorations
+  const rawStrokes = tab?.ink.find((p) => p.pageIndex === pageIndex)?.strokes ?? []
+  const currentStrokes = decorations?.ink === false ? [] : rawStrokes
 
   // Snapshot the annotations once when the show opens; "discard" restores exactly this.
   const capturedEntry = useRef(false)
@@ -882,16 +885,31 @@ export default function PlaybackPage() {
     const current = useAppStore.getState().tabs.find((t) => t.tabId === activeTabId)
     if (!current) return
     // Clearing is recorded as a change, so one undo brings every stroke back.
-    pushOp(pageIndex, { kind: 'ink', before: toSnapshot(currentStrokes), after: [] })
+    pushOp(pageIndex, { kind: 'ink', before: toSnapshot(rawStrokes), after: [] })
     const nextPages = current.ink.map((p) => (p.pageIndex === pageIndex ? { ...p, strokes: [] } : p))
     persistInk(nextPages)
     setInkDirty(true)
-  }, [activeTabId, pageIndex, persistInk, currentStrokes, pushOp])
+  }, [activeTabId, pageIndex, persistInk, rawStrokes, pushOp])
 
   /** This page's transforms, for the slide view. The version is the change signal. */
   const currentTransforms = useMemo(
-    () => session.read(activeTabId ?? '', pageIndex),
-    [session, activeTabId, pageIndex, transformVersion]
+    () => {
+      const stored = session.read(activeTabId ?? '', pageIndex)
+      const out: Record<string, ElementTransform> = {}
+      const showMove = decorations?.move !== false
+      const showScale = decorations?.scale !== false
+      for (const [nodeId, value] of Object.entries(stored)) {
+        out[nodeId] = {
+          x: showMove ? value.x : 0,
+          y: showMove ? value.y : 0,
+          scaleX: showScale ? value.scaleX : 1,
+          scaleY: showScale ? value.scaleY : 1,
+          rotationDeg: showScale ? value.rotationDeg : 0
+        }
+      }
+      return out
+    },
+    [session, activeTabId, pageIndex, transformVersion, decorations]
   )
 
   /**
@@ -1367,8 +1385,9 @@ export default function PlaybackPage() {
   )
 
   const strokesOfPage = useCallback(
-    (index: number): InkStroke[] => tab?.ink.find((p) => p.pageIndex === index)?.strokes ?? [],
-    [tab?.ink]
+    (index: number): InkStroke[] =>
+      decorations?.ink === false ? [] : tab?.ink.find((p) => p.pageIndex === index)?.strokes ?? [],
+    [tab?.ink, decorations?.ink]
   )
 
   /**
@@ -1531,8 +1550,8 @@ export default function PlaybackPage() {
             onSelectSheet={(sheetIndex) =>
               activeTabId && useAppStore.getState().setPage(activeTabId, sheetIndex)
             }
-            strokes={tab.ink.find((page) => page.pageIndex === pageIndex)?.strokes ?? []}
-            drawing={tool === 'pen' || tool === 'eraser'}
+            strokes={decorations?.ink === false ? [] : tab.ink.find((page) => page.pageIndex === pageIndex)?.strokes ?? []}
+            drawing={(tool === 'pen' || tool === 'eraser') && decorations?.ink !== false}
             tool={tool === 'eraser' ? 'eraser' : 'pen'}
             color={penColor}
             widthPx={penWidth}
@@ -1548,7 +1567,7 @@ export default function PlaybackPage() {
           pageSizes={tab?.pageSizes ?? []}
           renderPage={renderColumnPage}
           strokesOf={strokesOfPage}
-          drawing={tool === 'pen' || tool === 'eraser'}
+          drawing={(tool === 'pen' || tool === 'eraser') && decorations?.ink !== false}
           tool={tool === 'eraser' ? 'eraser' : 'pen'}
           color={penColor}
           widthPx={penWidth}
@@ -1595,7 +1614,7 @@ export default function PlaybackPage() {
                 enabled={transitionsOn}
                 slideKey={tab.tabId + ':' + pageIndex}
                 triggerProgress={triggerProgress}
-                inkActive={tool !== 'pointer'}
+                inkActive={tool !== 'pointer' && decorations?.ink !== false}
                 onTrigger={(triggerId) => {
                   const track = slide.triggers[triggerId]
                   if (!track) return
@@ -1613,9 +1632,9 @@ export default function PlaybackPage() {
                 presentation={tab.pptxParsed ?? undefined}
                 timing={tab.pptxTiming ?? undefined}
                 highlights={tab.pptxHighlights ?? undefined}
-                moveEnabled={moveAllowed && tool === 'pointer' && !boardOpen}
+                moveEnabled={moveAllowed && tool === 'pointer' && !boardOpen && decorations?.move !== false}
                 elementTransforms={currentTransforms}
-                allowElementTransform={transformAllowed && tool === 'pointer' && !boardOpen}
+                allowElementTransform={transformAllowed && tool === 'pointer' && !boardOpen && decorations?.scale !== false}
                 onTransformCommit={commitTransform}
                 // A gesture belongs to this tab:page. Turning the page mid-drag drops the
                 // release instead of committing it to the next page's shape.
@@ -1628,7 +1647,7 @@ export default function PlaybackPage() {
               boxWidth={box.width}
               boxHeight={box.height}
               strokes={currentStrokes}
-              drawing={tool === 'pen' || tool === 'eraser'}
+              drawing={(tool === 'pen' || tool === 'eraser') && decorations?.ink !== false}
               tool={tool === 'eraser' ? 'eraser' : 'pen'}
               color={penColor}
               widthPx={penWidth}
@@ -1817,22 +1836,68 @@ export default function PlaybackPage() {
                 还原元素变换
               </button>
             ) : null}
-            <button
-              type="button"
-              role="menuitem"
-              className="stage-menu-end"
-              onClick={() => { setMenuAt(null); void sharePage('png') }}
-            >
-              分享本页（图片）
-            </button>
-            <button
-              type="button"
-              role="menuitem"
-              data-testid="stage-menu-share-html"
-              onClick={() => { setMenuAt(null); void sharePage('html') }}
-            >
-              分享本页（网页）
-            </button>
+            <ContextSubmenu label="显示修饰" testId="stage-menu-decorations">
+              <button
+                type="button"
+                role="menuitemcheckbox"
+                aria-checked={tab?.decorations?.ink !== false}
+                data-testid="stage-menu-decoration-ink"
+                onClick={() => {
+                  if (!tab) return
+                  useAppStore.getState().setDecorationVisibility(tab.tabId, {
+                    ink: tab.decorations?.ink === false
+                  })
+                }}
+              >
+                {tab?.decorations?.ink !== false ? '✓ ' : '　'}批注
+              </button>
+              <button
+                type="button"
+                role="menuitemcheckbox"
+                aria-checked={tab?.decorations?.move !== false}
+                data-testid="stage-menu-decoration-move"
+                onClick={() => {
+                  if (!tab) return
+                  useAppStore.getState().setDecorationVisibility(tab.tabId, {
+                    move: tab.decorations?.move === false
+                  })
+                }}
+              >
+                {tab?.decorations?.move !== false ? '✓ ' : '　'}移动
+              </button>
+              <button
+                type="button"
+                role="menuitemcheckbox"
+                aria-checked={tab?.decorations?.scale !== false}
+                data-testid="stage-menu-decoration-scale"
+                onClick={() => {
+                  if (!tab) return
+                  useAppStore.getState().setDecorationVisibility(tab.tabId, {
+                    scale: tab.decorations?.scale === false
+                  })
+                }}
+              >
+                {tab?.decorations?.scale !== false ? '✓ ' : '　'}缩放
+              </button>
+            </ContextSubmenu>
+            <ContextSubmenu label="分享本页" testId="stage-menu-share">
+              <button
+                type="button"
+                role="menuitem"
+                data-testid="stage-menu-share-html"
+                onClick={() => { setMenuAt(null); void sharePage('html') }}
+              >
+                网页（HTML）
+              </button>
+              <button
+                type="button"
+                role="menuitem"
+                data-testid="stage-menu-share-png"
+                onClick={() => { setMenuAt(null); void sharePage('png') }}
+              >
+                图片（PNG）
+              </button>
+            </ContextSubmenu>
             <button
               type="button"
               role="menuitem"

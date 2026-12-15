@@ -5,6 +5,8 @@ import type { CategoryBinding, InkStroke } from '@shared/types'
 import { useAppStore } from '../store'
 import { PALM_DEFAULT } from '../lib/palm'
 import { useBoardVisibility } from '../lib/board-visibility'
+import { ContextSubmenu } from './ContextSubmenu'
+import { decorationVisibility, visibleStrokes } from '../lib/decorations'
 import { useTimedNotice } from '../lib/timed-notice'
 import { platform } from '../platform/api'
 import { RenderQueue } from '../lib/render'
@@ -53,6 +55,7 @@ export function InlineReader({
 }: InlineReaderProps): React.JSX.Element {
   const category = categoryOf(tab.filePath)
   const isNative = tab.engineMode === 'native-pptx'
+  const decorations = decorationVisibility(tab)
 
   const [tool, setTool] = useState<PlayTool>('pointer')
   const [popover, setPopover] = useState<'pen' | 'eraser' | null>(null)
@@ -148,7 +151,7 @@ export function InlineReader({
    * element, not the whole scroller: capturing the scroller would put every mounted page in
    * one image. The page's ink is already part of its DOM, so nothing has to be composed.
    */
-  const sharePage = useCallback(async (): Promise<void> => {
+  const sharePage = useCallback(async (format: 'png' | 'html'): Promise<void> => {
     if (sharingPage) return
     setMenu(null)
     // Whichever page the menu was opened on. A column page marks itself data-page; a Word
@@ -163,11 +166,8 @@ export function InlineReader({
       null
     // Read the strokes at call time: this callback is created once per render, and the
     // page may have been annotated since.
-    const pageStrokes =
-      useAppStore
-        .getState()
-        .tabs.find((entry) => entry.tabId === tab.tabId)
-        ?.ink.find((entry) => entry.pageIndex === target)?.strokes ?? []
+    const latestTab = useAppStore.getState().tabs.find((entry) => entry.tabId === tab.tabId)
+    const pageStrokes = visibleStrokes(latestTab, target)
     if (!host) {
       showReaderNotice('这一页还没有绘制完成，稍等一下再分享。')
       return
@@ -190,13 +190,14 @@ export function InlineReader({
       })
       const result = await platform().saveSlideSnapshot({
         pngBase64: snapshot.pngBase64,
-        format: 'png',
+        format,
         title: tab.title,
         pageIndex: target,
         pageCount: tab.pageCount
       })
       if (!result.saved) return
-      showReaderNotice('本页已保存' + (result.path ? '：' + result.path : ''), 3000)
+      const saved = format === 'html' ? '本页已保存为 HTML' : '本页已保存为图片' + (result.path ? '：' + result.path : '')
+      showReaderNotice(saved, 3000)
     } catch (error) {
       showReaderNotice(error instanceof Error ? error.message : String(error))
     } finally {
@@ -243,9 +244,8 @@ export function InlineReader({
   const queue = useMemo(() => new RenderQueue(), [])
 
   const strokesOf = useCallback(
-    (pageIndex: number): InkStroke[] =>
-      tab.ink.find((page) => page.pageIndex === pageIndex)?.strokes ?? [],
-    [tab.ink]
+    (pageIndex: number): InkStroke[] => visibleStrokes(tab, pageIndex),
+    [tab.ink, tab.decorations]
   )
 
   /** Write the stroke list back and persist it, so a reopen still has the marks. */
@@ -284,7 +284,7 @@ export function InlineReader({
               pageIndex={index}
               onSelectSheet={(sheetIndex) => useAppStore.getState().setPage(tab.tabId, sheetIndex)}
               strokes={strokesOf(index)}
-              drawing={tool !== 'pointer'}
+              drawing={tool !== 'pointer' && decorations.ink}
               tool={tool === 'eraser' ? 'eraser' : 'pen'}
               color={penColor}
               widthPx={penWidth}
@@ -346,7 +346,7 @@ export function InlineReader({
           pageIndex={tab.currentPage}
           onSelectSheet={(index) => useAppStore.getState().setPage(tab.tabId, index)}
           strokes={currentStrokes}
-          drawing={tool === 'pen' || tool === 'eraser'}
+          drawing={(tool === 'pen' || tool === 'eraser') && decorations.ink}
           tool={tool === 'eraser' ? 'eraser' : 'pen'}
           color={penColor}
           widthPx={penWidth}
@@ -399,7 +399,7 @@ export function InlineReader({
             tool={tool === 'eraser' ? 'eraser' : 'pen'}
             color={penColor}
             widthPx={penWidth}
-            drawing={tool === 'pen' || tool === 'eraser'}
+            drawing={(tool === 'pen' || tool === 'eraser') && decorations.ink}
             // The configured eraser, not the pen: erasing with a 2px pen width under an
             // 18px ring was why the Word eraser felt like a different tool from the one in
             // the show.
@@ -418,7 +418,7 @@ export function InlineReader({
           pageSizes={tab.pageSizes}
           renderPage={renderPage}
           strokesOf={strokesOf}
-          drawing={tool === 'pen' || tool === 'eraser'}
+          drawing={(tool === 'pen' || tool === 'eraser') && decorations.ink}
           tool={tool === 'eraser' ? 'eraser' : 'pen'}
           color={penColor}
           widthPx={penWidth}
@@ -526,15 +526,71 @@ export function InlineReader({
             >
               下一页
             </button>
-            <button
-              type="button"
-              role="menuitem"
-              data-testid="reader-menu-share"
+            <ContextSubmenu label="显示修饰" testId="reader-menu-decorations">
+              <button
+                type="button"
+                role="menuitemcheckbox"
+                aria-checked={tab.decorations?.ink !== false}
+                data-testid="reader-menu-decoration-ink"
+                onClick={() => {
+                  useAppStore.getState().setDecorationVisibility(tab.tabId, {
+                    ink: tab.decorations?.ink === false
+                  })
+                }}
+              >
+                {tab.decorations?.ink !== false ? '✓ ' : '　'}批注
+              </button>
+              <button
+                type="button"
+                role="menuitemcheckbox"
+                aria-checked={tab.decorations?.move !== false}
+                data-testid="reader-menu-decoration-move"
+                onClick={() => {
+                  useAppStore.getState().setDecorationVisibility(tab.tabId, {
+                    move: tab.decorations?.move === false
+                  })
+                }}
+              >
+                {tab.decorations?.move !== false ? '✓ ' : '　'}移动
+              </button>
+              <button
+                type="button"
+                role="menuitemcheckbox"
+                aria-checked={tab.decorations?.scale !== false}
+                data-testid="reader-menu-decoration-scale"
+                onClick={() => {
+                  useAppStore.getState().setDecorationVisibility(tab.tabId, {
+                    scale: tab.decorations?.scale === false
+                  })
+                }}
+              >
+                {tab.decorations?.scale !== false ? '✓ ' : '　'}缩放
+              </button>
+            </ContextSubmenu>
+            <ContextSubmenu
+              label={sharingPage ? '正在分享…' : '分享本页'}
+              testId="reader-menu-share"
               disabled={sharingPage}
-              onClick={() => void sharePage()}
             >
-              {sharingPage ? '正在分享…' : '分享本页'}
-            </button>
+              <button
+                type="button"
+                role="menuitem"
+                data-testid="reader-menu-share-html"
+                disabled={sharingPage}
+                onClick={() => void sharePage('html')}
+              >
+                网页（HTML）
+              </button>
+              <button
+                type="button"
+                role="menuitem"
+                data-testid="reader-menu-share-png"
+                disabled={sharingPage}
+                onClick={() => void sharePage('png')}
+              >
+                图片（PNG）
+              </button>
+            </ContextSubmenu>
             <button
               type="button"
               role="menuitem"

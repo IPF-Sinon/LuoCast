@@ -17,6 +17,21 @@ export type EngineMode = 'native-pptx' | 'pdf'
 
 export type TabStatus = 'loading' | 'head-ready' | 'ready' | 'error'
 
+export interface DecorationVisibility {
+  /** LuoCast ink on the page, independent from the source slide's own marks. */
+  ink: boolean
+  /** Temporary moves authored during a presentation. */
+  move: boolean
+  /** Temporary scale and rotation authored during a presentation. */
+  scale: boolean
+}
+
+export const DEFAULT_DECORATION_VISIBILITY: DecorationVisibility = {
+  ink: true,
+  move: true,
+  scale: true
+}
+
 export interface TabItem {
   tabId: string
   /**
@@ -58,6 +73,8 @@ export interface TabItem {
   /** Lazily reads run-level highlights, which the library does not parse. */
   pptxHighlights?: HighlightScanner | null
   ink: InkPage[]
+  /** Per-tab presentation decorations visibility; never persisted with the document. */
+  decorations: DecorationVisibility
   /**
    * True when annotations have been drawn or cleared but not yet written to disk.
    *
@@ -93,6 +110,7 @@ export function emptyTab(
     pdfDoc: null,
     pdfUrl: null,
     ink: [],
+    decorations: DEFAULT_DECORATION_VISIBILITY,
     inkDirty: false,
     boardStrokes: [],
     error: null,

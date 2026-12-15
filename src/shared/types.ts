@@ -329,7 +329,8 @@ export type DataMode = 'install' | 'portable'
  *
  * Runtime information, never written back to settings.json: it describes what the backend
  * actually resolved, so the settings sheet can show the path and say when a portable folder
- * was created or migrated from an older install.
+ * was created. A portable launch never imports an install profile, so `migrated` is always
+ * false; the field is kept so the bootstrap shape does not change.
  */
 export interface DataRootInfo {
   mode: DataMode

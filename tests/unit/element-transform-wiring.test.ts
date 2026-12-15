@@ -69,7 +69,11 @@ describe('3. the host hands the slide view a session, not a tab field', () => {
 
   it('takes the setting defaulting to off, and only asks for grips with the pointer tool', () => {
     expect(playback).toContain('settings.allowElementTransform === true')
-    expect(playback).toMatch(/allowElementTransform=\{transformAllowed && tool === 'pointer' && !boardOpen\}/)
+    // The grips also follow the tab's "缩放" visibility switch: a hidden transform must not
+    // offer an invisible edit.
+    expect(playback).toMatch(
+      /allowElementTransform=\{transformAllowed && tool === 'pointer' && !boardOpen && decorations\?\.scale !== false\}/
+    )
   })
 })
 

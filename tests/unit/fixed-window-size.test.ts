@@ -112,5 +112,8 @@ describe('the settings sheet exposes the fixed-window controls', () => {
     expect(sheet).toContain('data-testid="data-root-path"')
     expect(sheet).toContain('data-testid="data-root-mode"')
     expect(sheet).toContain('data-testid="data-root-notice"')
+    // The notice states that the folder was created; it never claims settings were copied
+    // from an install, because a portable launch no longer imports them.
+    expect(sheet).not.toContain('已从旧位置复制设置与批注')
   })
 })

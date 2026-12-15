@@ -1,6 +1,6 @@
 import { create } from 'zustand'
 import type { EngineMode, TabItem } from './lib/tabs'
-import { emptyTab } from './lib/tabs'
+import { DEFAULT_DECORATION_VISIBILITY, emptyTab, type DecorationVisibility } from './lib/tabs'
 
 /** Windows paths are case insensitive, so de-duplication must be too. */
 export function samePath(a: string, b: string): boolean {
@@ -43,6 +43,7 @@ interface AppState {
   /** Move to another page, resetting the animation step. */
   setPage: (tabId: string, page: number) => void
   setStep: (tabId: string, step: number) => void
+  setDecorationVisibility: (tabId: string, visibility: Partial<DecorationVisibility>) => void
   setEngineMode: (tabId: string, mode: EngineMode) => void
   cycleTab: (delta: number) => void
   activeTab: () => TabItem | null
@@ -148,6 +149,15 @@ export const useAppStore = create<AppState>((set, get) => ({
     set((state) => ({
       tabs: state.tabs.map((tab) =>
         tab.tabId === tabId ? { ...tab, currentStep: Math.max(0, step) } : tab
+      )
+    })),
+
+  setDecorationVisibility: (tabId, visibility) =>
+    set((state) => ({
+      tabs: state.tabs.map((tab) =>
+        tab.tabId === tabId
+          ? { ...tab, decorations: { ...(tab.decorations ?? DEFAULT_DECORATION_VISIBILITY), ...visibility } }
+          : tab
       )
     })),
 

@@ -34,8 +34,10 @@ const SETTINGS_DEFAULT: AppSettings = {
   inkOnExit: 'ask',
   keepElementMove: false,
   keepElementScale: false,
+  // Keyed by DocumentCategory ('ppt'), not by engine name: a 'pptx' key matched no
+  // category, so the preview found no binding and the reading-mode switch never appeared.
   bindings: {
-    pptx: { viewMode: 'slide', showToolbar: true },
+    ppt: { viewMode: 'slide', showToolbar: true },
     docx: { viewMode: 'single-column', showToolbar: true },
     xls: { viewMode: 'single-column', showToolbar: true },
     pdf: { viewMode: 'slide', showToolbar: true }

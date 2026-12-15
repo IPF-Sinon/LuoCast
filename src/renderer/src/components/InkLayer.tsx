@@ -157,6 +157,10 @@ export function InkLayer(props: InkLayerProps) {
   }
 
   const onDown = (event: ReactPointerEvent<HTMLCanvasElement>): void => {
+    // Only the primary button draws. A right press opens the page's context menu, and
+    // recording it as a stroke left a dot on the slide under the menu — the menu then also
+    // hid or showed that dot as if it were real annotation.
+    if (event.button !== 0) return
     const pointerId = event.pointerId
     const threshold = props.palmThreshold ?? PALM_DEFAULT
     // A palm is accepted even in pen mode: resting a hand on the screen during a lesson is

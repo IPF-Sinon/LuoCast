@@ -19,6 +19,8 @@ import { PreviewInk } from '../components/PreviewInk'
 import type { ElementTransform } from '../lib/element-transform'
 import { captureSlideSnapshot } from '../lib/slide-snapshot'
 import { useTimedNotice } from '../lib/timed-notice'
+import { ContextSubmenu } from '../components/ContextSubmenu'
+import { decorationVisibility } from '../lib/decorations'
 import { TabBar } from '../components/TabBar'
 import { ChevronDown, ChevronUp, Folder, Play } from '../components/icons'
 import { SettingsSheet } from '../components/Sheets'
@@ -733,14 +735,11 @@ export default function PreviewPage({ active = true }: { active?: boolean }) {
       // The data folder travels with the executable, so a teacher who copies the program to
       // a USB stick has to know the folder goes with it. The settings sheet shows this too,
       // but only to someone who opens it; the point of the notice is not needing to.
-      if (boot.dataRoot?.mode === 'portable' && (boot.dataRoot.created || boot.dataRoot.migrated)) {
-        showNotice(
-          (boot.dataRoot.migrated
-            ? '便携版：已把原来的设置与批注复制到程序目录。'
-            : '便携版：数据保存在程序所在目录。') +
-            '移动程序时请一并移动该目录：' +
-            boot.dataRoot.path
-        )
+      //
+      // Nothing is ever copied in from an install build: the two profiles are separate, so
+      // the message only ever states where this program's own data lives.
+      if (boot.dataRoot?.mode === 'portable' && boot.dataRoot.created) {
+        showNotice('便携版：数据保存在程序所在目录。移动程序时请一并移动该目录：' + boot.dataRoot.path)
       }
       if (boot.dataRoot?.error) showNotice(boot.dataRoot.error)
       // Asked in the background, and only when the preference is on. The answer is kept
@@ -864,17 +863,18 @@ export default function PreviewPage({ active = true }: { active?: boolean }) {
   const keptTransforms = useMemo(() => {
     const saved = tab?.ink.find((page) => page.pageIndex === pageIndex)?.transforms ?? []
     const out: Record<string, ElementTransform> = {}
+    const visibility = decorationVisibility(tab)
     for (const entry of saved) {
       out[entry.nodeId] = {
-        x: entry.x,
-        y: entry.y,
-        scaleX: entry.scaleX,
-        scaleY: entry.scaleY,
-        rotationDeg: entry.rotationDeg
+        x: visibility.move ? entry.x : 0,
+        y: visibility.move ? entry.y : 0,
+        scaleX: visibility.scale ? entry.scaleX : 1,
+        scaleY: visibility.scale ? entry.scaleY : 1,
+        rotationDeg: visibility.scale ? entry.rotationDeg : 0
       }
     }
     return out
-  }, [tab?.ink, pageIndex])
+  }, [tab?.ink, tab?.decorations, pageIndex])
 
   /**
    * Save the page on screen.
@@ -883,7 +883,7 @@ export default function PreviewPage({ active = true }: { active?: boolean }) {
    * the fitted page and the ink drawn over it. The page is read from the tab rather than
    * from this render's copy, because the menu can stay open across a page turn.
    */
-  const shareCurrentPage = useCallback(async (): Promise<void> => {
+  const shareCurrentPage = useCallback(async (format: 'png' | 'html'): Promise<void> => {
     const root = stageEl
     const item = useAppStore.getState().tabs.find((t) => t.tabId === activeTabId)
     if (!root || !item || item.status !== 'ready' || sharing) return
@@ -902,13 +902,15 @@ export default function PreviewPage({ active = true }: { active?: boolean }) {
           pageCount: total,
           step: 0,
           triggerProgress: {},
-          transform: {},
-          strokes: item.ink.find((entry) => entry.pageIndex === page)?.strokes ?? []
+          transform: keptTransforms,
+          strokes: item.decorations?.ink === false
+            ? []
+            : item.ink.find((entry) => entry.pageIndex === page)?.strokes ?? []
         }
       })
       const result = await platform().saveSlideSnapshot({
         pngBase64: snapshot.pngBase64,
-        format: 'png',
+        format,
         title: item.title,
         pageIndex: page,
         pageCount: total
@@ -917,13 +919,14 @@ export default function PreviewPage({ active = true }: { active?: boolean }) {
       if (!result.saved) return
       // A capture warning is about the capture, not the save, and must not replace the
       // message that says the file is on disk.
-      showNotice('本页已保存' + (result.path ? '：' + result.path : ''), 3000)
+      const saved = format === 'html' ? '本页已保存为 HTML' : '本页已保存为图片' + (result.path ? '：' + result.path : '')
+      showNotice(saved, 3000)
     } catch (error) {
       showNotice(error instanceof Error ? error.message : String(error))
     } finally {
       setSharing(false)
     }
-  }, [stageEl, activeTabId, sharing])
+  }, [stageEl, activeTabId, sharing, keptTransforms])
   const isNative = tab?.engineMode === 'native-pptx'
   /**
    * A Word document rendered natively.
@@ -1364,7 +1367,7 @@ export default function PreviewPage({ active = true }: { active?: boolean }) {
                     annotations survive leaving the show. */}
                 <PreviewInk
                   ratio={stageRatio}
-                  strokes={tab.ink.find((page) => page.pageIndex === pageIndex)?.strokes ?? []}
+                  strokes={tab.decorations?.ink === false ? [] : tab.ink.find((page) => page.pageIndex === pageIndex)?.strokes ?? []}
                 />
               </div>
             ) : tab.pdfDoc ? (
@@ -1673,41 +1676,74 @@ export default function PreviewPage({ active = true }: { active?: boolean }) {
             >
               从当前页开始放映
             </button>
-            <button
-              type="button"
-              role="menuitem"
-              data-testid="preview-menu-share"
+            <ContextSubmenu label="显示修饰" testId="preview-menu-decorations">
+              <button
+                type="button"
+                role="menuitemcheckbox"
+                aria-checked={tab?.decorations?.ink !== false}
+                data-testid="preview-menu-decoration-ink"
+                onClick={() => {
+                  if (!tab) return
+                  useAppStore.getState().setDecorationVisibility(tab.tabId, {
+                    ink: tab.decorations?.ink === false
+                  })
+                }}
+              >
+                {tab?.decorations?.ink !== false ? '✓ ' : '　'}批注
+              </button>
+              <button
+                type="button"
+                role="menuitemcheckbox"
+                aria-checked={tab?.decorations?.move !== false}
+                data-testid="preview-menu-decoration-move"
+                onClick={() => {
+                  if (!tab) return
+                  useAppStore.getState().setDecorationVisibility(tab.tabId, {
+                    move: tab.decorations?.move === false
+                  })
+                }}
+              >
+                {tab?.decorations?.move !== false ? '✓ ' : '　'}移动
+              </button>
+              <button
+                type="button"
+                role="menuitemcheckbox"
+                aria-checked={tab?.decorations?.scale !== false}
+                data-testid="preview-menu-decoration-scale"
+                onClick={() => {
+                  if (!tab) return
+                  useAppStore.getState().setDecorationVisibility(tab.tabId, {
+                    scale: tab.decorations?.scale === false
+                  })
+                }}
+              >
+                {tab?.decorations?.scale !== false ? '✓ ' : '　'}缩放
+              </button>
+            </ContextSubmenu>
+            <ContextSubmenu
+              label={sharing ? '正在分享…' : '分享本页'}
+              testId="preview-menu-share"
               disabled={sharing || !tab || tab.status !== 'ready'}
-              title={sharing ? '正在生成分享文件…' : undefined}
-              onClick={() => void shareCurrentPage()}
             >
-              {sharing ? '正在分享…' : '分享本页'}
-            </button>
-            <button
-              type="button"
-              role="menuitem"
-              data-testid="preview-menu-fit"
-              onClick={() => {
-                setPreviewMenu(null)
-                applyStage({ zoom: 1, pan: { x: 0, y: 0 } })
-              }}
-            >
-              适应窗口（居中）
-            </button>
-            <button
-              type="button"
-              role="menuitem"
-              data-testid="preview-menu-fullscreen"
-              onClick={() => {
-                setPreviewMenu(null)
-                void platform()
-                  .setFullscreen(!fullscreen)
-                  .then((on) => setFullscreen(on))
-                  .catch(() => undefined)
-              }}
-            >
-              {fullscreen ? '退出全屏' : '全屏'}
-            </button>
+              <button
+                type="button"
+                role="menuitem"
+                data-testid="preview-menu-share-html"
+                disabled={sharing}
+                onClick={() => void shareCurrentPage('html')}
+              >
+                网页（HTML）
+              </button>
+              <button
+                type="button"
+                role="menuitem"
+                data-testid="preview-menu-share-png"
+                disabled={sharing}
+                onClick={() => void shareCurrentPage('png')}
+              >
+                图片（PNG）
+              </button>
+            </ContextSubmenu>
           </div>
         </>
       ) : null}
