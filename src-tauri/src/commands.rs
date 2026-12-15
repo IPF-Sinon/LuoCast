@@ -652,7 +652,8 @@ pub fn record_recent_file(app: AppHandle, path: String) -> Vec<String> {
         .into_iter()
         .filter(|entry| normalise(entry) != wanted)
         .collect();
-    list.insert(0, path);
+    // Cloned: the original path is still needed below for the Windows shell call.
+    list.insert(0, path.clone());
     // Twenty is more than the home page shows and still a short list to rewrite.
     list.truncate(20);
     let saved = settings::save(
