@@ -236,11 +236,10 @@ export interface TableRepair {
 const EMU_PER_PX = 914400 / 96
 
 /**
- * PowerPoint's own single-line factor, which the library also uses.
+ * The library's default single-line factor for a paragraph with no stated line spacing.
  *
- * Kept in step with the renderer: it multiplies a paragraph's line spacing by this to get
- * a CSS line-height, so any fit calculation has to use the same number or it will disagree
- * with what actually gets drawn.
+ * An explicit percentage now maps straight to a CSS line-height; this value is only the
+ * default a paragraph gets when the deck states no spacing.
  */
 const SINGLE_LINE_HEIGHT = 1.15
 
@@ -349,15 +348,14 @@ function estimatedLines(text: string, fontPx: number, columnPx: number): number 
  *
  * The library lays a fixed-height row out as an absolutely positioned text box with its
  * padding zeroed, so the line-height is the only thing between the text and the row's
- * edge. A 28pt heading at 150% spacing in this deck needs 2 lines * 28pt * 1.5 * 1.15,
- * which is 128.8px of a 134.4px row: 5.6px of margin against a text box that has no
- * padding to absorb a measurement difference.
+ * edge. A 28pt heading at 150% spacing in this deck needs 2 lines * 28pt * 1.5.
+ * The line-height fix made a stated percentage mean exactly what the deck says (150% ->
+ * 1.5), so this fits without tightening; a larger spacing (e.g. 200%) is still reduced
+ * to what the row allows.
  *
  * PowerPoint's own two lines at 150% measure exactly 134.4px — the row height is the
  * text height, with nothing to spare. That is why the fix cannot be "make the text
- * smaller": the deck already sized it to the row. What can move is the multiplier the
- * library applies on top, which is 1.5 * 1.15 = 1.725 rather than the 1.5 PowerPoint
- * means.
+ * smaller": the deck already sized it to the row.
  *
  * So the multiplier is reduced until the required number of lines fits, never below one
  * line at the natural height. Row height and text insets are both left exactly as stated:

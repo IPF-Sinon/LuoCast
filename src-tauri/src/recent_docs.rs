@@ -41,7 +41,7 @@ pub fn set_app_user_model_id() {
         extern "system" {
             fn SetCurrentProcessExplicitAppUserModelID(app_id: *const u16) -> i32;
         }
-        let id: Vec<u16> = "IPF.Sinon.LuoCast\0".encode_utf16().collect();
+        let id: Vec<u16> = "com.ipf.sinon.pptplayer\0".encode_utf16().collect();
         unsafe {
             SetCurrentProcessExplicitAppUserModelID(id.as_ptr());
         }

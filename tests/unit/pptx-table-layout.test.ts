@@ -427,7 +427,8 @@ describe('7. the real courseware, slide 35', () => {
     expect(heading?.borders?.bottom).toBeDefined()
     expect(heading?.paragraphs.some((p) => p.runs.some((run) => run.text.includes('第一次')))).toBe(true)
     const spacing = heading?.paragraphs[0].lineSpacing
-    expect(typeof spacing === 'object' ? spacing.value : spacing).toBeLessThan(1.5)
+    // After the line-height fix 150% is directly 1.5 and fits the row: no tightening.
+    expect(typeof spacing === 'object' ? spacing.value : spacing).toBe(1.5)
     expect(table?.rowHeights?.[0]).toBe(1280160)
   }, 120_000)
 })
