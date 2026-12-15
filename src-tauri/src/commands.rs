@@ -663,6 +663,9 @@ pub fn record_recent_file(app: AppHandle, path: String) -> Vec<String> {
         },
     );
     let _ = app.emit("settings:changed", &saved);
+    // Also register the file with the Windows shell: Recent Items and the taskbar Jump List.
+    // Called here because this is the one point every successful open goes through.
+    crate::recent_docs::note_recent_document(&path);
     saved.recent_files
 }
 

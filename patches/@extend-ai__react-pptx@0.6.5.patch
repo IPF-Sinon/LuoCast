@@ -1,8 +1,24 @@
 diff --git a/dist/index.js b/dist/index.js
-index 9b32596a8efdb40eb89bc0c28295dd85ed026dc8..d59c178c390f509655482e99b72165462e54b192 100644
+index 9b32596a8efdb40eb89bc0c28295dd85ed026dc8..4296ef30629231d4768e29225dfa21c9344ff2a1 100644
 --- a/dist/index.js
 +++ b/dist/index.js
-@@ -3841,6 +3841,13 @@ function applyText(container, paragraphs, options = {}) {
+@@ -3525,9 +3525,13 @@ function boundedScale(value) {
+ function lineSpacingValue(value, reduction) {
+   if (typeof value === "object") {
+     if (value.unit === "points") return `${value.value}pt`;
+-    return String(value.value * POWERPOINT_SINGLE_LINE_HEIGHT * (1 - reduction));
++    // A percentage from the deck already is the multiple of one line PowerPoint means:
++    // 150% -> 1.5.  Multiplying again by the default single-line factor (1.15) made every
++    // percentage-spaced paragraph 15% taller than authored - 150% became 172.5% - and each
++    // following line drifted further down.
++    return String(value.value * (1 - reduction));
+   }
+-  return value >= 50 ? `${value * POWERPOINT_SINGLE_LINE_HEIGHT * (1 - reduction)}%` : `${value}pt`;
++  return value >= 50 ? `${value * (1 - reduction)}%` : `${value}pt`;
+ }
+ function paragraphSpacingValue(value) {
+   if (typeof value === "object") {
+@@ -3841,6 +3845,13 @@ function applyText(container, paragraphs, options = {}) {
    const counters = /* @__PURE__ */ new Map();
    const wraps = !/^(?:none|nowrap)$/i.test(options.textWrap ?? "square");
    container.style.whiteSpace = wraps ? "pre-wrap" : "pre";
@@ -16,7 +32,7 @@ index 9b32596a8efdb40eb89bc0c28295dd85ed026dc8..d59c178c390f509655482e99b7216546
    container.style.overflowWrap = "normal";
    for (const [paragraphIndex, paragraph] of paragraphs.entries()) {
      const line = document.createElement("div");
-@@ -3916,6 +3923,12 @@ function applyText(container, paragraphs, options = {}) {
+@@ -3916,6 +3927,12 @@ function applyText(container, paragraphs, options = {}) {
          sourceOffset += run.text.length;
        }
      }
@@ -29,7 +45,7 @@ index 9b32596a8efdb40eb89bc0c28295dd85ed026dc8..d59c178c390f509655482e99b7216546
      container.append(line);
    }
  }
-@@ -4818,12 +4831,26 @@ var NormalizedPresentationViewer = class {
+@@ -4818,12 +4835,26 @@ var NormalizedPresentationViewer = class {
        const shapeAutofit = node.autofit?.mode === "shape";
        const verticalText = Boolean(node.verticalText && node.verticalText.toLowerCase() !== "horz");
        const growsToFitText = shapeAutofit && !verticalText && !node.textTransform;
@@ -56,7 +72,7 @@ index 9b32596a8efdb40eb89bc0c28295dd85ed026dc8..d59c178c390f509655482e99b7216546
        }
        const horizontalOverflow = shapeAutofit || allowsTextOverflow(node.horizontalOverflow) ? "visible" : "clip";
        const verticalOverflow = shapeAutofit || allowsTextOverflow(node.verticalOverflow) ? "visible" : "clip";
-@@ -4834,7 +4861,8 @@ var NormalizedPresentationViewer = class {
+@@ -4834,7 +4865,8 @@ var NormalizedPresentationViewer = class {
          textBody.dataset.rpvTextBody = "";
          textBody.style.position = growsToFitText ? "relative" : "absolute";
          if (!growsToFitText) textBody.style.inset = "0";
@@ -66,7 +82,7 @@ index 9b32596a8efdb40eb89bc0c28295dd85ed026dc8..d59c178c390f509655482e99b7216546
          textBody.style.height = growsToFitText ? "auto" : "100%";
          if (growsToFitText) textBody.style.flex = "1 0 auto";
          textBody.style.boxSizing = "border-box";
-@@ -4846,6 +4874,10 @@ var NormalizedPresentationViewer = class {
+@@ -4846,6 +4878,10 @@ var NormalizedPresentationViewer = class {
          const textContent = document.createElement("div");
          textContent.dataset.rpvTextContent = "";
          textContent.style.minWidth = "0";

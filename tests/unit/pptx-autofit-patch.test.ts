@@ -43,4 +43,11 @@ describe('react-pptx shape autofit patch', () => {
     expect(renderer).toContain('textContent.style.width = "max-content";')
     expect(renderer).toContain('textContent.style.maxWidth = "100%";')
   })
+
+  it('takes a stated percentage line height at face value (150% -> 1.5, not 1.725)', () => {
+    // The renderer used to multiply the percentage again by its default single-line factor,
+    // making every percentage-spaced paragraph 15% taller than the deck said.
+    expect(renderer).toContain('return String(value.value * (1 - reduction));')
+    expect(renderer).not.toContain('value.value * POWERPOINT_SINGLE_LINE_HEIGHT * (1 - reduction)')
+  })
 })

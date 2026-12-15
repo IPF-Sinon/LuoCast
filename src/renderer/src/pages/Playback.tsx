@@ -10,6 +10,7 @@ import {
 import { categoryOf } from '@shared/formats'
 import { zh } from '@shared/strings.zh'
 import { PALM_DEFAULT, clampPalmThreshold } from '../lib/palm'
+import { useBoardVisibility } from '../lib/board-visibility'
 import { DEFAULT_NAV_POSITION, useAppStore } from '../store'
 import { RenderQueue, renderPageToCanvas } from '../lib/render'
 import {
@@ -125,7 +126,7 @@ export default function PlaybackPage() {
    */
   const [chromeReady, setChromeReady] = useState(false)
   const [tool, setTool] = useState<PlayTool>('pointer')
-  const [boardOpen, setBoardOpen] = useState(false)
+  const { boardOpen, boardClosing, closeBoard, toggleBoard } = useBoardVisibility()
   /** The whiteboard supports several sheets; each keeps its own strokes. */
   const [boardPages, setBoardPages] = useState<InkStroke[][]>([[]])
   const [boardPageIndex, setBoardPageIndex] = useState(0)
@@ -273,7 +274,7 @@ export default function PlaybackPage() {
   const showToast = useCallback((message: string): void => {
     if (toastTimer.current) window.clearTimeout(toastTimer.current)
     setToast(message)
-    toastTimer.current = window.setTimeout(() => setToast(''), 1600)
+    toastTimer.current = window.setTimeout(() => setToast(''), 3000)
   }, [])
 
   /**
@@ -629,7 +630,7 @@ export default function PlaybackPage() {
             return
           }
           if (state.boardOpen) {
-            setBoardOpen(false)
+            state.closeBoard()
             return
           }
           // Escape leaves straight away; only the explicit end button asks.
@@ -640,7 +641,7 @@ export default function PlaybackPage() {
           // The lens stays open across a board toggle. It samples whatever is on screen —
           // the board when the board is down, the slide when it is not — so closing it
           // here would take away a tool the presenter was still using.
-          setBoardOpen((v) => !v)
+          state.toggleBoard()
           return
         case 'b':
         case 'B':
@@ -1250,6 +1251,8 @@ export default function PlaybackPage() {
     next,
     prev,
     boardOpen,
+    toggleBoard,
+    closeBoard,
     ballOpen,
     magnifierOn,
     setMagnifierOn,
@@ -1264,6 +1267,8 @@ export default function PlaybackPage() {
     next,
     prev,
     boardOpen,
+    toggleBoard,
+    closeBoard,
     ballOpen,
     magnifierOn,
     setMagnifierOn,
@@ -1647,7 +1652,8 @@ export default function PlaybackPage() {
           // The ^ on the roll bar asks the board to go away. Without a handler the button
           // was there and did nothing, which reads as a broken control rather than as a
           // missing feature.
-          onCollapse={() => setBoardOpen(false)}
+          onCollapse={closeBoard}
+          closing={boardClosing}
           sampleRef={boardSampleRef}
           onSampleChange={setBoardSampleVersion}
           pageKey={boardPageIndex}
@@ -1896,7 +1902,7 @@ export default function PlaybackPage() {
           onClear={boardOpen ? clearBoard : clearInk}
           onToggleBoard={() => {
             // The lens is left alone: it samples whichever surface is showing.
-            setBoardOpen((v) => !v)
+            toggleBoard()
             setPopover(null)
             setBallOpen(false)
             pokeChrome()
@@ -1960,7 +1966,7 @@ export default function PlaybackPage() {
           onNext={next}
           onToggleBoard={() => {
             // The lens is left alone: it samples whichever surface is showing.
-            setBoardOpen((v) => !v)
+            toggleBoard()
             setPopover(null)
             pokeChrome()
           }}

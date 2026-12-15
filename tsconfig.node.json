@@ -77,6 +77,8 @@
     "tests/unit/snapshot-icons.test.ts",
     "tests/unit/pptx-table-id.test.ts",
     "tests/unit/board-outside-press.test.ts",
-    "tests/unit/pptx-autofit-patch.test.ts"
+    "tests/unit/pptx-autofit-patch.test.ts",
+    "tests/unit/timed-notice.test.ts",
+    "tests/unit/board-visibility.test.ts"
   ]
 }

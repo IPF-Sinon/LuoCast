@@ -63,7 +63,7 @@ describe('the reader board can be put away', () => {
   it('passes onCollapse to the whiteboard', () => {
     // Without it the ^ on the roll bar is present and inert, exactly as it was in playback
     // before that was fixed there.
-    expect(inlineReader).toMatch(/onCollapse=\{\(\) => setBoardOpen\(false\)\}/)
+    expect(inlineReader).toMatch(/onCollapse=\{closeBoard\}/)
   })
 
   it('passes it to a Whiteboard, not some other component', () => {

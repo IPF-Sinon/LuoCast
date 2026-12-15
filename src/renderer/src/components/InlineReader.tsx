@@ -4,6 +4,8 @@ import { categoryOf } from '@shared/formats'
 import type { CategoryBinding, InkStroke } from '@shared/types'
 import { useAppStore } from '../store'
 import { PALM_DEFAULT } from '../lib/palm'
+import { useBoardVisibility } from '../lib/board-visibility'
+import { useTimedNotice } from '../lib/timed-notice'
 import { platform } from '../platform/api'
 import { RenderQueue } from '../lib/render'
 import { DocxReader } from './DocxView'
@@ -60,7 +62,7 @@ export function InlineReader({
   const [expanded, setExpanded] = useState(false)
   const [fabPosition, setFabPosition] = useState<FabPosition | null>(null)
   /** The whiteboard is a scratch surface over the document, not part of it. */
-  const [boardOpen, setBoardOpen] = useState(false)
+  const { boardOpen, boardClosing, closeBoard, toggleBoard } = useBoardVisibility()
   /**
    * Whether the window is fullscreen.
    *
@@ -79,7 +81,7 @@ export function InlineReader({
    */
   const [wheelMode, setWheelMode] = useState<'scroll' | 'zoom'>('scroll')
   /** A short message shown after a share, e.g. the path the page was saved to. */
-  const [readerNotice, setReaderNotice] = useState<string | null>(null)
+  const { notice: readerNotice, showNotice: showReaderNotice, dismissNotice: dismissReaderNotice } = useTimedNotice()
   /** True while a share is running, so a second press cannot start another. */
   const [sharingPage, setSharingPage] = useState(false)
   /**
@@ -167,7 +169,7 @@ export function InlineReader({
         .tabs.find((entry) => entry.tabId === tab.tabId)
         ?.ink.find((entry) => entry.pageIndex === target)?.strokes ?? []
     if (!host) {
-      setReaderNotice('这一页还没有绘制完成，稍等一下再分享。')
+      showReaderNotice('这一页还没有绘制完成，稍等一下再分享。')
       return
     }
     setSharingPage(true)
@@ -194,9 +196,9 @@ export function InlineReader({
         pageCount: tab.pageCount
       })
       if (!result.saved) return
-      setReaderNotice('本页已保存' + (result.path ? '：' + result.path : ''))
+      showReaderNotice('本页已保存' + (result.path ? '：' + result.path : ''), 3000)
     } catch (error) {
-      setReaderNotice(error instanceof Error ? error.message : String(error))
+      showReaderNotice(error instanceof Error ? error.message : String(error))
     } finally {
       setSharingPage(false)
     }
@@ -458,14 +460,15 @@ export function InlineReader({
           }
           // The ^ on the roll bar asks the board to go away. Without this the button was
           // there and inert, which reads as a broken control rather than a missing one.
-          onCollapse={() => setBoardOpen(false)}
+          onCollapse={closeBoard}
+          closing={boardClosing}
         />
       )}
 
       {readerNotice ? (
         <div className="preview-notice" role="status" data-testid="reader-notice">
           <span>{readerNotice}</span>
-          <button type="button" onClick={() => setReaderNotice(null)} aria-label="关闭提示">
+          <button type="button" onClick={dismissReaderNotice} aria-label="关闭提示">
             ×
           </button>
         </div>
@@ -635,7 +638,7 @@ export function InlineReader({
         onToggleBoard={() => {
           // Opening the board is not a request to fold the ball; it stays where the
           // presenter left it.
-          setBoardOpen((open) => !open)
+          toggleBoard()
         }}
         onEnd={onToggleFullscreen}
         fullscreen={fullscreen}

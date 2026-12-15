@@ -213,6 +213,19 @@
   content: '\200B';
 }
 
+/*
+ * Keep one line's box to the line height the deck stated.
+ *
+ * A paragraph that mixes fonts (中文 in 宋体, Latin in Times New Roman) shares one
+ * baseline; Chrome then takes the tallest ascent from one face and the deepest descent
+ * from another, so the line box gets taller than its line-height. On 月考 64 a 51pt line
+ * became 79px instead of 68px, grew the paragraph and pushed its last line into the
+ * picture below. Top-aligning the inline boxes makes the stated line-height the box.
+ */
+.pptx-rpv-stage [data-rpv-text-paragraph] > span[data-rpv-source-text] {
+  vertical-align: top;
+}
+
 /* ------------------------------------------------------------------ animations */
 /* The full set is declared once; the element picks one by name and the engine
    supplies duration, delay and direction. */

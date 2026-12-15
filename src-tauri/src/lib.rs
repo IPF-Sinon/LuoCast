@@ -31,6 +31,7 @@ pub mod log;
 pub mod open_progress;
 pub mod paths;
 pub mod protocol;
+pub mod recent_docs;
 pub mod settings;
 pub mod snapshot;
 pub mod spreadsheet;
@@ -86,6 +87,10 @@ pub fn run() {
     // Before anything else: a release build aborts on panic and has no console, so a
     // crash during startup would otherwise leave no trace at all.
     log::install_panic_hook();
+
+    // A stable AppUserModelID, so the Windows shell files the recent-document entries and
+    // the taskbar Jump List under LuoCast.  No-op outside Windows.
+    recent_docs::set_app_user_model_id();
 
     // The data root is resolved before the logger is pointed at a file and before settings are
     // loaded: every path below reads and writes through paths::, and a portable build must not

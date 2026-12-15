@@ -18,6 +18,7 @@ import { PptxSlideView } from '../components/PptxSlideView'
 import { PreviewInk } from '../components/PreviewInk'
 import type { ElementTransform } from '../lib/element-transform'
 import { captureSlideSnapshot } from '../lib/slide-snapshot'
+import { useTimedNotice } from '../lib/timed-notice'
 import { TabBar } from '../components/TabBar'
 import { ChevronDown, ChevronUp, Folder, Play } from '../components/icons'
 import { SettingsSheet } from '../components/Sheets'
@@ -181,8 +182,8 @@ export default function PreviewPage({ active = true }: { active?: boolean }) {
     enabled: false
   })
   const [showExternal, setShowExternal] = useState(false)
-  /** A short message shown over the footer, dismissed on its own. */
-  const [notice, setNotice] = useState<string | null>(null)
+  /** A short message shown over the footer; save successes dismiss themselves. */
+  const { notice, showNotice, dismissNotice } = useTimedNotice()
   /** Where the preview's context menu is, in window coordinates, or null when closed. */
   const [previewMenu, setPreviewMenu] = useState<{ x: number; y: number } | null>(null)
   /** True while a share is being captured, so a second press cannot start another. */
@@ -733,7 +734,7 @@ export default function PreviewPage({ active = true }: { active?: boolean }) {
       // a USB stick has to know the folder goes with it. The settings sheet shows this too,
       // but only to someone who opens it; the point of the notice is not needing to.
       if (boot.dataRoot?.mode === 'portable' && (boot.dataRoot.created || boot.dataRoot.migrated)) {
-        setNotice(
+        showNotice(
           (boot.dataRoot.migrated
             ? '便携版：已把原来的设置与批注复制到程序目录。'
             : '便携版：数据保存在程序所在目录。') +
@@ -741,7 +742,7 @@ export default function PreviewPage({ active = true }: { active?: boolean }) {
             boot.dataRoot.path
         )
       }
-      if (boot.dataRoot?.error) setNotice(boot.dataRoot.error)
+      if (boot.dataRoot?.error) showNotice(boot.dataRoot.error)
       // Asked in the background, and only when the preference is on. The answer is kept
       // by the host, so the settings sheet shows the result without another request; a
       // failure is silent here and reported where the user asked for it.
@@ -916,9 +917,9 @@ export default function PreviewPage({ active = true }: { active?: boolean }) {
       if (!result.saved) return
       // A capture warning is about the capture, not the save, and must not replace the
       // message that says the file is on disk.
-      setNotice('本页已保存' + (result.path ? '：' + result.path : ''))
+      showNotice('本页已保存' + (result.path ? '：' + result.path : ''), 3000)
     } catch (error) {
-      setNotice(error instanceof Error ? error.message : String(error))
+      showNotice(error instanceof Error ? error.message : String(error))
     } finally {
       setSharing(false)
     }
@@ -1551,9 +1552,9 @@ export default function PreviewPage({ active = true }: { active?: boolean }) {
                   .then((result) => {
                     // A launch that did not happen must say so: the old button swallowed
                     // the failure and looked broken.
-                    if (!result.launched) setNotice(result.error || '无法启动 WPS')
+                    if (!result.launched) showNotice(result.error || '无法启动 WPS')
                   })
-                  .catch(() => setNotice('无法启动 WPS'))
+                  .catch(() => showNotice('无法启动 WPS'))
               }}
             >
               使用 WPS 打开
@@ -1714,7 +1715,7 @@ export default function PreviewPage({ active = true }: { active?: boolean }) {
       {notice ? (
         <div className="preview-notice" role="status" data-testid="preview-notice">
           <span>{notice}</span>
-          <button type="button" onClick={() => setNotice(null)} aria-label="关闭提示">
+          <button type="button" onClick={dismissNotice} aria-label="关闭提示">
             ×
           </button>
         </div>

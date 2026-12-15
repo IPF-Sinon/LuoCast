@@ -98,6 +98,8 @@ interface WhiteboardProps {
    * only has an effect when `onCollapse` is provided.
    */
   closeOnOutside?: boolean
+  /** True while the roll-up animation plays; the host unmounts once it ends. */
+  closing?: boolean
 }
 
 /**
@@ -157,7 +159,8 @@ export function Whiteboard({
   sampleRef,
   onSampleChange,
   pageKey,
-  closeOnOutside = true
+  closeOnOutside = true,
+  closing = false
 }: WhiteboardProps) {
   const canvasRef = useRef<HTMLCanvasElement | null>(null)
   /**
@@ -182,6 +185,12 @@ export function Whiteboard({
    * dragged from there.
    */
   const [height, setHeight] = useState(() => initialBoardHeight())
+  /** False on the first frame: the blind starts at zero and unrolls to its height. */
+  const [entered, setEntered] = useState(false)
+  useEffect(() => {
+    const id = requestAnimationFrame(() => setEntered(true))
+    return () => cancelAnimationFrame(id)
+  }, [])
   /** The window height the clamp is measured against, kept current for the drag. */
   const [viewport, setViewport] = useState(() => (typeof window === 'undefined' ? 0 : window.innerHeight))
 
@@ -529,7 +538,8 @@ export function Whiteboard({
       <div
         className="whiteboard"
         data-testid="whiteboard"
-        style={{ height }}
+        data-closing={closing ? 'true' : undefined}
+        style={{ height: entered ? height : 0 }}
       >
         <div className="whiteboard-paper">
           <canvas

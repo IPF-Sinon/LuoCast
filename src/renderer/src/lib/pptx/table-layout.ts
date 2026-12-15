@@ -313,7 +313,9 @@ function requestedLineHeight(cell: TableCellLike): number {
   for (const paragraph of cell.paragraphs ?? []) {
     const spacing = paragraph.lineSpacing as { value?: number; unit?: string } | undefined
     if (!spacing || spacing.unit !== 'percent' || typeof spacing.value !== 'number') continue
-    const height = spacing.value * SINGLE_LINE_HEIGHT
+    // The renderer now sets a percentage line-height to the value the deck stated
+    // (150% -> 1.5); the old code multiplied it by the default single-line factor again.
+    const height = spacing.value
     if (height > best) best = height
   }
   return best
@@ -429,9 +431,9 @@ export function tightenRowSpacing(
       for (const paragraph of cell.paragraphs ?? []) {
         const spacing = paragraph.lineSpacing as { value?: number; unit?: string } | undefined
         if (!spacing || spacing.unit !== 'percent' || typeof spacing.value !== 'number') continue
-        if (spacing.value * SINGLE_LINE_HEIGHT <= MAX_LINE_HEIGHT) continue
-        // Stored as the multiplier PowerPoint means, without the library's own factor.
-        paragraph.lineSpacing = { value: target / SINGLE_LINE_HEIGHT, unit: 'percent' }
+        if (spacing.value <= MAX_LINE_HEIGHT) continue
+        // Stored as the multiplier PowerPoint means; the renderer uses it directly now.
+        paragraph.lineSpacing = { value: target, unit: 'percent' }
       }
       changed++
     })

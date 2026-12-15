@@ -44,7 +44,7 @@ describe('the board can be put away from its own handle', () => {
   it('passes onCollapse, so the ^ on the roll bar does something', () => {
     // Whiteboard calls onCollapse?.() — optional, so without this prop the button is
     // present, pressable, and does nothing at all.
-    expect(playback).toMatch(/onCollapse=\{\(\) => setBoardOpen\(false\)\}/)
+    expect(playback).toMatch(/onCollapse=\{closeBoard\}/)
   })
 
   it('does not pass a callback that leaves the board open', () => {
