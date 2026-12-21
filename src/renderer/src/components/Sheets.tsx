@@ -362,7 +362,12 @@ export function SettingsSheet({ open, embedded = false, onClose, onSaved }: Sett
     const body = bodyRef.current
     if (!body) return
     for (const row of Array.from(body.querySelectorAll<HTMLElement>('.sheet-row'))) {
-      const text = (row.textContent ?? '').toLowerCase()
+      const values = Array.from(row.querySelectorAll<HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement>(
+        'input, select, textarea'
+      ))
+        .map((field) => field.value)
+        .join(' ')
+      const text = ((row.textContent ?? '') + ' ' + values).toLowerCase()
       row.hidden = query.trim().length > 0 && !text.includes(query.trim().toLowerCase())
     }
   }, [query, section, settings])
