@@ -139,8 +139,11 @@ export default function PlaybackPage() {
    * stroke just to hand over an object the overlay only reads.
    */
   const boardSampleRef = useRef<WhiteboardSample | null>(null)
+  /** The live slide ink canvas, composited into the magnifier. */
+  const slideInkRef = useRef<HTMLCanvasElement | null>(null)
   /** Bumped whenever what the board shows changes, so an open lens repaints. */
   const [boardSampleVersion, setBoardSampleVersion] = useState(0)
+  const [boardBackground, setBoardBackground] = useState<'paper' | 'blackboard'>('paper')
   const [toast, setToast] = useState('')
   const [penColor, setPenColor] = useState('#ef4444')
   // 2px reads as a pen on a projector; the old 5px default looked like a marker.
@@ -232,6 +235,38 @@ export default function PlaybackPage() {
    * come back half-transformed by a drag that was never finished.
    */
   const session = useMemo(() => new ElementTransformSession(), [])
+  /** Transform values at the start of the show, compared against the live session on exit. */
+  const transformBaseline = useRef<Record<string, Record<string, ElementTransform>>>({})
+  const syncTransformTouched = useCallback((): void => {
+    const tabId = activeTabId ?? ''
+    const pages = new Set([
+      ...Object.keys(transformBaseline.current),
+      ...session.pagesFor(tabId)
+    ])
+    let changed = false
+    for (const pageName of pages) {
+      const page = Number(pageName)
+      const before = transformBaseline.current[page] ?? {}
+      const after = session.read(tabId, page)
+      const ids = new Set([...Object.keys(before), ...Object.keys(after)])
+      for (const id of ids) {
+        const a = before[id]
+        const b = after[id]
+        if (!a || !b) {
+          if (a || b) changed = true
+          continue
+        }
+        if (
+          a.x !== b.x || a.y !== b.y || a.scaleX !== b.scaleX ||
+          a.scaleY !== b.scaleY || a.rotationDeg !== b.rotationDeg
+        ) {
+          changed = true
+        }
+      }
+    }
+    setTransformTouched(changed)
+  }, [activeTabId, session])
+
   /** Bumped when the session changes, so the slide view replays the page. */
   const [transformVersion, setTransformVersion] = useState(0)
   /** Whether elements can be dragged in THIS show; seeded from the saved default. */
@@ -767,6 +802,13 @@ export default function PlaybackPage() {
       }
       session.hydrate(current.tabId, page.pageIndex, asTransforms)
     }
+    // Snapshot every page after hydration: reset/undo must compare against the show's
+    // starting point, not a boolean that only ever turns on.
+    const baseline: Record<string, Record<string, ElementTransform>> = {}
+    for (const page of current.ink) {
+      baseline[page.pageIndex] = { ...session.read(current.tabId, page.pageIndex) }
+    }
+    transformBaseline.current = baseline
     if (current.ink.some((page) => (page.transforms ?? []).length > 0)) {
       setTransformVersion((value) => value + 1)
     }
@@ -868,6 +910,7 @@ export default function PlaybackPage() {
           ? [{ nodeId: last.nodeId, transform: last.before }]
           : last.changes.map((change) => ({ nodeId: change.nodeId, transform: change.before }))
       session.writeMany(activeTabId ?? '', pageIndex, changes)
+      syncTransformTouched()
       setTransformVersion((value) => value + 1)
       return
     }
@@ -879,7 +922,7 @@ export default function PlaybackPage() {
       : [...current.ink, { pageIndex, strokes: restored }]
     persistInk(nextPages)
     setInkDirty(true)
-  }, [activeTabId, pageIndex, persistInk, pageKey])
+  }, [activeTabId, pageIndex, persistInk, pageKey, syncTransformTouched])
 
   const clearInk = useCallback((): void => {
     const current = useAppStore.getState().tabs.find((t) => t.tabId === activeTabId)
@@ -942,7 +985,9 @@ export default function PlaybackPage() {
             step,
             triggerProgress,
             transform: currentTransforms,
-            strokes: currentStrokes
+            // Sharing always includes the annotations the presenter actually drew, even
+            // when the temporary display switch hides them on screen.
+            strokes: rawStrokes
           }
         })
       } catch (error) {
@@ -987,11 +1032,11 @@ export default function PlaybackPage() {
   const commitTransform = useCallback(
     (nodeId: string, before: ElementTransform | null, after: ElementTransform | null): void => {
       if (!session.write(activeTabId ?? '', pageIndex, nodeId, after)) return
-      setTransformTouched(true)
+      syncTransformTouched()
       pushOp(pageIndex, { kind: 'transform', nodeId, before, after })
       setTransformVersion((value) => value + 1)
     },
-    [session, activeTabId, pageIndex, pushOp]
+    [session, activeTabId, pageIndex, pushOp, syncTransformTouched]
   )
 
   /** Put this page's elements back where the deck had them. Undoable as one step. */
@@ -1009,6 +1054,8 @@ export default function PlaybackPage() {
       changes.map((change) => ({ nodeId: change.nodeId, transform: null }))
     )
     pushOp(pageIndex, { kind: 'transforms', changes })
+    // Resetting is a change only when the page no longer matches its show-entry state.
+    syncTransformTouched()
     setTransformVersion((value) => value + 1)
   }, [session, activeTabId, pageIndex, pushOp])
 
@@ -1651,6 +1698,7 @@ export default function PlaybackPage() {
               <canvas ref={canvasRef} data-testid="playback-canvas" />
             )}
             <InkLayer
+              canvasRef={slideInkRef}
               boxWidth={box.width}
               boxHeight={box.height}
               strokes={currentStrokes}
@@ -1683,6 +1731,8 @@ export default function PlaybackPage() {
           sampleRef={boardSampleRef}
           onSampleChange={setBoardSampleVersion}
           pageKey={boardPageIndex}
+          background={boardBackground}
+          onBackgroundChange={setBoardBackground}
         >
           {/* Inside the paper, not beside it. As a sibling of the board this pill was
               positioned against the window and sat outside the sheet it belongs to —
@@ -1718,9 +1768,12 @@ export default function PlaybackPage() {
       {magnifierOn ? (
         <MagnifierOverlay
           canvasRef={canvasRef}
+          inkCanvasRef={slideInkRef}
           frameRef={frameRef}
           isNative={isNative}
-          repaintKey={pageIndex + ':' + step + ':' + viewMode + ':' + box.width}
+          repaintKey={
+            pageIndex + ':' + step + ':' + viewMode + ':' + box.width + ':' + currentStrokes.length
+          }
           // Over the board it samples the board. It used to be forbidden there, which meant
           // the one surface a presenter writes on was the one that could not be magnified.
           source={
@@ -1843,50 +1896,7 @@ export default function PlaybackPage() {
                 还原元素变换
               </button>
             ) : null}
-            <ContextSubmenu label="显示修饰" testId="stage-menu-decorations">
-              <button
-                type="button"
-                role="menuitemcheckbox"
-                aria-checked={tab?.decorations?.ink !== false}
-                data-testid="stage-menu-decoration-ink"
-                onClick={() => {
-                  if (!tab) return
-                  useAppStore.getState().setDecorationVisibility(tab.tabId, {
-                    ink: tab.decorations?.ink === false
-                  })
-                }}
-              >
-                {tab?.decorations?.ink !== false ? '✓ ' : '　'}批注
-              </button>
-              <button
-                type="button"
-                role="menuitemcheckbox"
-                aria-checked={tab?.decorations?.move !== false}
-                data-testid="stage-menu-decoration-move"
-                onClick={() => {
-                  if (!tab) return
-                  useAppStore.getState().setDecorationVisibility(tab.tabId, {
-                    move: tab.decorations?.move === false
-                  })
-                }}
-              >
-                {tab?.decorations?.move !== false ? '✓ ' : '　'}移动
-              </button>
-              <button
-                type="button"
-                role="menuitemcheckbox"
-                aria-checked={tab?.decorations?.scale !== false}
-                data-testid="stage-menu-decoration-scale"
-                onClick={() => {
-                  if (!tab) return
-                  useAppStore.getState().setDecorationVisibility(tab.tabId, {
-                    scale: tab.decorations?.scale === false
-                  })
-                }}
-              >
-                {tab?.decorations?.scale !== false ? '✓ ' : '　'}缩放
-              </button>
-            </ContextSubmenu>
+
             <ContextSubmenu label="分享本页" testId="stage-menu-share">
               <button
                 type="button"

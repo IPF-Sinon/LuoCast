@@ -919,3 +919,29 @@
   cursor: pointer;
   padding: 0 2px;
 }
+
+/* In fullscreen the title strip must not be a drag handle: dragging it would pull the
+   window out of fullscreen instead of letting the presenter click controls. */
+.preview[data-fullscreen='true'] .topbar {
+  -webkit-app-region: no-drag;
+}
+
+/* The active tab lifts and eases between states; closing first retracts to the left. */
+.tab {
+  transition: background 0.2s ease, color 0.2s ease, transform 0.22s cubic-bezier(0.34, 1.56, 0.64, 1), opacity 0.18s ease, max-width 0.18s ease, padding 0.18s ease;
+}
+.tab[data-active='true'] {
+  transform: translateY(-1px);
+}
+.tab[data-closing='true'] {
+  animation: tab-close-left 180ms cubic-bezier(0.4, 0, 1, 1) both;
+  pointer-events: none;
+}
+@keyframes tab-close-left {
+  from { transform: translateX(0) scale(1); opacity: 1; }
+  to { transform: translateX(-28px) scale(0.88); opacity: 0; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .tab { transition: none; }
+  .tab[data-closing='true'] { animation: none; }
+}

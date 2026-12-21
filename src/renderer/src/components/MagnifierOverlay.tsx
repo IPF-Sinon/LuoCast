@@ -5,6 +5,7 @@ import {
   MAGNIFIER_LIGHTS_OUT_SHADOW,
   centeredMagnifierRect,
   clampMagnifierZoom,
+  magnifierFocalPoint,
   moveMagnifierRect,
   resizeMagnifierRect,
   type MagnifierCorner,
@@ -20,6 +21,8 @@ import {
 interface MagnifierOverlayProps {
   /** The canvas holding the rendered page, for the bitmap strategy. */
   canvasRef?: { current: HTMLCanvasElement | null }
+  /** The live annotation layer over the slide; it is a sibling of the page canvas. */
+  inkCanvasRef?: { current: HTMLCanvasElement | null }
   /** The element the page is laid out in, for the DOM strategy and the focal origin. */
   frameRef?: { current: HTMLDivElement | null }
   /** A natively drawn page (PPTX or DOCX) is live DOM; anything else is a bitmap. */
@@ -54,9 +57,11 @@ const HANDLES: MagnifierCorner[] = ['nw', 'ne', 'sw', 'se']
  * around it became a rectangle you can hold.
  */
 export function MagnifierOverlay(props: MagnifierOverlayProps): ReactNode {
-  const { canvasRef, frameRef, isNative, children, repaintKey, source, onClose } = props
+  const { canvasRef, inkCanvasRef, frameRef, isNative, children, repaintKey, source, onClose } = props
   const boxRef = useRef<HTMLDivElement | null>(null)
   const canvasTargetRef = useRef<HTMLCanvasElement | null>(null)
+  /** The DOM strategy's ink copy; a canvas can be drawn once into a second surface. */
+  const inkDomRef = useRef<HTMLCanvasElement | null>(null)
   const [rect, setRect] = useState<MagnifierRect>(() =>
     centeredMagnifierRect({ width: window.innerWidth, height: window.innerHeight })
   )
@@ -115,7 +120,33 @@ export function MagnifierOverlay(props: MagnifierOverlayProps): ReactNode {
     if (canvas.getBoundingClientRect().width < 1) return
     const origin = frame ? { x: frame.rect.left, y: frame.rect.top } : pageOrigin
     paintBitmapMagnifier(target, canvas, rect, origin, zoom)
-  }, [usesDomCopy, source, canvasRef, pageOrigin, rect, zoom])
+    // The page canvas and the ink layer are siblings; the lens must see both. Paint the
+    // ink with the same focal transform after the page, so annotations are not missing.
+    const ink = inkCanvasRef?.current
+    if (ink && ink.width > 1 && ink.height > 1) {
+      const ctx = target.getContext('2d')
+      const dpr = Math.min(2, window.devicePixelRatio || 1)
+      if (ctx) {
+        const focal = magnifierFocalPoint(rect, origin)
+        ctx.save()
+        ctx.translate(target.width / 2, target.height / 2)
+        ctx.scale(zoom * dpr, zoom * dpr)
+        ctx.translate(-focal.x, -focal.y)
+        ctx.drawImage(
+          ink,
+          0,
+          0,
+          ink.width,
+          ink.height,
+          0,
+          0,
+          ink.clientWidth || canvas.clientWidth,
+          ink.clientHeight || canvas.clientHeight
+        )
+        ctx.restore()
+      }
+    }
+  }, [usesDomCopy, source, canvasRef, inkCanvasRef, pageOrigin, rect, zoom])
 
   // Repaint the bitmap box whenever anything it shows could have changed: the box, the
   // power, the page itself, or a source that says its content changed. Without the page in
@@ -124,6 +155,21 @@ export function MagnifierOverlay(props: MagnifierOverlayProps): ReactNode {
   useEffect(() => {
     paint()
   }, [paint, repaintKey, sourceVersion])
+
+  // The DOM strategy copies the page as live DOM. The ink layer is a sibling canvas, so
+  // draw its current pixels into a matching canvas inside the scaled copy as well.
+  useEffect(() => {
+    if (!usesDomCopy) return
+    const target = inkDomRef.current
+    const ink = inkCanvasRef?.current
+    if (!target || !ink || ink.width < 1 || ink.height < 1) return
+    if (target.width !== ink.width) target.width = ink.width
+    if (target.height !== ink.height) target.height = ink.height
+    const ctx = target.getContext('2d')
+    if (!ctx) return
+    ctx.clearRect(0, 0, target.width, target.height)
+    ctx.drawImage(ink, 0, 0)
+  }, [usesDomCopy, inkCanvasRef, repaintKey, sourceVersion, zoom, rect])
 
   /**
    * A live surface — the whiteboard — keeps painting while the box is open.
@@ -299,6 +345,19 @@ export function MagnifierOverlay(props: MagnifierOverlayProps): ReactNode {
                 }}
               >
                 {children}
+                <canvas
+                  ref={inkDomRef}
+                  data-testid="magnifier-ink-dom"
+                  aria-hidden="true"
+                  style={{
+                    position: 'absolute',
+                    left: 0,
+                    top: 0,
+                    width: '100%',
+                    height: '100%',
+                    pointerEvents: 'none'
+                  }}
+                />
               </div>
             </div>
           ) : (

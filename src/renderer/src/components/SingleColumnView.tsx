@@ -162,6 +162,11 @@ export function SingleColumnView(props: SingleColumnViewProps) {
   )
   const [zoom, setZoom] = useState(1)
   const zoomRef = useRef(1)
+  const [zoomMenuOpen, setZoomMenuOpen] = useState(false)
+  const [zoomDraft, setZoomDraft] = useState('100')
+  const zoomBoxRef = useRef<HTMLDivElement | null>(null)
+  const pendingZoom = useRef<{ next: number; x: number; y: number } | null>(null)
+  const zoomFrame = useRef(0)
   /** Scroll position to restore once the new width has been laid out. */
   const pendingScroll = useRef<{ left: number; top: number } | null>(null)
   const currentPage = useRef(-1)
@@ -391,7 +396,9 @@ export function SingleColumnView(props: SingleColumnViewProps) {
 
   // Desktop trackpads report a pinch as ctrl+wheel, which always zooms. A plain wheel
   // scrolls by default; when the reader has asked for wheel zoom it zooms instead, so the
-  // same wheel can do either job without a modifier nobody discovers.
+  // same wheel can do either job without a modifier nobody discovers. Wheel bursts are
+  // coalesced to one layout per animation frame: applying each event caused the whole
+  // column to relayout and repaint several times in one tick.
   useEffect(() => {
     const scroller = scrollerRef.current
     if (!scroller) return
@@ -400,12 +407,36 @@ export function SingleColumnView(props: SingleColumnViewProps) {
       if (!wantsZoom) return
       event.preventDefault()
       const delta = event.deltaMode === 1 ? event.deltaY * 16 : event.deltaY
-      // A gentler curve than before: the old 0.0025 moved a page several steps per tick.
-      applyZoom(zoomRef.current * Math.exp(-delta * 0.0018), event.clientX, event.clientY)
+      pendingZoom.current = {
+        next: (pendingZoom.current?.next ?? zoomRef.current) * Math.exp(-delta * 0.0018),
+        x: event.clientX,
+        y: event.clientY
+      }
+      if (zoomFrame.current) return
+      zoomFrame.current = requestAnimationFrame(() => {
+        zoomFrame.current = 0
+        const pending = pendingZoom.current
+        pendingZoom.current = null
+        if (pending) applyZoom(pending.next, pending.x, pending.y)
+      })
     }
     scroller.addEventListener('wheel', onWheel, { passive: false })
-    return () => scroller.removeEventListener('wheel', onWheel)
+    return () => {
+      scroller.removeEventListener('wheel', onWheel)
+      if (zoomFrame.current) cancelAnimationFrame(zoomFrame.current)
+    }
   }, [applyZoom, wheelMode])
+
+  useEffect(() => {
+    if (!zoomMenuOpen) return
+    const onDown = (event: PointerEvent): void => {
+      if (zoomBoxRef.current && !zoomBoxRef.current.contains(event.target as Node)) {
+        setZoomMenuOpen(false)
+      }
+    }
+    window.addEventListener('pointerdown', onDown, true)
+    return () => window.removeEventListener('pointerdown', onDown, true)
+  }, [zoomMenuOpen])
 
   // Two-finger pinch on touch screens. touchmove must be non-passive to be able to
   // stop the browser from doing its own page zoom.
@@ -525,23 +556,81 @@ export function SingleColumnView(props: SingleColumnViewProps) {
           {pages}
         </div>
       </div>
-      {Math.abs(zoom - 1) > 0.001 ? (
+      <div className="sc-zoom-box" ref={zoomBoxRef}>
+        {zoomMenuOpen ? (
+          <div className="sc-zoom-popover" data-testid="sc-zoom-popover">
+            <button
+              type="button"
+              data-testid="sc-zoom-out"
+              aria-label="减小缩放"
+              onClick={() => {
+                const scroller = scrollerRef.current
+                if (!scroller) return
+                const rect = scroller.getBoundingClientRect()
+                applyZoom(zoomRef.current - 0.1, rect.left + rect.width / 2, rect.top + rect.height / 2)
+              }}
+            >
+              −
+            </button>
+            <input
+              className="sc-zoom-input"
+              data-testid="sc-zoom-input"
+              aria-label="缩放百分比"
+              value={zoomDraft}
+              onChange={(event) => setZoomDraft(event.target.value.replace(/[^0-9]/g, ''))}
+              onKeyDown={(event) => {
+                if (event.key !== 'Enter') return
+                const value = Number.parseInt(zoomDraft, 10)
+                if (!Number.isFinite(value)) return
+                const scroller = scrollerRef.current
+                if (!scroller) return
+                const rect = scroller.getBoundingClientRect()
+                applyZoom(value / 100, rect.left + rect.width / 2, rect.top + rect.height / 2)
+                setZoomMenuOpen(false)
+              }}
+            />
+            <span>%</span>
+            <button
+              type="button"
+              data-testid="sc-zoom-in"
+              aria-label="增大缩放"
+              onClick={() => {
+                const scroller = scrollerRef.current
+                if (!scroller) return
+                const rect = scroller.getBoundingClientRect()
+                applyZoom(zoomRef.current + 0.1, rect.left + rect.width / 2, rect.top + rect.height / 2)
+              }}
+            >
+              +
+            </button>
+            <button
+              type="button"
+              data-testid="sc-zoom-reset"
+              onClick={() => {
+                const scroller = scrollerRef.current
+                if (!scroller) return
+                const rect = scroller.getBoundingClientRect()
+                applyZoom(1, rect.left + rect.width / 2, rect.top + rect.height / 2)
+              }}
+            >
+              还原
+            </button>
+          </div>
+        ) : null}
         <button
           type="button"
           className="sc-zoom"
           data-testid="sc-zoom"
-          title="恢复 100%"
-          aria-label={'当前缩放 ' + Math.round(zoom * 100) + '%，点击恢复 100%'}
+          title="缩放"
+          aria-label={'当前缩放 ' + Math.round(zoom * 100) + '%，点击调整'}
           onClick={() => {
-            const scroller = scrollerRef.current
-            if (!scroller) return
-            const rect = scroller.getBoundingClientRect()
-            applyZoom(1, rect.left + rect.width / 2, rect.top + rect.height / 2)
+            setZoomDraft(String(Math.round(zoomRef.current * 100)))
+            setZoomMenuOpen((open) => !open)
           }}
         >
           {Math.round(zoom * 100)}%
         </button>
-      ) : null}
+      </div>
     </div>
   )
 }

@@ -4,8 +4,10 @@
  * The renderer library draws a media shape as a bare `<video controls>` or
  * `<audio controls>`. Two things about that are wrong for a classroom:
  *
- * - A video shows its own controls over a poster frame, and the poster is the only thing
- *   the audience is meant to see until the presenter starts it.
+ * - A video with a poster shows the library's own "Play" button over the poster and keeps
+ *   the video element hidden. The host then added a second veil, so the audience saw two
+ *   play buttons, and starting from the host veil left the library button and the poster
+ *   in place.
  * - An audio shape gets a literal "Play" button, which replaces the icon the author drew.
  *   A deck that marks a listening exercise with a speaker icon ends up showing an English
  *   word instead.
@@ -17,6 +19,10 @@
 
 /** Marks an element whose media has already been adapted. */
 const ADAPTED = 'data-luocast-media'
+/** Marks the host's own start control. */
+const ENTRY = 'data-luocast-media-entry'
+/** The class the slide view and Playback use to recognise the host's veil. */
+const VEIL_CLASS = 'luocast-media-veil'
 
 /** A small inline triangle, so the play mark does not depend on a font. */
 const PLAY_ICON =
@@ -46,51 +52,292 @@ function isVendorPlayButton(element: Element): boolean {
   return text === 'Play' || text.startsWith('Play ')
 }
 
+/** Remove every copy of the library's own Play button from a media shape. */
+function removeVendorPlayButtons(holder: HTMLElement): void {
+  for (const child of Array.from(holder.querySelectorAll('button'))) {
+    if (isVendorPlayButton(child)) child.remove()
+  }
+}
+
+/** The holder is the media shape itself. The library normally makes it absolute. */
+function ensurePosition(holder: HTMLElement): void {
+  const position = holder.style.position
+  if (!position || position === 'static') holder.style.position = 'relative'
+}
+
 /**
- * Cover a video with a poster and a play mark.
+ * The library draws a poster as a sibling image node inside the media shape.
  *
- * Native controls stay off until the presenter starts it: a control bar full of buttons
- * over a still frame is the thing PowerPoint does not do, and on a projector those
- * controls are unreadable anyway.
+ * It is not the video's `poster` attribute: it is real DOM that stays above the video,
+ * which is why the video has to be unhidden and the poster has to be hidden when the
+ * first frame is actually available.
  */
-function adaptVideo(video: HTMLVideoElement): void {
-  if (video.hasAttribute(ADAPTED)) return
-  video.setAttribute(ADAPTED, 'video')
-  video.controls = false
-  // preload="none" is the vendor's choice and is kept: a slide with four videos should not
-  // pull four media files over the disk when it opens.
+function findPoster(holder: HTMLElement): { image: HTMLImageElement; container: HTMLElement | null } | null {
+  const image = holder.querySelector('img')
+  if (!image) return null
+  const wrapper = image.closest<HTMLElement>('[data-rpv-node-id]')
+  return { image, container: wrapper && wrapper !== holder ? wrapper : null }
+}
 
-  const holder = video.parentElement
-  if (!holder) return
-  holder.style.position = holder.style.position || 'relative'
+type FrameCallbackVideo = {
+  requestVideoFrameCallback?: (callback: () => void) => number
+  cancelVideoFrameCallback?: (handle: number) => void
+}
 
-  const overlay = document.createElement('button')
-  overlay.type = 'button'
-  overlay.className = 'luocast-media-veil'
-  overlay.setAttribute('aria-label', '播放视频')
-  overlay.innerHTML = '<span class="luocast-media-play">' + PLAY_ICON + '</span>'
-  overlay.style.cssText =
+type VideoPhase = 'idle' | 'loading' | 'playing' | 'error'
+type VeilMode = 'ready' | 'loading' | 'error'
+
+interface VideoState {
+  veil: HTMLButtonElement | null
+  posterImage: HTMLImageElement | null
+  posterContainer: HTMLElement | null
+  phase: VideoPhase
+  /** Increments on every start, failure and teardown, so a late promise cannot win. */
+  token: number
+  frameCleanup: (() => void) | null
+  errorHandler: () => void
+  start: () => void
+}
+
+const videoStates = new WeakMap<HTMLVideoElement, VideoState>()
+
+function setPosterHidden(state: VideoState, hidden: boolean): void {
+  if (state.posterImage) state.posterImage.hidden = hidden
+  if (state.posterContainer) state.posterContainer.hidden = hidden
+}
+
+/** Remove host veils, optionally keeping the one this state currently owns. */
+function removeHostVeils(holder: HTMLElement, keep: HTMLButtonElement | null = null): void {
+  for (const child of Array.from(holder.querySelectorAll('.' + VEIL_CLASS))) {
+    if (child !== keep) child.remove()
+  }
+}
+
+function setVeilContent(veil: HTMLButtonElement, mode: VeilMode): void {
+  veil.dataset.state = mode
+  veil.disabled = mode === 'loading'
+  veil.setAttribute('aria-busy', mode === 'loading' ? 'true' : 'false')
+  veil.style.cursor = mode === 'loading' ? 'default' : 'pointer'
+  if (mode === 'ready') {
+    veil.setAttribute('aria-label', '播放视频')
+    veil.innerHTML = '<span class="luocast-media-play">' + PLAY_ICON + '</span>'
+  } else if (mode === 'loading') {
+    veil.setAttribute('aria-label', '正在载入视频')
+    veil.innerHTML = '<span class="luocast-media-loading">正在载入…</span>'
+  } else {
+    veil.setAttribute('aria-label', '重试播放视频')
+    veil.innerHTML = '<span class="luocast-media-retry">播放失败，点击重试</span>'
+  }
+}
+
+function createVeil(state: VideoState): HTMLButtonElement {
+  const veil = document.createElement('button')
+  veil.type = 'button'
+  veil.className = VEIL_CLASS
+  veil.setAttribute(ENTRY, 'video')
+  veil.style.cssText =
     'position:absolute;inset:0;display:flex;align-items:center;justify-content:center;' +
     'border:0;padding:0;margin:0;cursor:pointer;color:#fff;background:rgba(12,16,22,0.22);' +
-    'backdrop-filter:blur(0.5px);'
-
-  const start = (): void => {
-    overlay.remove()
-    video.controls = true
-    // A rejected play() is a codec or a policy problem, not a click failure. Putting the
-    // veil back is the honest answer: the presenter can see the slide did not start.
-    void video.play().catch(() => {
-      video.controls = false
-      if (!overlay.isConnected) holder.append(overlay)
-    })
-  }
-  overlay.addEventListener('click', (event) => {
+    'backdrop-filter:blur(0.5px);font-size:14px;font-family:inherit;z-index:3;'
+  veil.addEventListener('click', (event) => {
     event.stopPropagation()
     event.preventDefault()
-    start()
+    state.start()
   })
-  // A poster-less video still needs the frame drawn before the veil goes away.
-  holder.append(overlay)
+  return veil
+}
+
+/**
+ * Show (or update) the one host entry for a video.
+ *
+ * There is deliberately never a second start control: the vendor's poster button is
+ * removed before this runs, and a stale veil is removed before a new one is appended.
+ */
+function showVeil(video: HTMLVideoElement, state: VideoState, mode: VeilMode): void {
+  const holder = video.parentElement
+  if (!holder) return
+  ensurePosition(holder)
+  let veil = state.veil
+  if (!veil || !veil.isConnected || veil.parentElement !== holder) {
+    removeHostVeils(holder)
+    veil = createVeil(state)
+    state.veil = veil
+    holder.append(veil)
+  } else {
+    removeHostVeils(holder, veil)
+  }
+  setVeilContent(veil, mode)
+}
+
+function removeVeil(state: VideoState): void {
+  state.veil?.remove()
+  state.veil = null
+}
+
+/**
+ * Wait until a frame can actually be shown, not merely until `play()` resolves.
+ *
+ * The promise resolves when playback is allowed to start, which can be before the first
+ * frame is decoded and painted. Removing the veil there is what produced a black flash
+ * (and, on a poster slide, a still poster over a playing video).
+ */
+function waitForFirstFrame(video: HTMLVideoElement, state: VideoState, onFrame: () => void): void {
+  let settled = false
+  const listeners: Array<[string, EventListener]> = []
+  let frameCallbackId: number | null = null
+
+  const cleanup = (): void => {
+    for (const [type, handler] of listeners) video.removeEventListener(type, handler)
+    listeners.length = 0
+    if (frameCallbackId !== null) {
+      const cancel = (video as unknown as FrameCallbackVideo).cancelVideoFrameCallback
+      if (typeof cancel === 'function') {
+        try {
+          cancel.call(video, frameCallbackId)
+        } catch {
+          // The callback may already have fired.
+        }
+      }
+      frameCallbackId = null
+    }
+    if (state.frameCleanup === cleanup) state.frameCleanup = null
+  }
+
+  const reveal = (): void => {
+    if (settled) return
+    settled = true
+    cleanup()
+    onFrame()
+  }
+
+  for (const type of ['loadeddata', 'canplay', 'playing']) {
+    const handler = (): void => reveal()
+    listeners.push([type, handler])
+    video.addEventListener(type, handler)
+  }
+  state.frameCleanup = cleanup
+
+  const callbackVideo = video as unknown as FrameCallbackVideo
+  if (typeof callbackVideo.requestVideoFrameCallback === 'function') {
+    try {
+      frameCallbackId = callbackVideo.requestVideoFrameCallback(() => {
+        frameCallbackId = null
+        reveal()
+      })
+    } catch {
+      frameCallbackId = null
+    }
+  }
+  // An autoplay video may already be presenting frames before the adapter ran.
+  if (!video.paused && video.readyState >= 2 && frameCallbackId === null) reveal()
+}
+
+function failVideo(video: HTMLVideoElement, state: VideoState): void {
+  if (state.phase === 'error') return
+  state.token += 1
+  state.phase = 'error'
+  state.frameCleanup?.()
+  state.frameCleanup = null
+  video.controls = false
+  setPosterHidden(state, false)
+  try {
+    video.pause()
+  } catch {
+    // Already detached.
+  }
+  showVeil(video, state, 'error')
+}
+
+function startVideo(video: HTMLVideoElement, state: VideoState, showLoading: boolean): void {
+  if (state.phase === 'loading' || state.phase === 'playing') return
+  state.token += 1
+  const token = state.token
+  state.phase = 'loading'
+  setPosterHidden(state, false)
+  if (showLoading) showVeil(video, state, 'loading')
+
+  const onFrame = (): void => {
+    if (state.token !== token || state.phase !== 'loading') return
+    state.phase = 'playing'
+    state.frameCleanup?.()
+    state.frameCleanup = null
+    removeVeil(state)
+    setPosterHidden(state, true)
+    video.controls = true
+  }
+
+  waitForFirstFrame(video, state, onFrame)
+
+  let promise: Promise<void> | undefined
+  try {
+    promise = video.play()
+  } catch {
+    if (state.token === token && state.phase === 'loading') failVideo(video, state)
+    return
+  }
+  if (promise && typeof promise.catch === 'function') {
+    promise.catch(() => {
+      if (state.token === token && state.phase === 'loading') failVideo(video, state)
+    })
+  }
+}
+
+/**
+ * Unify the library's poster Play button and the host veil into one entry.
+ *
+ * With a poster the library hides the video element and draws its own button. The video
+ * is made visible underneath the poster (so the first frame has somewhere to appear),
+ * the library button is removed, and the host veil is the only start control.
+ */
+function adaptVideo(video: HTMLVideoElement): void {
+  if (video.hasAttribute(ADAPTED)) {
+    const holder = video.parentElement
+    if (holder) removeVendorPlayButtons(holder)
+    return
+  }
+  const holder = video.parentElement
+  if (!holder) return
+  video.setAttribute(ADAPTED, 'video')
+  video.controls = false
+  removeVendorPlayButtons(holder)
+  ensurePosition(holder)
+
+  const poster = findPoster(holder)
+  if (poster) {
+    poster.image.hidden = false
+    if (poster.container) poster.container.hidden = false
+  }
+  // The library sets `hidden` on a video with a poster. Keeping that would leave the host
+  // veil covering an invisible video, so the first frame could never appear.
+  video.hidden = false
+
+  const state: VideoState = {
+    veil: null,
+    posterImage: poster?.image ?? null,
+    posterContainer: poster?.container ?? null,
+    phase: 'idle',
+    token: 0,
+    frameCleanup: null,
+    errorHandler: () => undefined,
+    start: () => undefined
+  }
+  state.start = () => startVideo(video, state, true)
+  state.errorHandler = () => {
+    if (video.isConnected) failVideo(video, state)
+  }
+  video.addEventListener('error', state.errorHandler)
+  videoStates.set(video, state)
+
+  // `autoplay` is the author's decision. Start without a click and without a start
+  // button; if the browser blocks it, the failure path below leaves a retry entry.
+  const autoplay = video.autoplay || video.dataset.autoplay === 'true'
+  if (autoplay) {
+    startVideo(video, state, false)
+  } else if (video.error) {
+    showVeil(video, state, 'error')
+  } else {
+    showVeil(video, state, 'ready')
+  }
 }
 
 /**
@@ -247,7 +494,13 @@ export function adaptMedia(root: HTMLElement): void {
   }
 }
 
-/** Pause every media element under a root, used when a slide goes away. */
+/**
+ * Pause every media element under a root, used when a slide goes away.
+ *
+ * The slide element is reused for the next page, so the host state has to go with it:
+ * the veil and its listeners are removed, the library's poster is restored, and a later
+ * `adaptMedia` starts the next page from a clean video element.
+ */
 export function pauseMedia(root: HTMLElement | null): void {
   if (!root) return
   for (const element of Array.from(root.querySelectorAll('video, audio'))) {
@@ -257,5 +510,29 @@ export function pauseMedia(root: HTMLElement | null): void {
     } catch {
       // Already detached.
     }
+    if (element.tagName !== 'VIDEO') continue
+    const video = element as HTMLVideoElement
+    const state = videoStates.get(video)
+    if (!state) {
+      if (video.hasAttribute(ADAPTED)) video.removeAttribute(ADAPTED)
+      continue
+    }
+    state.token += 1
+    state.phase = 'idle'
+    state.frameCleanup?.()
+    state.frameCleanup = null
+    video.removeEventListener('error', state.errorHandler)
+    removeVeil(state)
+    const holder = video.parentElement
+    if (holder) removeHostVeils(holder)
+    video.controls = false
+    if (state.posterImage) {
+      setPosterHidden(state, false)
+      video.hidden = true
+    } else {
+      video.hidden = false
+    }
+    video.removeAttribute(ADAPTED)
+    videoStates.delete(video)
   }
 }

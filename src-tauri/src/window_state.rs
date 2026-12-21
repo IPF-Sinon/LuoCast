@@ -458,7 +458,9 @@ pub fn resolve_startup_geometry(
 ) -> StartupGeometry {
     let fixed = fixed.clamped();
     if fixed.enabled {
-        let (x, y) = if remember {
+        let (x, y) = if fixed.x.is_some() || fixed.y.is_some() {
+            (fixed.x.or(if remember { saved.x } else { None }), fixed.y.or(if remember { saved.y } else { None }))
+        } else if remember {
             (saved.x, saved.y)
         } else {
             (None, None)
@@ -577,8 +579,8 @@ pub fn apply_fixed_now(window: &WebviewWindow, fixed: FixedWindowSize) -> bool {
         &StartupGeometry {
             width,
             height,
-            x: None,
-            y: None,
+            x: fixed.x,
+            y: fixed.y,
             maximized: false,
             source: GeometrySource::Fixed,
         },
@@ -779,6 +781,8 @@ mod tests {
             width,
             height,
             apply_on_unminimize: false,
+            x: None,
+            y: None,
         }
     }
 

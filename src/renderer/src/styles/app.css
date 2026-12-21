@@ -428,3 +428,64 @@ button:disabled {
   display: flex;
   gap: 10px;
 }
+
+/* Settings and About live in tabs. They fill the workspace instead of floating over it. */
+.settings-tab-page {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  padding: 18px;
+  overflow: hidden;
+  background: var(--bg-panel-soft);
+}
+.sheet-embedded {
+  width: min(1120px, 100%);
+  max-height: none;
+  height: 100%;
+  margin: 0 auto;
+  box-shadow: 0 12px 36px rgba(17, 24, 39, 0.12);
+}
+.sheet-head-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.sheet-search {
+  width: min(240px, 32vw);
+}
+.sheet-unsaved {
+  padding: 5px 16px;
+  font-size: 12px;
+  color: #92400e;
+  background: color-mix(in srgb, #f59e0b 16%, transparent);
+  border-bottom: 1px solid color-mix(in srgb, #f59e0b 30%, transparent);
+}
+.sheet-footer {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 12px;
+  padding: 10px 16px;
+  border-top: 1px solid var(--line);
+  background: var(--bg-panel);
+}
+.sheet-save {
+  min-width: 84px;
+}
+.sheet-save-error {
+  margin-right: auto;
+  color: #b91c1c;
+  font-size: 12px;
+  overflow-wrap: anywhere;
+}
+.sheet-body .sheet-row[hidden] {
+  display: none;
+}
+.about-tab-page {
+  flex: 1;
+  min-height: 0;
+  display: grid;
+  place-items: center;
+  padding: 24px;
+  background: var(--bg-panel-soft);
+}

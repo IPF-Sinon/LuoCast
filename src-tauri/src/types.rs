@@ -191,6 +191,8 @@ pub struct AppSettings {
     pub window: WindowState,
     /// A size the app should always open at, ignoring the remembered one while it is on.
     pub fixed_window_size: FixedWindowSize,
+    /// Close document tabs when the app is minimized. Default true.
+    pub close_tabs_on_minimize: bool,
 }
 
 /// The window geometry to reopen with.
@@ -316,6 +318,11 @@ pub struct FixedWindowSize {
     /// expect it to come back however they left it. When on, the window manager's restored
     /// size is overridden, because that size is not necessarily the fixed one.
     pub apply_on_unminimize: bool,
+    /// Fixed logical position; None keeps the remembered position.
+    #[serde(default)]
+    pub x: Option<i32>,
+    #[serde(default)]
+    pub y: Option<i32>,
 }
 
 impl Default for FixedWindowSize {
@@ -325,6 +332,8 @@ impl Default for FixedWindowSize {
             width: DEFAULT_WINDOW_WIDTH,
             height: DEFAULT_WINDOW_HEIGHT,
             apply_on_unminimize: false,
+            x: None,
+            y: None,
         }
     }
 }
@@ -667,6 +676,7 @@ impl Default for AppSettings {
             home: HomeConfig::default(),
             window: WindowState::default(),
             fixed_window_size: FixedWindowSize::default(),
+            close_tabs_on_minimize: true,
         }
     }
 }
@@ -873,6 +883,7 @@ pub struct PlayState {
 pub struct WindowStateEvent {
     pub fullscreen: bool,
     pub maximized: bool,
+    pub minimized: bool,
 }
 
 /// The settings patch the renderer sends. Every field is optional, so a partial
@@ -912,6 +923,7 @@ pub struct SettingsPatch {
     pub home: Option<HomeConfig>,
     pub window: Option<WindowState>,
     pub fixed_window_size: Option<FixedWindowSize>,
+    pub close_tabs_on_minimize: Option<bool>,
 }
 #[cfg(test)]
 mod tests {
@@ -949,6 +961,8 @@ mod tests {
             width: 0,
             height: 0,
             apply_on_unminimize: false,
+            x: None,
+            y: None,
         }
         .clamped();
         assert_eq!((tiny.width, tiny.height), (MIN_WINDOW_WIDTH, MIN_WINDOW_HEIGHT));
@@ -958,6 +972,8 @@ mod tests {
             width: 99999,
             height: 99999,
             apply_on_unminimize: false,
+            x: None,
+            y: None,
         }
         .clamped();
         assert_eq!(
@@ -971,6 +987,8 @@ mod tests {
             width: 800,
             height: 600,
             apply_on_unminimize: true,
+            x: None,
+            y: None,
         }
         .clamped();
         assert_eq!((kept.width, kept.height), (800, 600));
@@ -988,7 +1006,9 @@ mod tests {
                 enabled: true,
                 width: 700,
                 height: 500,
-                apply_on_unminimize: false,
+            apply_on_unminimize: false,
+            x: None,
+            y: None,
             }
             .size(),
             Some((700, 500))

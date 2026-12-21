@@ -14,19 +14,17 @@ describe('the settings sheet tabs', () => {
 
   const ids = [...sheet.matchAll(/\{ id: '([a-z]+)', label: '/g)].map((m) => m[1])
 
-  it('has the sections the sheet declares', () => {
+  it('has the sections the sheet declares and no catch-all tab', () => {
     expect(ids).toContain('general')
-    expect(ids).toContain('all')
+    expect(ids).not.toContain('all')
   })
 
-  it('hides other sections for every tab except 全部设置', () => {
+  it('hides other sections for every tab', () => {
     for (const id of ids) {
-      if (id === 'all') continue
       expect(css, 'missing hide rule for ' + id).toContain(
         ".sheet-body[data-section-active='" + id + "'] .sheet-row:not([data-section='" + id + "'])"
       )
     }
-    // 全部设置 must not hide anything: no rule may target it.
     expect(css).not.toContain("data-section-active='all'")
   })
 

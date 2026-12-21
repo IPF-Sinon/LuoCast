@@ -28,6 +28,7 @@ import { getCurrentWebview } from '@tauri-apps/api/webview'
 import type {
   AppSettings,
   BootstrapInfo,
+  CurrentWindowGeometry,
   ConvertProgress,
   FormatInfo,
   InkPage,
@@ -141,7 +142,7 @@ export interface PlatformApi {
    * The floating ball's fullscreen button reads this. Polling `isFullscreen()` after a
    * click guessed at how long the transition would take; the host now says.
    */
-  onWindowState(cb: (state: { fullscreen: boolean; maximized: boolean }) => void): () => void
+  onWindowState(cb: (state: { fullscreen: boolean; maximized: boolean; minimized?: boolean }) => void): () => void
   onProgress(cb: (progress: ConvertProgress) => void): () => void
   /**
    * Staged progress while a document opens.
@@ -178,6 +179,9 @@ export interface PlatformApi {
 
   /** Restore the window to the default size. Refused while fullscreen. */
   resetWindowLayout(): Promise<void>
+  getCurrentWindowGeometry(): Promise<CurrentWindowGeometry>
+  minimizeWindow(): Promise<void>
+  restoreWindow(): Promise<void>
 
   /** Open a file with whatever program the system associates with it. */
   openPathExternally(path: string): Promise<void>
@@ -481,7 +485,7 @@ const tauriApi: PlatformApi = {
     call<void>('enter_playback', { deckId, pageIndex }),
   exitPlayback: () => call<void>('exit_playback'),
   onPlayState: (cb) => subscribe<{ active: boolean }>(EVENTS.playState, cb),
-  onWindowState: (cb) => subscribe<{ fullscreen: boolean; maximized: boolean }>(EVENTS.windowState, cb),
+  onWindowState: (cb) => subscribe<{ fullscreen: boolean; maximized: boolean; minimized?: boolean }>(EVENTS.windowState, cb),
   onProgress: (cb) => subscribe<ConvertProgress>(EVENTS.progress, cb),
   onOpenProgress: (cb) => channel<OpenProgress>(EVENTS.openProgress, cb).unsubscribe,
   openProgressChannel: (cb) => channel<OpenProgress>(EVENTS.openProgress, cb),
@@ -491,6 +495,9 @@ const tauriApi: PlatformApi = {
   saveInk: (deckId, pages) => call<void>('save_ink', { deckId, pages }),
 
   resetWindowLayout: () => call<void>('reset_window_layout'),
+  getCurrentWindowGeometry: () => call<CurrentWindowGeometry>('get_current_window_geometry'),
+  minimizeWindow: () => call<void>('minimize_window'),
+  restoreWindow: () => call<void>('restore_window'),
   openPathExternally: (path) => call<void>('open_path_externally', { path }),
   openInWps: (path) => call<WpsLaunch>('open_in_wps', { path }),
   pickWpsExecutable: () => call<string | null>('pick_wps_executable'),

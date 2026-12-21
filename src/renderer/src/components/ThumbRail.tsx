@@ -7,8 +7,8 @@ import type { SlideModel } from '../lib/pptx/types'
 import type { ReactPptxSlideTiming } from '../lib/pptx/deck'
 import type { HighlightScanner } from '../lib/pptx/highlight-scan'
 import type { ParsedPresentation } from '@extend-ai/react-pptx'
-import { DocxView } from './DocxView'
 import { slideThumbnail } from '../lib/pptx/thumbnails'
+import { docxThumbnail } from '../lib/docx/registry'
 import { useDocx } from '../lib/docx/use-docx'
 
 interface ThumbProps {
@@ -113,6 +113,8 @@ interface NativeThumbProps {
   pageIndex: number
   pageNumber: number
   active: boolean
+  /** Lower renders first; the active page is 0. */
+  priority: number
   onSelect: (pageIndex: number) => void
   presentation?: ParsedPresentation
   timing?: ReactPptxSlideTiming[]
@@ -125,15 +127,15 @@ interface NativeThumbProps {
 /**
  * Thumbnail for a native slide.
  *
- * The slide is rendered at its own logical size and scaled by CSS, which is far
- * cheaper than rasterising it: the DOM tree is small and the browser handles the
- * scaling on the compositor.
+ * The image is rasterised at device resolution by the deck's shared thumbnail renderer
+ * and drawn back at the rail's CSS width, so it stays sharp without a viewer per row.
  */
 function NativeThumb({
   deckId,
   pageIndex,
   pageNumber,
   active,
+  priority,
   onSelect,
   presentation,
   size,
@@ -153,16 +155,27 @@ function NativeThumb({
   // full viewer: a rail of viewers each ran their own pipeline, which is a large part of
   // why opening a big deck took so long.
   const [url, setUrl] = useState<string | null>(null)
+  // A new deck or a re-parse invalidates the image: clear before asking for the new one.
+  useEffect(() => {
+    setUrl(null)
+  }, [deckId, presentation])
   useEffect(() => {
     if (!presentation) return
     let cancelled = false
-    void slideThumbnail(deckId, presentation, pageIndex, width).then((next) => {
+    const controller = new AbortController()
+    void slideThumbnail(deckId, presentation, pageIndex, width, {
+      priority,
+      signal: controller.signal
+    }).then((next) => {
       if (!cancelled) setUrl(next)
     })
     return () => {
       cancelled = true
+      // Leaving the rail window drops a request that has not started yet. A render
+      // already in flight finishes into the cache; the scheduler bounds it at two.
+      controller.abort()
     }
-  }, [deckId, presentation, pageIndex, width])
+  }, [deckId, presentation, pageIndex, width, priority])
 
   return (
     <button
@@ -199,6 +212,8 @@ interface DocxThumbProps {
   pageIndex: number
   pageNumber: number
   active: boolean
+  /** Lower renders first; the active page is 0. */
+  priority: number
   onSelect: (pageIndex: number) => void
   /** Width of the rail's inner box, in CSS pixels. */
   width: number
@@ -207,11 +222,11 @@ interface DocxThumbProps {
 /**
  * Thumbnail for one page of a Word document.
  *
- * The page is drawn at its own logical size and scaled by CSS, the same way a
- * native slide thumbnail is: the DOM tree is small and the browser scales it on the
- * compositor, which is far cheaper than rasterising every page of a long document.
+ * The bitmap comes from the deck's one shared DOCX thumbnail renderer and is shown at
+ * the page's own aspect ratio. Mounting a DocxView here would create an editor per
+ * page, each of which clones the model and paginates the whole document.
  */
-function DocxThumb({ deckId, pageIndex, pageNumber, active, onSelect, width }: DocxThumbProps) {
+function DocxThumb({ deckId, pageIndex, pageNumber, active, priority, onSelect, width }: DocxThumbProps) {
   const prepared = useDocx(deckId, true)
   const paper = prepared?.pageSizes[pageIndex]
   // The scale comes from the page's own width: a document authored on A4 and one
@@ -220,6 +235,27 @@ function DocxThumb({ deckId, pageIndex, pageNumber, active, onSelect, width }: D
   // Each page's own shape: a Letter page and an A4 one must not be forced into the same
   // strip, and this is the page's real height once its width fills the rail.
   const height = paper ? paper.height * scale : 112
+  const [url, setUrl] = useState<string | null>(null)
+  useEffect(() => {
+    // The viewer owns the first pagination. Its settled PreparedDocx is the signal that
+    // the current page is on screen and a shared thumbnail renderer may start.
+    if (!prepared || !prepared.settled) {
+      setUrl(null)
+      return
+    }
+    let cancelled = false
+    const controller = new AbortController()
+    void docxThumbnail(deckId, prepared, pageIndex, width, {
+      priority,
+      signal: controller.signal
+    }).then((next) => {
+      if (!cancelled) setUrl(next)
+    })
+    return () => {
+      cancelled = true
+      controller.abort()
+    }
+  }, [deckId, prepared, pageIndex, width, priority])
 
   return (
     <button
@@ -233,7 +269,7 @@ function DocxThumb({ deckId, pageIndex, pageNumber, active, onSelect, width }: D
     >
       <span className="rail-index">{pageNumber}</span>
       <div className="rail-native" style={{ width, height }}>
-        <DocxView deckId={deckId} pageIndex={pageIndex} fixedScale={scale} />
+        {url ? <img className="rail-thumb-image" src={url} alt="" draggable={false} /> : null}
       </div>
     </button>
   )
@@ -344,6 +380,10 @@ export function ThumbRail({ tab, queue, onSelect }: ThumbRailProps) {
     Math.ceil((viewTop + scroll.height) / itemHeight) + OVERSCAN
   )
   const inWindow = (index: number): boolean => index >= firstVisible && index <= lastVisible
+  // Visible-first scheduling: the page being read is requested before its neighbours,
+  // and a page far down the rail never starts before a page already on screen.
+  const priorityFor = (index: number): number =>
+    index === tab.currentPage ? 0 : Math.abs(index - tab.currentPage) + 1
 
   if (isNative && parsed) {
     return (
@@ -363,6 +403,7 @@ export function ThumbRail({ tab, queue, onSelect }: ThumbRailProps) {
             pageIndex={i}
             pageNumber={i + 1}
             active={i === tab.currentPage}
+            priority={priorityFor(i)}
             onSelect={onSelect}
             presentation={parsed}
             timing={tab.pptxTiming ?? undefined}
@@ -391,13 +432,13 @@ export function ThumbRail({ tab, queue, onSelect }: ThumbRailProps) {
           setScroll({ top: element.scrollTop, height: element.clientHeight })
         }}
       >
-        {/* Windowed like the slide rail, and for a sharper reason.
-            Each thumbnail used to mount DocxView, and DocxView creates its own DOCX editor,
-            which deep-clones the whole document model three times and paginates the entire
-            file before painting anything. A 109-page vocabulary book therefore built 109
-            editors the moment the page count arrived, which is what made switching to a
-            Word tab — or simply opening one — take tens of seconds.
-            A page outside the window is now an empty box of the right height. */}
+        {/* Windowed like the slide rail. Each thumbnail is a bitmap from the deck's one
+            shared DOCX thumbnail renderer, not a DocxView: a viewer per page created an
+            editor per page, and every editor deep-cloned the model and paginated the
+            whole document before painting. A 109-page vocabulary book therefore built
+            109 editors when the page count arrived.
+            Only the visible window is mounted, the active page is requested first, and
+            a page outside the window is an empty box of the right height. */}
         {Array.from({ length: tab.pageCount }, (_, i) =>
           inWindow(i) ? (
             <DocxThumb
@@ -406,6 +447,7 @@ export function ThumbRail({ tab, queue, onSelect }: ThumbRailProps) {
               pageIndex={i}
               pageNumber={i + 1}
               active={i === tab.currentPage}
+              priority={priorityFor(i)}
               onSelect={onSelect}
               width={thumbWidth}
             />

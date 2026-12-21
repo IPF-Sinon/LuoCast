@@ -21,6 +21,8 @@ import { captureSlideSnapshot } from '../lib/slide-snapshot'
 import { useTimedNotice } from '../lib/timed-notice'
 import { ContextSubmenu } from '../components/ContextSubmenu'
 import { decorationVisibility } from '../lib/decorations'
+import { PendingChangesDialog } from '../components/PendingChangesDialog'
+import { discardSettingsDraft, settingsDraftIsDirty } from '../lib/settings-draft'
 import { TabBar } from '../components/TabBar'
 import { ChevronDown, ChevronUp, Folder, Play } from '../components/icons'
 import { SettingsSheet } from '../components/Sheets'
@@ -205,8 +207,17 @@ export default function PreviewPage({ active = true }: { active?: boolean }) {
   } | null>(null)
   /** The annotations the tab held before this session's drawing, for "discard". */
   const inkBaseline = useRef<Map<string, InkPage[]>>(new Map())
+  /** One close queue at a time: a second X must not interleave with the first. */
+  const queueRunning = useRef(false)
+  const [pendingPrompt, setPendingPrompt] = useState<{
+    title: string
+    detail?: string
+    resolve: (choice: 'save' | 'discard' | 'cancel') => void
+  } | null>(null)
   /** The setting that decides whether closing asks at all. */
   const [inkOnExit, setInkOnExit] = useState<'ask' | 'keep' | 'discard'>('ask')
+  const [closeTabsOnMinimize, setCloseTabsOnMinimize] = useState(true)
+  const minimizeHandled = useRef(false)
   /**
    * The home page configuration.
    *
@@ -605,6 +616,71 @@ export default function PreviewPage({ active = true }: { active?: boolean }) {
     }
   }, [update])
 
+  const askPending = useCallback(
+    (title: string, detail?: string): Promise<'save' | 'discard' | 'cancel'> =>
+      new Promise((resolve) => setPendingPrompt({ title, detail, resolve })),
+    []
+  )
+
+  /**
+   * Drain every unsaved domain in order, stopping at the first cancel or failed save.
+   * Settings are one item; each dirty tab is one item. This is shared by tab close,
+   * app exit and the controlled minimize path.
+   */
+  const drainPendingChanges = useCallback(
+    async (reason: 'close-tab' | 'app-exit' | 'minimize', targetId?: string): Promise<boolean> => {
+      if (queueRunning.current) return false
+      queueRunning.current = true
+      try {
+        if (settingsDraftIsDirty()) {
+          const decision = await askPending('是否保存未保存的设置项？', '有设置修改尚未写入磁盘。')
+          if (decision === 'cancel') return false
+          if (decision === 'save') {
+            try {
+              const { saveSettingsDraft } = await import('../lib/settings-draft')
+              await saveSettingsDraft()
+            } catch {
+              return false
+            }
+          } else {
+            discardSettingsDraft()
+          }
+        }
+
+        const tabs = useAppStore.getState().tabs
+        const targets =
+          reason === 'close-tab'
+            ? tabs.filter((t) => t.tabId === targetId)
+            : tabs.filter((t) => t.inkDirty)
+        for (const target of targets) {
+          if (!target.inkDirty) continue
+          const ask = inkOnExit === 'ask'
+          let decision: 'save' | 'discard' | 'cancel'
+          if (ask) {
+            decision = await askPending('是否保留“' + target.title + '”中的未保存项？', '批注笔迹尚未写入磁盘。')
+          } else {
+            decision = inkOnExit === 'keep' ? 'save' : 'discard'
+          }
+          if (decision === 'cancel') return false
+          if (decision === 'discard') {
+            await discardInk(target.tabId)
+          } else {
+            try {
+              if (target.deckId) await platform().saveInk(target.deckId, target.ink)
+              update(target.tabId, { inkDirty: false })
+            } catch {
+              return false
+            }
+          }
+        }
+        return true
+      } finally {
+        queueRunning.current = false
+      }
+    },
+    [askPending, discardInk, inkOnExit, update]
+  )
+
   /**
    * Close a tab, first asking about annotations that exist only in memory.
    *
@@ -617,38 +693,15 @@ export default function PreviewPage({ active = true }: { active?: boolean }) {
       const target = useAppStore.getState().tabs.find((t) => t.tabId === tabId)
       if (!target) return
 
-      if (target.inkDirty && inkOnExit === 'ask') {
-        // Remember what the annotations were before this session drew on them, so
-        // "discard" can restore exactly that rather than guessing at an empty list.
-        if (!inkBaseline.current.has(tabId)) {
-          inkBaseline.current.set(tabId, target.ink)
-        }
-        // The decision comes back as a value rather than being inferred from the tab
-        // afterwards: a cancel and a keep both leave the strokes in memory, and only the
-        // decision says which one happened.
-        const decision = await new Promise<'keep' | 'discard' | 'cancel'>((resolve) => {
-          setInkPrompt({ tabId, resolve })
-        })
-        if (decision === 'cancel') return
-        if (decision === 'discard') await discardInk(tabId)
-      } else if (target.inkDirty && inkOnExit === 'discard') {
-        // The setting says never keep them, so undo rather than write.
-        await discardInk(tabId)
-      } else if (target.inkDirty && inkOnExit === 'keep' && target.deckId) {
-        // The setting says always keep, so make sure the strokes are on disk before the
-        // tab goes away.
-        await platform()
-          .saveInk(target.deckId, target.ink)
-          .catch(() => {
-            // A failed save must not block the close; the user asked to close.
-          })
-      }
+      if (!inkBaseline.current.has(tabId)) inkBaseline.current.set(tabId, target.ink)
+      const proceed = await drainPendingChanges('close-tab', tabId)
+      if (!proceed) return
 
       await releaseTab(tabId)
       useAppStore.getState().closeTab(tabId)
       inkBaseline.current.delete(tabId)
     },
-    [releaseTab, inkOnExit]
+    [releaseTab, drainPendingChanges]
   )
 
   const pick = useCallback(async (category?: HomeCategory): Promise<void> => {
@@ -658,6 +711,33 @@ export default function PreviewPage({ active = true }: { active?: boolean }) {
       : await platform().pickFile()
     if (path) await openFile(path)
   }, [openFile])
+
+  // Native minimize arrives after the window is already minimized. If tabs would close,
+  // bring the window back first when there is an unsaved prompt to answer, then close the
+  // tabs only after the queue succeeds. A cancel leaves the window restored.
+  useEffect(() => {
+    return platform().onWindowState((state) => {
+      if (!state.minimized) {
+        minimizeHandled.current = false
+        return
+      }
+      if (!closeTabsOnMinimize || minimizeHandled.current) return
+      minimizeHandled.current = true
+      void (async () => {
+        const dirty = useAppStore.getState().tabs.some((t) => t.inkDirty) || settingsDraftIsDirty()
+        if (dirty) {
+          await platform().restoreWindow().catch(() => undefined)
+          const proceed = await drainPendingChanges('minimize')
+          if (!proceed) return
+        }
+        for (const t of useAppStore.getState().tabs) {
+          if (t.kind === 'home') continue
+          await releaseTab(t.tabId)
+          useAppStore.getState().closeTab(t.tabId)
+        }
+      })()
+    })
+  }, [closeTabsOnMinimize, drainPendingChanges, releaseTab])
 
   /**
    * The shell is about to exit, and annotations may still be only in memory.
@@ -670,34 +750,12 @@ export default function PreviewPage({ active = true }: { active?: boolean }) {
   useEffect(() => {
     return platform().onCloseRequest(() => {
       void (async () => {
-        const dirty = useAppStore.getState().tabs.filter((t) => t.inkDirty)
-        if (dirty.length === 0) {
-          await platform().exitApp()
-          return
-        }
-
-        for (const target of dirty) {
-          if (inkOnExit === 'keep' && target.deckId) {
-            await platform().saveInk(target.deckId, target.ink).catch(() => {
-              // Nothing more can be done; do not hold the exit on a failed write.
-            })
-            continue
-          }
-          if (inkOnExit === 'discard') {
-            await discardInk(target.tabId)
-            continue
-          }
-          // 'ask': the same dialog the close button shows.
-          const decision = await new Promise<'keep' | 'discard' | 'cancel'>((resolve) => {
-            setInkPrompt({ tabId: target.tabId, resolve })
-          })
-          if (decision === 'cancel') return
-          if (decision === 'discard') await discardInk(target.tabId)
-        }
+        const proceed = await drainPendingChanges('app-exit')
+        if (!proceed) return
         await platform().exitApp()
       })()
     })
-  }, [inkOnExit, discardInk])
+  }, [drainPendingChanges])
 
   // Tauri takes over the platform drop handler, so the DOM drop event never fires and
   // a dropped File carries no path. The real path arrives through onFileDrop instead.
@@ -751,6 +809,7 @@ export default function PreviewPage({ active = true }: { active?: boolean }) {
           .catch(() => undefined)
       }
       setInkOnExit(boot.settings.inkOnExit)
+      setCloseTabsOnMinimize(boot.settings.closeTabsOnMinimize ?? true)
       if (boot.pendingOpenPath) {
         await openFile(boot.pendingOpenPath)
       } else if (useAppStore.getState().tabs.length === 0) {
@@ -903,9 +962,9 @@ export default function PreviewPage({ active = true }: { active?: boolean }) {
           step: 0,
           triggerProgress: {},
           transform: keptTransforms,
-          strokes: item.decorations?.ink === false
-            ? []
-            : item.ink.find((entry) => entry.pageIndex === page)?.strokes ?? []
+          // Sharing always includes the annotations the presenter drew; the display switch
+          // only controls what is painted on screen.
+          strokes: item.ink.find((entry) => entry.pageIndex === page)?.strokes ?? []
         }
       })
       const result = await platform().saveSlideSnapshot({
@@ -1202,11 +1261,15 @@ export default function PreviewPage({ active = true }: { active?: boolean }) {
   const boundCategory = tab && tab.kind === 'document' ? categoryOf(tab.filePath) : null
   const binding = boundCategory && bindings ? bindings[boundCategory] : null
   const singleColumn =
-    Boolean(tab && tab.status === 'ready' && binding?.viewMode === 'single-column')
+    Boolean(
+      tab &&
+        tab.status === 'ready' &&
+        (tab.viewMode ?? binding?.viewMode) === 'single-column'
+    )
 
 
   return (
-    <div className="preview" data-testid="preview-page">
+    <div className="preview" data-testid="preview-page" data-fullscreen={fullscreen ? 'true' : undefined}>
       <TabBar
         tabs={tabs}
         activeTabId={activeTabId}
@@ -1214,22 +1277,28 @@ export default function PreviewPage({ active = true }: { active?: boolean }) {
         onClose={(id) => void closeTab(id)}
         onNewTab={() => useAppStore.getState().openHomeTab()}
         onPick={() => void pick()}
-        onSettings={() => setSettingsOpen(true)}
+        onSettings={() => useAppStore.getState().openUtilityTab('settings')}
         // Only offered for a document that has a reading mode at all: a slide deck has no
         // column layout, and the home tab has no document.
-        viewMode={tab && tab.kind === 'document' ? binding?.viewMode ?? 'slide' : undefined}
+        viewMode={
+          tab && tab.kind === 'document'
+            ? tab.viewMode ?? binding?.viewMode ?? 'slide'
+            : undefined
+        }
         onViewMode={
-          boundCategory && binding
+          tab && tab.kind === 'document' && binding
             ? (mode) => {
-                const next = { ...bindings!, [boundCategory]: { ...binding, viewMode: mode } }
-                setBindings(next)
-                void platform().setSettings({ bindings: next })
+                // Reading layout belongs to this tab. Writing the category default here
+                // made every other deck of the same kind switch to the reading column too.
+                useAppStore.getState().setViewMode(tab.tabId, mode)
               }
             : undefined
         }
       />
 
-      {tab?.kind === 'home' ? (
+      {tab?.kind === 'settings' ? null : tab?.kind === 'about' ? (
+        <AboutModal open embedded onClose={() => useAppStore.getState().closeTab(tab.tabId)} />
+      ) : tab?.kind === 'home' ? (
         <div className="preview-body" data-testid="preview-body">
           <HomeView
             title={home?.title}
@@ -1239,8 +1308,8 @@ export default function PreviewPage({ active = true }: { active?: boolean }) {
             dragBadgeImagePath={home?.dragBadgeImagePath}
             customHtmlPath={home?.mode === 'custom-html' ? home?.customHtmlPath : ''}
             accentColor={themeColor}
-            onOpenSettings={() => setSettingsOpen(true)}
-            onOpenAbout={() => setAboutOpen(true)}
+            onOpenSettings={() => useAppStore.getState().openUtilityTab('settings')}
+            onOpenAbout={() => useAppStore.getState().openUtilityTab('about')}
             onPick={(category) => void pick(category)}
             recent={recent}
             onOpenRecent={(path) => void openFile(path)}
@@ -1611,6 +1680,22 @@ export default function PreviewPage({ active = true }: { active?: boolean }) {
       </footer>
       )}
 
+      {tab?.kind === 'settings' ? (
+        <SettingsSheet
+          open
+          embedded
+          onClose={() => useAppStore.getState().closeTab(tab.tabId)}
+          onSaved={(settings) => {
+            setRecent(settings.recentFiles)
+            setHome(settings.home)
+            setThemeColor(settings.themeColor)
+            setBindings(settings.bindings)
+            setStartMode(settings.showStartMode)
+            setShowExternal(settings.showOpenExternal)
+          }}
+        />
+      ) : null}
+
       <SettingsSheet
         open={settingsOpen}
         onClose={() => setSettingsOpen(false)}
@@ -1765,10 +1850,24 @@ export default function PreviewPage({ active = true }: { active?: boolean }) {
         </div>
       ) : null}
 
-      <AboutModal open={aboutOpen} onClose={() => setAboutOpen(false)} />
+      {tab?.kind === 'about' ? null : (
+        <AboutModal open={aboutOpen} onClose={() => setAboutOpen(false)} />
+      )}
 
       {/* Asked before the tab closes, never after: closing releases the parsed deck, so a
           prompt shown afterwards would be asking about annotations that no longer exist. */}
+      <PendingChangesDialog
+        open={pendingPrompt !== null}
+        title={pendingPrompt?.title ?? ''}
+        detail={pendingPrompt?.detail}
+        onDecide={(choice) => {
+          const pending = pendingPrompt
+          if (!pending) return
+          setPendingPrompt(null)
+          pending.resolve(choice)
+        }}
+      />
+
       <ExitInkDialog
         open={inkPrompt !== null}
         onDecide={(choice) => {

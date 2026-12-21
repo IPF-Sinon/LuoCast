@@ -38,6 +38,8 @@ interface InkLayerProps {
   onCommit: (stroke: InkStroke) => void
   /** Fires when a palm-sized contact starts or ends, so the host can show an eraser cue. */
   onPalmChange?: (active: boolean) => void
+  /** Shared canvas ref so the magnifier can composite the live annotations. */
+  canvasRef?: { current: HTMLCanvasElement | null }
 }
 
 /** The eraser glyph shown in the middle of the cue ring. */
@@ -67,7 +69,8 @@ function EraserMark({ size }: { size: number }): React.JSX.Element {
  * erase every stroke the moment the presenter switched back to pointer.
  */
 export function InkLayer(props: InkLayerProps) {
-  const canvasRef = useRef<HTMLCanvasElement | null>(null)
+  const internalCanvasRef = useRef<HTMLCanvasElement | null>(null)
+  const canvasRef = props.canvasRef ?? internalCanvasRef
   /**
    * The strokes in flight, one per pointer.
    *

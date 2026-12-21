@@ -94,6 +94,62 @@ export function parserInputLimit(byteLength: number): number {
   return Math.max(DEFAULT_MAX_INPUT_BYTES, size * 2)
 }
 
+/** Timings for one load pass, in milliseconds. */
+export interface DeckLoadPhases {
+  /** Time spent waiting for the raw archive bytes. */
+  readMs: number
+  /** Whole parsePresentation call, including the library's own input copy. */
+  parseMs: number
+  /** The library's measurement of its WASM parsing phase alone. */
+  wasmParseMs: number
+  /** Extracting per-slide animation and transition XML. */
+  timingMs: number
+  /** Reading table parts out of the archive and correcting unstyled tables. */
+  tableRepairMs: number
+}
+
+/** The last measured load for a deck, for performance diagnostics and tests. */
+export interface DeckPerfSample extends DeckLoadPhases {
+  deckId: string
+  totalMs: number
+  bytes: number
+  slides: number
+}
+
+const deckPerfSamples = new Map<string, DeckPerfSample>()
+
+/** The latest load timings for a deck, or null before a load is measured. */
+export function deckPerf(deckId: string): DeckPerfSample | null {
+  const sample = deckPerfSamples.get(deckId)
+  return sample ? { ...sample } : null
+}
+
+function nowMs(): number {
+  return typeof performance !== 'undefined' && typeof performance.now === 'function'
+    ? performance.now()
+    : Date.now()
+}
+
+function sourceByteLength(raw: Uint8Array | ArrayBuffer | Blob): number {
+  if (raw instanceof Uint8Array) return raw.byteLength
+  if (raw instanceof ArrayBuffer) return raw.byteLength
+  return raw.size
+}
+
+/**
+ * View the caller's bytes without making a second copy.
+ *
+ * The old path wrapped every non-Uint8Array input in a Blob and read it back into a
+ * fresh Uint8Array. For an ArrayBuffer that copied a 277 MB deck before the parser's
+ * own input copy; a view over the same buffer is free. A Blob has to be read once,
+ * which is unavoidable, but not twice.
+ */
+async function asBytes(raw: Uint8Array | ArrayBuffer | Blob): Promise<Uint8Array> {
+  if (raw instanceof Uint8Array) return raw
+  if (raw instanceof ArrayBuffer) return new Uint8Array(raw)
+  return new Uint8Array(await raw.arrayBuffer())
+}
+
 /** The theme parts a deck may carry, in the order worth trying. */
 function themePaths(): string[] {
   const out: string[] = []
@@ -298,24 +354,33 @@ function totalFromContentRange(value: string | null): number | null {
  */
 export async function loadWithReactPptx(
   source: ReactPptxSource,
-  slideSize?: Size
+  slideSize?: Size,
+  onPhases?: (phases: DeckLoadPhases) => void
 ): Promise<LoadedReactPptxDeck | null> {
+  const startedAt = nowMs()
   const raw = await source()
+  const readMs = nowMs() - startedAt
   if (!raw) return null
 
   // Imported lazily: the package carries a WASM parser and a large font bundle, and a
   // session that never opens a deck should not pay for either.
   const { parsePresentation } = await import('@extend-ai/react-pptx')
 
-  const bytes0 =
-    raw instanceof Uint8Array ? raw : new Uint8Array(await new Blob([raw]).arrayBuffer())
+  const bytes0 = await asBytes(raw)
+  const bytes = bytes0
 
   // The parser's flat 100 MB default refused a real 277 MB classroom deck and reported it
   // as unparseable, which reads as a broken file. parserInputLimit explains the sizing;
   // here it is enough that the guard can no longer fire on a legitimate deck.
+  let wasmParseMs = 0
+  const parseStartedAt = nowMs()
   const presentation = await parsePresentation(bytes0, {
-    maxInputBytes: parserInputLimit(bytes0.byteLength)
+    maxInputBytes: parserInputLimit(bytes0.byteLength),
+    onPerformanceMeasurement: (measurement) => {
+      if (measurement.phase === 'wasm-parsing') wasmParseMs = measurement.durationMs
+    }
   })
+  const parseMs = nowMs() - parseStartedAt
   const slides = presentation.document.slides
   // The library reports the slide size in EMU; everything else in this app is in CSS
   // pixels at 96 DPI, so it is converted here rather than at each use.
@@ -327,16 +392,20 @@ export async function loadWithReactPptx(
           height: presentation.document.size.heightEmu / EMU_PER_PX
         }
 
+  const timingStartedAt = nowMs()
   const timing = slides.map((slide) =>
     timingFromSourceXml(slide.transition?.sourceXml, slide.timing?.sourceXml, size)
   )
-
-  const bytes = bytes0
+  const timingMs = nowMs() - timingStartedAt
 
   // The library synthesises a themed band palette for a table that carries no style id,
   // and paints it. A deck that states only borders then renders as a solid block. The
   // slide parts are read back out of the archive to tell those two cases apart.
+  const repairStartedAt = nowMs()
   await repairTables(presentation.document.slides as unknown as ParsedSlideLike[], bytes)
+  const tableRepairMs = nowMs() - repairStartedAt
+
+  onPhases?.({ readMs, parseMs, wasmParseMs, timingMs, tableRepairMs })
 
   return {
     engine: 'react-pptx',
@@ -359,9 +428,9 @@ export async function loadWithReactPptx(
  * checked against its source.
  *
  * Two things keep this cheap. Nothing is unzipped at all unless some slide actually has a
- * table, which is most decks never; and when one does, only that slide's part is
- * extracted rather than the whole archive, so a 62-page deck with a single table costs one
- * part instead of eight megabytes.
+ * table, which is most decks never; and when one does, only the table-carrying slide
+ * parts are inflated, in a single archive walk, rather than the whole archive. A 62-page
+ * deck with a single table costs one entry instead of eight megabytes of inflate work.
  *
  * Every step is best-effort. A deck whose part cannot be read has already parsed, so the
  * only consequence of giving up is the pre-existing appearance; throwing would turn a
@@ -381,8 +450,12 @@ async function repairTables(slides: ParsedSlideLike[], bytes: Uint8Array): Promi
   }
   if (byPart.size === 0) return
 
+  // Inflate every table-carrying part in one archive walk. This used to call unzipSync
+  // once per part, and each call re-read the central directory and allocated its entry
+  // table; on a large archive with tables on several slides that was repeated work.
+  const parts = await readParts(bytes, [...byPart.keys()])
   for (const [partPath, nodes] of byPart) {
-    const xml = await readPart(bytes, partPath)
+    const xml = parts.get(partPath)
     if (!xml) continue
 
     // The document is parsed once per part and indexed by table id.
@@ -450,30 +523,40 @@ function tableIdOf(table: Element): string | null {
 }
 
 /**
- * Extract one part from the archive as text.
+ * Extract a set of parts from the archive as text in one pass.
  *
- * fflate's unzipSync reads the whole central directory and inflates every entry, which is
- * fine for one part but wasteful for a deck with 8 MB of media. unzipSync with a filter is
- * not available in this version, so the entry is located through the archive's own
- * directory and only that entry's bytes are inflated.
- *
- * Returns null when the part is absent or the archive cannot be read, which the caller
- * treats as "leave the deck as parsed".
+ * fflate's unzipSync reads the central directory and inflates only the entries the filter
+ * accepts. Calling it per slide part walked that directory once per table-carrying slide
+ * and allocated a fresh result object each time; one call for all wanted parts does that
+ * work once. Missing or unreadable parts are simply absent from the result, which the
+ * caller treats as "leave the deck as parsed".
  */
-async function readPart(bytes: Uint8Array, partPath: string): Promise<string | null> {
+async function readParts(
+  bytes: Uint8Array,
+  partPaths: readonly string[]
+): Promise<Map<string, string>> {
+  const out = new Map<string, string>()
+  if (partPaths.length === 0) return out
   try {
     // Loaded on demand: only a deck that actually carries a table reaches this, and a
     // session that opens none should not pay for an inflate library.
     const { unzipSync } = await import('fflate')
-    const wanted = partPath.replace(/\\/g, '/')
+    const wanted = new Map<string, string>()
+    for (const partPath of partPaths) {
+      wanted.set(partPath.replace(/\\/g, '/'), partPath)
+    }
     const files = unzipSync(bytes, {
-      filter: (file: { name: string }) => file.name === wanted
+      filter: (file: { name: string }) => wanted.has(file.name.replace(/\\/g, '/'))
     })
-    const data = files[wanted]
-    return data ? new TextDecoder().decode(data) : null
+    const decoder = new TextDecoder()
+    for (const [name, data] of Object.entries(files)) {
+      const original = wanted.get(name.replace(/\\/g, '/'))
+      if (original && data) out.set(original, decoder.decode(data))
+    }
   } catch {
-    return null
+    // Leave the result empty; the deck stays as parsed.
   }
+  return out
 }
 
 /** The fields of a parsed slide this module reads. */
@@ -537,12 +620,14 @@ export async function loadReactPptxDeck(
   api: DeckSource,
   source: ReactPptxSource = () => fetchRawDeck(deckId)
 ): Promise<DeckLoadResult> {
+  const startedAt = nowMs()
   let raw: Uint8Array | ArrayBuffer | Blob | null
   try {
     raw = await source()
   } catch {
     raw = null
   }
+  const readMs = nowMs() - startedAt
   if (!raw) {
     return {
       deck: null,
@@ -554,8 +639,11 @@ export async function loadReactPptxDeck(
 
   let loaded: LoadedReactPptxDeck | null = null
   let detail = ''
+  let phases: DeckLoadPhases | null = null
   try {
-    loaded = await loadWithReactPptx(async () => raw, slideSize)
+    loaded = await loadWithReactPptx(async () => raw, slideSize, (next) => {
+      phases = next
+    })
   } catch (error) {
     detail = error instanceof Error ? error.message : String(error)
   }
@@ -576,6 +664,22 @@ export async function loadReactPptxDeck(
           (detail ? '\n\n技术细节：' + detail : '')
     }
   }
+
+  // One sample per load. Parse, timing extraction and table repair were separate
+  // synchronous phases; keeping them apart is what tells a slow parse from a slow table
+  // pass on a real deck. Collection stays in memory and costs a few numbers.
+  const measured = phases as DeckLoadPhases | null
+  deckPerfSamples.set(deckId, {
+    deckId,
+    readMs,
+    parseMs: measured?.parseMs ?? 0,
+    wasmParseMs: measured?.wasmParseMs ?? 0,
+    timingMs: measured?.timingMs ?? 0,
+    tableRepairMs: measured?.tableRepairMs ?? 0,
+    totalMs: nowMs() - startedAt,
+    bytes: sourceByteLength(raw),
+    slides: loaded.slideCount
+  })
 
   // Highlights are read from the slide parts, which the library does not do: it drops
   // a:highlight entirely, so white text on a highlight would render white on white.

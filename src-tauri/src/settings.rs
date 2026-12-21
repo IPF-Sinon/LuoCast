@@ -83,6 +83,9 @@ pub fn apply_patch(current: &mut AppSettings, patch: SettingsPatch) {
     if let Some(v) = patch.close_to_tray {
         current.close_to_tray = v;
     }
+    if let Some(v) = patch.close_tabs_on_minimize {
+        current.close_tabs_on_minimize = v;
+    }
     if let Some(v) = patch.autostart {
         current.autostart = v;
     }
@@ -208,6 +211,9 @@ pub fn parse_settings(value: &serde_json::Value) -> AppSettings {
     }
     if let Some(v) = value.get("closeToTray").and_then(|v| v.as_bool()) {
         out.close_to_tray = v;
+    }
+    if let Some(v) = value.get("closeTabsOnMinimize").and_then(|v| v.as_bool()) {
+        out.close_tabs_on_minimize = v;
     }
     if let Some(v) = value.get("autostart").and_then(|v| v.as_bool()) {
         out.autostart = v;
@@ -383,6 +389,12 @@ fn parse_fixed_window_size(value: &serde_json::Value) -> crate::types::FixedWind
     }
     if let Some(v) = value.get("applyOnUnminimize").and_then(|v| v.as_bool()) {
         out.apply_on_unminimize = v;
+    }
+    if let Some(v) = value.get("x").and_then(|v| v.as_i64()) {
+        out.x = Some(v.clamp(i32::MIN as i64, i32::MAX as i64) as i32);
+    }
+    if let Some(v) = value.get("y").and_then(|v| v.as_i64()) {
+        out.y = Some(v.clamp(i32::MIN as i64, i32::MAX as i64) as i32);
     }
     if let Some(v) = value.get("width").and_then(|v| v.as_u64()) {
         out.width = (v.min(u32::MAX as u64) as u32)
@@ -864,6 +876,8 @@ mod tests {
                     width: 0,
                     height: 0,
                     apply_on_unminimize: true,
+            x: None,
+            y: None,
                 }),
                 ..Default::default()
             },

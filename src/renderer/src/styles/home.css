@@ -101,6 +101,19 @@
   z-index: 1;
 }
 
+/* Two groups inside the centred column. On a narrow window they simply stack, so the
+   page still reads as one vertical answer to "what now?"; the wide rule below is the
+   only place they turn into columns. Keeping the wrappers here rather than adding them
+   in the wide query is what lets the layout switch without the DOM changing. */
+.home-hero,
+.home-side {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+}
+
 .home-title {
   margin: 0;
   font-size: 34px;
@@ -485,6 +498,53 @@
   width: min(clamp(280px, 42vw, 420px), 100%);
 }
 
+/* ---- wide screens
+
+   A narrow window is a single centred column, which is right: there is only room for one
+   thing at a time. On a wide one that column left a band of empty space either side of a
+   small design, so the hero moves left and the formats and recent files share a column on
+   the right. The width is capped and centred, which is what stops the page from drifting
+   to the left and leaving the right half blank on a large monitor.
+
+   The cards stay a two-column grid here, so each format still reads as a card rather than
+   a row: the wide layout changes where the groups sit, not how a card looks. */
+@media (min-width: 900px) {
+  .home-main {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 430px);
+    align-items: center;
+    justify-items: center;
+    column-gap: clamp(28px, 5vw, 64px);
+    row-gap: 20px;
+    width: min(1040px, 100%);
+    max-width: 1040px;
+    margin-inline: auto;
+    padding: clamp(24px, 4vh, 40px) clamp(28px, 5vw, 56px);
+  }
+
+  .home-hero {
+    width: auto;
+  }
+
+  .home-side {
+    width: 100%;
+    align-items: stretch;
+    justify-content: center;
+    gap: 16px;
+  }
+
+  .home-cards {
+    width: 100%;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    margin-top: 0;
+  }
+
+  .home-recent {
+    width: 100%;
+    margin-top: 0;
+  }
+}
+
 /* On a short window the mascot and the cards are what has to give: the title and the
    format cards are what the page is for. */
 @media (max-height: 620px) {
@@ -615,4 +675,3 @@
     animation: none;
   }
 }
-

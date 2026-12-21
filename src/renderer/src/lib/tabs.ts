@@ -41,7 +41,7 @@ export interface TabItem {
    * separate screen so that closing the last document lands somewhere the user can act,
    * and so Ctrl+T has the same meaning it does in a browser.
    */
-  kind: 'document' | 'home'
+  kind: 'document' | 'home' | 'settings' | 'about'
   filePath: string
   /** File name shown on the tab. */
   title: string
@@ -56,6 +56,8 @@ export interface TabItem {
   currentPage: number
   /** Animation step within the current page. 0 means the page as authored. */
   currentStep: number
+  /** Per-tab reading layout override; a new tab uses the category binding default. */
+  viewMode?: 'slide' | 'single-column'
   /** True when the native parser met charts, SmartArt, equations or OLE. */
   hasComplexObjects: boolean
   pdfDoc: PdfDocumentProxyLike | null

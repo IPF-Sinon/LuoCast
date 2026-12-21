@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { invoke } from '@tauri-apps/api/core'
 import type {
   AppSettings,
@@ -27,6 +27,14 @@ import { Close } from './icons'
 import { filterAutoHideInput, parseAutoHideDraft } from '../lib/auto-hide'
 import { platform } from '../platform/api'
 import { DEFAULT_NAV_POSITION } from '../store'
+import {
+  loadSettingsDraft,
+  saveSettingsDraft,
+  settingsDraftIsDirty,
+  settingsDraftIsSaving,
+  subscribeSettingsDraft,
+  updateSettingsDraft
+} from '../lib/settings-draft'
 
 /** The settings sections, in the order the sheet shows them. */
 const SECTIONS: Array<{ id: string; label: string }> = [
@@ -35,18 +43,17 @@ const SECTIONS: Array<{ id: string; label: string }> = [
   { id: 'home', label: '首页与拖拽' },
   { id: 'reading', label: '阅读与批注' },
   { id: 'engine', label: '引擎与诊断' },
-  { id: 'update', label: '更新' },
-  // Every row in one place, for anyone who would rather scroll than hunt through tabs.
-  { id: 'all', label: '全部设置' }
+  { id: 'update', label: '更新' }
 ]
 
 /** The accent colours offered as one-click presets. */
 const THEME_PRESETS = [
-  { name: '天依蓝', color: '#66CCFF' },
-  { name: '经典蓝', color: '#2563EB' },
-  { name: '薄荷青', color: '#39C5BB' },
-  { name: '樱花粉', color: '#FB7185' },
-  { name: '晴空紫', color: '#8B5CF6' }
+  { name: '洛天依', color: '#66CCFF' },
+  { name: '言和', color: '#00FFCC' },
+  { name: '乐正绫', color: '#EE0000' },
+  { name: '乐正龙牙', color: '#006666' },
+  { name: '徵羽摩柯', color: '#0080FF' },
+  { name: '墨清弦', color: '#FFFF00' }
 ]
 
 /** The categories a user can bind, with the label shown beside each. */
@@ -288,15 +295,21 @@ function FixedWindowRows(props: {
 
 interface SettingsSheetProps {
   open: boolean
+  /** Rendered inside its own tab instead of as a modal over the document. */
+  embedded?: boolean
   onClose: () => void
   onSaved: (settings: AppSettings) => void
 }
 
 /** Minimal settings sheet: engine override, cache budget, log access. */
-export function SettingsSheet({ open, onClose, onSaved }: SettingsSheetProps) {
+export function SettingsSheet({ open, embedded = false, onClose, onSaved }: SettingsSheetProps) {
   const [settings, setSettings] = useState<AppSettings | null>(null)
+  const [dirty, setDirty] = useState(false)
   const [busy, setBusy] = useState(false)
+  const [saveError, setSaveError] = useState<string | null>(null)
+  const [query, setQuery] = useState('')
   const [section, setSection] = useState('general')
+  const bodyRef = useRef<HTMLDivElement | null>(null)
   const [update, setUpdate] = useState<UpdateStatus | null>(null)
   const [checkingUpdate, setCheckingUpdate] = useState(false)
   /**
@@ -314,7 +327,7 @@ export function SettingsSheet({ open, onClose, onSaved }: SettingsSheetProps) {
     if (!open) return
     let cancelled = false
     void platform().getSettings().then((value) => {
-      if (!cancelled) setSettings(value)
+      if (!cancelled) setSettings(loadSettingsDraft(value))
     })
     // The last check is shown without asking the network again: opening settings should
     // not cost a request.
@@ -334,37 +347,85 @@ export function SettingsSheet({ open, onClose, onSaved }: SettingsSheetProps) {
     }
   }, [open])
 
+  useEffect(() => {
+    const refresh = (): void => {
+      setDirty(settingsDraftIsDirty())
+      setBusy(settingsDraftIsSaving())
+    }
+    refresh()
+    return subscribeSettingsDraft(refresh)
+  }, [])
+
+  // Search is applied to the rendered rows so the values it shows are the draft's own
+  // controls, not a second copy that could disagree with what will be saved.
+  useEffect(() => {
+    const body = bodyRef.current
+    if (!body) return
+    for (const row of Array.from(body.querySelectorAll<HTMLElement>('.sheet-row'))) {
+      const text = (row.textContent ?? '').toLowerCase()
+      row.hidden = query.trim().length > 0 && !text.includes(query.trim().toLowerCase())
+    }
+  }, [query, section, settings])
+
   if (!open) return null
 
   // Clamped for display so the fields never show a number Rust would refuse.
   const fixed = clampFixedWindowSize(settings?.fixedWindowSize ?? DEFAULT_FIXED_WINDOW_SIZE)
 
   const patch = async (next: Partial<AppSettings>): Promise<void> => {
+    const draft = updateSettingsDraft(next)
+    if (draft) setSettings(draft)
+    setDirty(settingsDraftIsDirty())
+    setSaveError(null)
+  }
+
+  const save = async (): Promise<void> => {
     setBusy(true)
+    setSaveError(null)
     try {
-      const saved = await platform().setSettings(next)
+      const saved = await saveSettingsDraft()
       setSettings(saved)
+      setDirty(false)
       onSaved(saved)
+    } catch (error) {
+      setSaveError(error instanceof Error ? error.message : String(error))
     } finally {
       setBusy(false)
     }
   }
 
-  return (
-    <div className="sheet-backdrop" onClick={onClose} role="presentation">
+  const body = (
       <div
-        className="sheet"
+        className={embedded ? 'sheet sheet-embedded' : 'sheet'}
         data-testid="settings-sheet"
         onClick={(e) => e.stopPropagation()}
-        role="dialog"
+        role={embedded ? 'region' : 'dialog'}
         aria-label={zh.common.settings}
       >
         <header className="sheet-head">
           <h2>{zh.common.settings}</h2>
-          <button type="button" className="icon-btn" onClick={onClose} aria-label={zh.common.close}>
-            <Close size={16} />
-          </button>
+          <div className="sheet-head-actions">
+            <input
+              className="sheet-input sheet-search"
+              data-testid="settings-search"
+              type="search"
+              placeholder="搜索设置项"
+              aria-label="搜索设置项"
+              value={query}
+              onChange={(event) => setQuery(event.target.value)}
+            />
+            {!embedded ? (
+              <button type="button" className="icon-btn" onClick={onClose} aria-label={zh.common.close}>
+                <Close size={16} />
+              </button>
+            ) : null}
+          </div>
         </header>
+        {dirty ? (
+          <div className="sheet-unsaved" data-testid="settings-unsaved" role="status">
+            有未保存的设置项
+          </div>
+        ) : null}
 
         <div className="sheet-split">
           <nav className="sheet-nav" aria-label="设置分类">
@@ -382,7 +443,7 @@ export function SettingsSheet({ open, onClose, onSaved }: SettingsSheetProps) {
             ))}
           </nav>
 
-          <div className="sheet-body" data-section-active={section}>
+          <div className="sheet-body" data-section-active={section} ref={bodyRef}>
 
 
           <div className="sheet-row" data-section="general">
@@ -607,6 +668,21 @@ export function SettingsSheet({ open, onClose, onSaved }: SettingsSheetProps) {
             />
           </div>
 
+          <div className="sheet-row" data-section="general">
+            <div>
+              <label htmlFor="close-tabs-on-minimize">最小化时同时关闭标签页</label>
+              <p className="sheet-hint">关闭有未保存项的标签前会先询问；默认开启</p>
+            </div>
+            <input
+              id="close-tabs-on-minimize"
+              type="checkbox"
+              data-testid="close-tabs-on-minimize"
+              checked={settings?.closeTabsOnMinimize ?? true}
+              disabled={busy || !settings}
+              onChange={(e) => void patch({ closeTabsOnMinimize: e.target.checked })}
+            />
+          </div>
+
           <div className="sheet-row" data-section="appearance">
             <div>
               <label htmlFor="ui-font-size">界面字体大小</label>
@@ -631,7 +707,7 @@ export function SettingsSheet({ open, onClose, onSaved }: SettingsSheetProps) {
           <div className="sheet-row" data-section="appearance">
             <div>
               <label>主题色</label>
-              <p className="sheet-hint">界面强调色，默认天依蓝</p>
+              <p className="sheet-hint">界面强调色；预设为中V角色常用色，可自定义</p>
             </div>
             <div className="sheet-actions">
               <div className="theme-swatches">
@@ -660,14 +736,7 @@ export function SettingsSheet({ open, onClose, onSaved }: SettingsSheetProps) {
                   disabled={busy || !settings}
                   onChange={(e) => void patch({ themeColor: e.target.value })}
                 />
-                <button
-                  type="button"
-                  className="btn"
-                  disabled={busy || !settings}
-                  onClick={() => void patch({ themeColor: '#66CCFF' })}
-                >
-                  恢复天依蓝
-                </button>
+
               </div>
             </div>
           </div>
@@ -1265,7 +1334,29 @@ export function SettingsSheet({ open, onClose, onSaved }: SettingsSheetProps) {
           </div>
           </div>
         </div>
+        <footer className="sheet-footer">
+          {saveError ? (
+            <span className="sheet-save-error" role="alert" data-testid="settings-save-error">
+              {saveError}
+            </span>
+          ) : null}
+          <button
+            type="button"
+            className="btn btn-primary sheet-save"
+            data-testid="settings-save"
+            disabled={!dirty || busy}
+            onClick={() => void save()}
+          >
+            {busy ? '正在保存…' : '保存'}
+          </button>
+        </footer>
       </div>
+  )
+  return embedded ? (
+    <div className="settings-tab-page">{body}</div>
+  ) : (
+    <div className="sheet-backdrop" onClick={onClose} role="presentation">
+      {body}
     </div>
   )
 }

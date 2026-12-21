@@ -1,4 +1,4 @@
-import { lazy, Suspense, useEffect, useState } from 'react'
+import { lazy, Suspense, useEffect, useRef, useState } from 'react'
 import { UI_FONT_SIZE_PX, type UiFontSize } from '@shared/types'
 import PreviewPage from './pages/Preview'
 import { platform } from './platform/api'
@@ -31,13 +31,36 @@ export function readerBackdrop(mode: string, custom: string): string {
 
 export default function App() {
   const [mode, setMode] = useState<Mode>('preview')
+  const [exiting, setExiting] = useState(false)
+  const exitTimer = useRef<number | null>(null)
 
   useEffect(() => {
     const off = platform().onPlayState((state) => {
-      setMode(state.active ? 'playback' : 'preview')
+      if (exitTimer.current !== null) {
+        window.clearTimeout(exitTimer.current)
+        exitTimer.current = null
+      }
+      if (state.active) {
+        setExiting(false)
+        setMode('playback')
+        return
+      }
+      if (mode === 'playback') {
+        // Keep the show mounted for the exit motion; unmounting it immediately made the
+        // fade-and-shrink impossible to see.
+        setExiting(true)
+        exitTimer.current = window.setTimeout(() => {
+          exitTimer.current = null
+          setMode('preview')
+          setExiting(false)
+        }, 230)
+      }
     })
-    return off
-  }, [])
+    return () => {
+      off()
+      if (exitTimer.current !== null) window.clearTimeout(exitTimer.current)
+    }
+  }, [mode])
 
   // Tell the shell the UI is up. The smoke test waits for this and nothing else: a
   // window exists before the renderer runs, so a window is not proof of a working
@@ -144,7 +167,11 @@ export default function App() {
       <div hidden={playing} style={{ height: '100%' }}>
         <PreviewPage active={!playing} />
       </div>
-      {playing ? <Suspense fallback={null}><PlaybackLazy /></Suspense> : null}
+      {playing || exiting ? (
+        <div className="playback-host" data-exiting={exiting ? 'true' : undefined}>
+          <Suspense fallback={null}><PlaybackLazy /></Suspense>
+        </div>
+      ) : null}
     </>
   )
 }

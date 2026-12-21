@@ -48,7 +48,11 @@ it('preserves the mounted preview and its local state when exiting playback', as
     expect(preview.closest('[hidden]')).not.toBeNull()
     expect(preview.disabled).toBe(true)
 
-    await act(() => { playback.notify?.({ active: false }) })
+    await act(async () => {
+      playback.notify?.({ active: false })
+      // The exit motion keeps the show mounted briefly before returning to preview.
+      await new Promise((resolve) => setTimeout(resolve, 260))
+    })
     expect(container.querySelector('[data-playback]')).toBeNull()
     expect(container.querySelector('[data-preview]')).toBe(preview)
     expect(preview.closest('[hidden]')).toBeNull()

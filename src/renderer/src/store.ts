@@ -37,6 +37,8 @@ interface AppState {
    * cannot tell apart from the one they already have.
    */
   openHomeTab: () => string
+  openUtilityTab: (kind: 'settings' | 'about') => string
+  setViewMode: (tabId: string, mode: 'slide' | 'single-column') => void
   closeTab: (tabId: string) => void
   setActiveTab: (tabId: string) => void
   updateTab: (tabId: string, patch: Partial<TabItem>) => void
@@ -100,6 +102,26 @@ export const useAppStore = create<AppState>((set, get) => ({
     set((state) => ({ tabs: [...state.tabs, tab], activeTabId: tabId }))
     return tabId
   },
+
+  openUtilityTab: (kind) => {
+    const existing = get().tabs.find((tab) => tab.kind === kind)
+    if (existing) {
+      set({ activeTabId: existing.tabId })
+      return existing.tabId
+    }
+    const tabId = 'tab-' + ++tabSeq
+    const title = kind === 'settings' ? '设置' : '关于洛映'
+    const tab = emptyTab({ tabId, filePath: '', kind, title, status: 'ready' })
+    set((state) => ({ tabs: [...state.tabs, tab], activeTabId: tabId }))
+    return tabId
+  },
+
+  setViewMode: (tabId, mode) =>
+    set((state) => ({
+      tabs: state.tabs.map((tab) =>
+        tab.tabId === tabId ? { ...tab, viewMode: mode } : tab
+      )
+    })),
 
   closeTab: (tabId) => {
     set((state) => {

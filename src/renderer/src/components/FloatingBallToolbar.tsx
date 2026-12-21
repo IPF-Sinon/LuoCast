@@ -137,7 +137,25 @@ export function FloatingBallToolbar(props: FloatingBallToolbarProps) {
   const [position, setPosition] = useState<FabPosition>(() => clampToWindow(props.position ?? defaultPosition()))
   const positionRef = useRef(position)
   const [dragging, setDragging] = useState(false)
-  const dragRef = useRef<{ dx: number; dy: number; moved: boolean } | null>(null)
+  const dragRef = useRef<{ dx: number; dy: number; moved: boolean; pointerId: number } | null>(null)
+  /** Where the ball sits relative to the usable window, so a resize keeps its proportion. */
+  const ratioRef = useRef<{ x: number; y: number }>({ x: 1, y: 0.8 })
+  const ratioFrom = (next: FabPosition): { x: number; y: number } => {
+    if (typeof window === 'undefined') return { x: 0, y: 0 }
+    const usableX = Math.max(1, window.innerWidth - BALL - EDGE_GAP * 2)
+    const usableY = Math.max(1, window.innerHeight - BALL - EDGE_GAP * 2)
+    return {
+      x: clamp((next.x - EDGE_GAP) / usableX, 0, 1),
+      y: clamp((next.y - EDGE_GAP) / usableY, 0, 1)
+    }
+  }
+  const positionFromRatio = (): FabPosition => {
+    if (typeof window === 'undefined') return defaultPosition()
+    return {
+      x: EDGE_GAP + ratioRef.current.x * Math.max(1, window.innerWidth - BALL - EDGE_GAP * 2),
+      y: EDGE_GAP + ratioRef.current.y * Math.max(1, window.innerHeight - BALL - EDGE_GAP * 2)
+    }
+  }
   /** True right after a drag, so the click that ends it does not also expand the ball. */
   const suppressClick = useRef(false)
   const suppressTimer = useRef<number | null>(null)
@@ -150,15 +168,21 @@ export function FloatingBallToolbar(props: FloatingBallToolbarProps) {
   // Follow the saved position whenever the settings layer hands a new one over.
   const saved = props.position
   useEffect(() => {
-    moveTo(clampToWindow(saved ?? defaultPosition()))
+    const next = clampToWindow(saved ?? defaultPosition())
+    ratioRef.current = ratioFrom(next)
+    moveTo(next)
   }, [saved, moveTo])
 
-  // Keep the ball inside the window when the window is resized.
+  // Keep the ball at the same proportion of the window when it is resized.
   useEffect(() => {
-    const onResize = (): void => moveTo(clampToWindow(positionRef.current))
+    const onResize = (): void => {
+      const next = clampToWindow(positionFromRatio())
+      moveTo(next)
+      props.onPosition(next)
+    }
     window.addEventListener('resize', onResize)
     return () => window.removeEventListener('resize', onResize)
-  }, [moveTo])
+  }, [moveTo, props])
 
   useEffect(() => {
     return () => {
@@ -171,13 +195,13 @@ export function FloatingBallToolbar(props: FloatingBallToolbarProps) {
     const root = rootRef.current
     if (!root) return
     const rect = root.getBoundingClientRect()
-    dragRef.current = { dx: event.clientX - rect.left, dy: event.clientY - rect.top, moved: false }
+    dragRef.current = { dx: event.clientX - rect.left, dy: event.clientY - rect.top, moved: false, pointerId: event.pointerId }
     event.currentTarget.setPointerCapture(event.pointerId)
   }
 
   const onPointerMove = (event: ReactPointerEvent<HTMLDivElement>): void => {
     const drag = dragRef.current
-    if (!drag) return
+    if (!drag || drag.pointerId !== event.pointerId) return
     const x = clamp(event.clientX - drag.dx, -BALL / 2, window.innerWidth - BALL / 2)
     const y = clamp(event.clientY - drag.dy, -BALL / 2, window.innerHeight - BALL / 2)
     if (!drag.moved && Math.hypot(x - positionRef.current.x, y - positionRef.current.y) < DRAG_THRESHOLD) return
@@ -188,8 +212,8 @@ export function FloatingBallToolbar(props: FloatingBallToolbarProps) {
 
   const onPointerUp = (event: ReactPointerEvent<HTMLDivElement>): void => {
     const drag = dragRef.current
+    if (!drag || drag.pointerId !== event.pointerId) return
     dragRef.current = null
-    if (!drag) return
     event.currentTarget.releasePointerCapture(event.pointerId)
     setDragging(false)
     if (!drag.moved) return
@@ -201,6 +225,7 @@ export function FloatingBallToolbar(props: FloatingBallToolbarProps) {
       suppressTimer.current = null
     }, DRAG_CLICK_MS)
     const settled = clampToWindow(positionRef.current)
+    ratioRef.current = ratioFrom(settled)
     moveTo(settled)
     props.onPosition(settled)
   }
@@ -303,6 +328,15 @@ export function FloatingBallToolbar(props: FloatingBallToolbarProps) {
    * edge. The arc is trimmed to whatever vertical space exists rather than running off the
    * window: a shorter fan is usable, a button under the screen edge is not.
    */
+  const compact = useMemo(() => {
+    if (typeof window === 'undefined') return false
+    const centreY = position.y + BALL / 2
+    const room = Math.max(0, centreY - ARC_EDGE_PAD) + Math.max(0, window.innerHeight - centreY - ARC_EDGE_PAD)
+    // Seven 34px buttons need real space between them; a short arc near an edge would
+    // stack them on top of each other. Fall back to a compact two-column grid instead.
+    return room < actions.length * 31
+  }, [actions.length, position.y])
+
   const arc = useMemo(() => {
     const viewportHeight = typeof window === 'undefined' ? 720 : window.innerHeight
     const centreY = position.y + BALL / 2
@@ -327,13 +361,14 @@ export function FloatingBallToolbar(props: FloatingBallToolbarProps) {
       data-side={side}
       data-dragging={dragging}
       style={{ left: position.x, top: position.y }}
+      onContextMenu={(event) => event.preventDefault()}
     >
       {/* The arc stays up while a settings panel is open. Hiding it made picking a tool
           look like the whole ball had folded away, and a second click on the same tool —
           the way to reach its colour or width — appeared to close everything. The panel is
           placed beyond the arc radius, so both can be on screen. */}
       {expanded ? (
-        <div className="fab-menu" data-testid="fab-menu" role="menu">
+        <div className={compact ? 'fab-menu fab-menu-compact' : 'fab-menu'} data-testid="fab-menu" data-compact={compact} role="menu">
           {actions.map((item, index) => {
             const { x, y } = arc[index]
             return (
@@ -350,7 +385,9 @@ export function FloatingBallToolbar(props: FloatingBallToolbarProps) {
                 disabled={item.disabled}
                 style={{
                   // Centred on the arc point, then offset by the item's own half size.
-                  transform: 'translate(-50%, -50%) translate(' + x + 'px, ' + y + 'px)',
+                  transform: compact
+                    ? undefined
+                    : 'translate(-50%, -50%) translate(' + x + 'px, ' + y + 'px)',
                   // Stagger so the buttons appear in order rather than all at once.
                   animationDelay: index * 20 + 'ms'
                 }}
@@ -376,6 +413,8 @@ export function FloatingBallToolbar(props: FloatingBallToolbarProps) {
         onPointerMove={onPointerMove}
         onPointerUp={onPointerUp}
         onPointerCancel={onPointerUp}
+        onLostPointerCapture={onPointerUp}
+        onContextMenu={(event) => event.preventDefault()}
         onClick={() => {
           if (suppressClick.current) return
           props.onToggle()

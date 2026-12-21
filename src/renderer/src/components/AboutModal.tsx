@@ -16,6 +16,8 @@ const GITHUB_URL = 'https://github.com/IPF-Sinon/LuoCast'
 
 export interface AboutModalProps {
   open: boolean
+  /** Render in a tab instead of as a modal. */
+  embedded?: boolean
   onClose: () => void
 }
 
@@ -26,7 +28,7 @@ export interface AboutModalProps {
  * else, and the request is made once, where the user went looking for the version number,
  * rather than on every launch.
  */
-export function AboutModal({ open, onClose }: AboutModalProps): React.JSX.Element | null {
+export function AboutModal({ open, embedded = false, onClose }: AboutModalProps): React.JSX.Element | null {
   const [version, setVersion] = useState('')
 
   useEffect(() => {
@@ -56,11 +58,18 @@ export function AboutModal({ open, onClose }: AboutModalProps): React.JSX.Elemen
   if (!open) return null
 
   return (
-    <div className="about-backdrop" role="dialog" aria-modal="true" aria-label="关于洛映">
+    <div
+      className={embedded ? 'about-tab-page' : 'about-backdrop'}
+      role={embedded ? 'region' : 'dialog'}
+      aria-modal={embedded ? undefined : true}
+      aria-label="关于洛映"
+    >
       <div className="about" data-testid="about-modal">
-        <button type="button" className="about-close" aria-label="关闭" onClick={onClose}>
-          <Close />
-        </button>
+        {embedded ? null : (
+          <button type="button" className="about-close" aria-label="关闭" onClick={onClose}>
+            <Close />
+          </button>
+        )}
 
         <img className="about-icon" src={brandMark} alt="" draggable={false} />
         <h2 className="about-name">洛映</h2>

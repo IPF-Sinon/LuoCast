@@ -41,22 +41,16 @@ describe('the preview menu no longer offers window controls', () => {
 })
 
 describe('the decorations submenu', () => {
-  it('has one checkbox per decoration in every menu', () => {
-    for (const [name, source, prefix] of [
-      ['preview', preview, 'preview-menu'],
-      ['playback', playback, 'stage-menu'],
-      ['reader', inline, 'reader-menu']
-    ] as const) {
-      for (const kind of ['ink', 'move', 'scale']) {
-        expect(source, name + ' ' + kind).toContain(prefix + '-decoration-' + kind)
-      }
+  it('is offered only by the preview menu', () => {
+    for (const kind of ['ink', 'move', 'scale']) {
+      expect(preview).toContain('preview-menu-decoration-' + kind)
+      expect(playback).not.toContain('stage-menu-decoration-' + kind)
+      expect(inline).not.toContain('reader-menu-decoration-' + kind)
     }
   })
 
   it('writes the choice to the tab, not to a global setting', () => {
     expect(preview).toMatch(/setDecorationVisibility\(tab\.tabId/)
-    expect(playback).toMatch(/setDecorationVisibility\(tab\.tabId/)
-    expect(inline).toMatch(/setDecorationVisibility\(tab\.tabId/)
     expect(preview).not.toMatch(/setDecorationVisibility[\s\S]{0,80}setSettings/)
   })
 
@@ -74,8 +68,7 @@ describe('the decorations submenu', () => {
   it('keeps checkbox clicks from closing the menu', () => {
     // The submenu stops the click from reaching the backdrop; only share items close it.
     expect(submenu).toContain('onClick={(event) => event.stopPropagation()}')
-    // The checkbox semantics live on the items the three menus render inside it.
+    // The checkbox semantics live on the items the preview renders inside it.
     expect(preview).toMatch(/role="menuitemcheckbox"[^>]*aria-checked=/s)
-    expect(playback).toMatch(/role="menuitemcheckbox"[^>]*aria-checked=/s)
   })
 })

@@ -73,8 +73,20 @@ export interface FixedWindowSize {
   enabled: boolean
   width: number
   height: number
+  /** Fixed logical window position; null keeps the remembered position. */
+  x?: number | null
+  y?: number | null
   /** Put the size back after the window is restored from minimized. */
   applyOnUnminimize: boolean
+}
+
+/** Current logical window geometry, for the "take current value" buttons. */
+export interface CurrentWindowGeometry {
+  width: number
+  height: number
+  x: number | null
+  y: number | null
+  maximized: boolean
 }
 
 /** The smallest window the app will restore or accept as a fixed size. */
@@ -111,6 +123,12 @@ export function clampFixedWindowSize(size: FixedWindowSize): FixedWindowSize {
     enabled: size.enabled,
     width: clampWindowDimension(size.width, MIN_WINDOW_WIDTH),
     height: clampWindowDimension(size.height, MIN_WINDOW_HEIGHT),
+    ...(size.x !== undefined
+      ? { x: typeof size.x === 'number' && Number.isFinite(size.x) ? Math.round(size.x) : null }
+      : {}),
+    ...(size.y !== undefined
+      ? { y: typeof size.y === 'number' && Number.isFinite(size.y) ? Math.round(size.y) : null }
+      : {}),
     applyOnUnminimize: size.applyOnUnminimize
   }
 }
@@ -183,6 +201,8 @@ export interface AppSettings {
   sideNavAutoHide: AutoHideConfig
   /** A size the app should always open at, ignoring the remembered one while it is on. */
   fixedWindowSize: FixedWindowSize
+  /** Close document tabs when the app is minimized. Default true. */
+  closeTabsOnMinimize?: boolean
 }
 
 /**

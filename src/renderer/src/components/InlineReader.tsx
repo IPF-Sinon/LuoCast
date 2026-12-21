@@ -167,7 +167,8 @@ export function InlineReader({
     // Read the strokes at call time: this callback is created once per render, and the
     // page may have been annotated since.
     const latestTab = useAppStore.getState().tabs.find((entry) => entry.tabId === tab.tabId)
-    const pageStrokes = visibleStrokes(latestTab, target)
+    // Sharing includes the page's annotations regardless of the temporary display switch.
+    const pageStrokes = latestTab?.ink.find((entry) => entry.pageIndex === target)?.strokes ?? []
     if (!host) {
       showReaderNotice('这一页还没有绘制完成，稍等一下再分享。')
       return
@@ -220,6 +221,7 @@ export function InlineReader({
     }
   }, [])
   const [boardStrokes, setBoardStrokes] = useState<InkStroke[]>([])
+  const [boardBackground, setBoardBackground] = useState<'paper' | 'blackboard'>('paper')
   /**
    * The board's own little undo stack.
    *
@@ -462,6 +464,8 @@ export function InlineReader({
           // there and inert, which reads as a broken control rather than a missing one.
           onCollapse={closeBoard}
           closing={boardClosing}
+          background={boardBackground}
+          onBackgroundChange={setBoardBackground}
         />
       )}
 
@@ -526,47 +530,7 @@ export function InlineReader({
             >
               下一页
             </button>
-            <ContextSubmenu label="显示修饰" testId="reader-menu-decorations">
-              <button
-                type="button"
-                role="menuitemcheckbox"
-                aria-checked={tab.decorations?.ink !== false}
-                data-testid="reader-menu-decoration-ink"
-                onClick={() => {
-                  useAppStore.getState().setDecorationVisibility(tab.tabId, {
-                    ink: tab.decorations?.ink === false
-                  })
-                }}
-              >
-                {tab.decorations?.ink !== false ? '✓ ' : '　'}批注
-              </button>
-              <button
-                type="button"
-                role="menuitemcheckbox"
-                aria-checked={tab.decorations?.move !== false}
-                data-testid="reader-menu-decoration-move"
-                onClick={() => {
-                  useAppStore.getState().setDecorationVisibility(tab.tabId, {
-                    move: tab.decorations?.move === false
-                  })
-                }}
-              >
-                {tab.decorations?.move !== false ? '✓ ' : '　'}移动
-              </button>
-              <button
-                type="button"
-                role="menuitemcheckbox"
-                aria-checked={tab.decorations?.scale !== false}
-                data-testid="reader-menu-decoration-scale"
-                onClick={() => {
-                  useAppStore.getState().setDecorationVisibility(tab.tabId, {
-                    scale: tab.decorations?.scale === false
-                  })
-                }}
-              >
-                {tab.decorations?.scale !== false ? '✓ ' : '　'}缩放
-              </button>
-            </ContextSubmenu>
+
             <ContextSubmenu
               label={sharingPage ? '正在分享…' : '分享本页'}
               testId="reader-menu-share"
@@ -591,6 +555,32 @@ export function InlineReader({
                 图片（PNG）
               </button>
             </ContextSubmenu>
+            <ContextSubmenu label="滚轮行为" testId="reader-menu-wheel">
+              <button
+                type="button"
+                role="menuitemradio"
+                aria-checked={wheelMode === 'zoom'}
+                data-testid="reader-menu-wheel-zoom"
+                onClick={() => {
+                  setWheelMode('zoom')
+                  setMenu(null)
+                }}
+              >
+                {wheelMode === 'zoom' ? '✓ ' : ''}缩放
+              </button>
+              <button
+                type="button"
+                role="menuitemradio"
+                aria-checked={wheelMode === 'scroll'}
+                data-testid="reader-menu-wheel-scroll"
+                onClick={() => {
+                  setWheelMode('scroll')
+                  setMenu(null)
+                }}
+              >
+                {wheelMode === 'scroll' ? '✓ ' : ''}滚动
+              </button>
+            </ContextSubmenu>
             <button
               type="button"
               role="menuitem"
@@ -601,32 +591,6 @@ export function InlineReader({
               }}
             >
               {fullscreen ? '退出全屏' : '全屏'}
-            </button>
-            {/* A radio pair rather than a toggle, so the state is read as one choice of two
-                instead of a switch whose off-state is ambiguous. */}
-            <button
-              type="button"
-              role="menuitemradio"
-              aria-checked={wheelMode === 'zoom'}
-              data-testid="reader-menu-wheel-zoom"
-              onClick={() => {
-                setWheelMode('zoom')
-                setMenu(null)
-              }}
-            >
-              {wheelMode === 'zoom' ? '✓ ' : ''}滚轮缩放
-            </button>
-            <button
-              type="button"
-              role="menuitemradio"
-              aria-checked={wheelMode === 'scroll'}
-              data-testid="reader-menu-wheel-scroll"
-              onClick={() => {
-                setWheelMode('scroll')
-                setMenu(null)
-              }}
-            >
-              {wheelMode === 'scroll' ? '✓ ' : ''}滚轮滚动
             </button>
           </div>
         </>

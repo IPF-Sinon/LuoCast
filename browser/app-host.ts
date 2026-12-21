@@ -166,6 +166,15 @@ const browserApi: PlatformApi = {
   onCloseRequest: () => noop,
   exitApp: async () => undefined,
   resetWindowLayout: async () => undefined,
+  getCurrentWindowGeometry: async () => ({
+    width: window.innerWidth,
+    height: window.innerHeight,
+    x: 0,
+    y: 0,
+    maximized: false
+  }),
+  minimizeWindow: async () => undefined,
+  restoreWindow: async () => undefined,
   openPathExternally: async () => ({ launched: false, error: 'browser' }),
   openInWps: async () => ({ launched: false, error: 'browser' }),
   pickWpsExecutable: async () => null,

@@ -357,106 +357,113 @@ export function HomeView({
       </div>
 
       <div className="home-main">
-        <h1 className="home-title">{title || '洛 映'}</h1>
+        {/* Two groups rather than one flat column: on a wide window the hero sits on
+            the left and the formats and recent files share a column on the right, while
+            on a narrow window both still stack in the original centred order. */}
+        <div className="home-hero">
+          <h1 className="home-title">{title || '洛 映'}</h1>
 
-        <button
-          type="button"
-          className="home-mascot"
-          data-testid="home-mascot"
-          onClick={() => pick()}
-          aria-label="选择文件"
-        >
-          <img src={dragging ? dragPose : idle} alt="" draggable={false} />
-          {/* The soft shadow under the mascot: she is standing on something, and without it
-              she floats in the middle of the page. */}
-          <span className="home-mascot-shadow" aria-hidden="true" />
-        </button>
+          <button
+            type="button"
+            className="home-mascot"
+            data-testid="home-mascot"
+            onClick={() => pick()}
+            aria-label="选择文件"
+          >
+            <img src={dragging ? dragPose : idle} alt="" draggable={false} />
+            {/* The soft shadow under the mascot: she is standing on something, and without it
+                she floats in the middle of the page. */}
+            <span className="home-mascot-shadow" aria-hidden="true" />
+          </button>
 
-        {dragging ? (
-          <p className="home-hint home-hint-drag" data-testid="home-drag-hint">
-            <span className="home-bun" aria-hidden="true">
-              <BunIcon size={20} />
-            </span>
-            投喂文件即可打开
-          </p>
-        ) : (
-          <p className="home-hint">{subtitle || '请将文件拖到窗口内以打开'}</p>
-        )}
-
-        <button type="button" className="home-link" onClick={() => pick()}>
-          或点击这里选择文件
-        </button>
-
-        <div className="home-cards">
-          {CARDS.map((card) => (
-            <button
-              type="button"
-              key={card.category}
-              className="home-card"
-              data-testid={'home-card-' + card.category}
-              onClick={() => pick(card.category)}
-              style={{ '--card-color': card.color } as CSSProperties}
-            >
-              <span className="home-card-glyph" aria-hidden="true">
-                {card.label.charAt(0)}
+          {dragging ? (
+            <p className="home-hint home-hint-drag" data-testid="home-drag-hint">
+              <span className="home-bun" aria-hidden="true">
+                <BunIcon size={20} />
               </span>
-              <span className="home-card-text">
-                <span className="home-card-label">{card.label}</span>
-                <span className="home-card-detail">{card.detail}</span>
-              </span>
-            </button>
-          ))}
+              投喂文件即可打开
+            </p>
+          ) : (
+            <p className="home-hint">{subtitle || '请将文件拖到窗口内以打开'}</p>
+          )}
+
+          <button type="button" className="home-link" onClick={() => pick()}>
+            或点击这里选择文件
+          </button>
         </div>
 
-        {/* Outside .home-cards on purpose. That container is a two-column grid, so a
-            section nested in it became a grid cell: the list was squeezed into one
-            176px column and sat beside the cards instead of under them. */}
-        {recent.length > 0 && (
-          <section className="home-recent" data-testid="home-recent">
-            <header className="home-recent-head">
-              <span>最近打开</span>
-              {onClearRecent && (
-                <button type="button" className="home-recent-clear" onClick={onClearRecent}>
-                  清空记录
-                </button>
-              )}
-            </header>
-            <ul className="home-recent-list">
-              {recent.slice(0, 6).map((path) => {
-                const name = path.split(/[\\/]/).pop() ?? path
-                const kind = recentCategory(path)
-                return (
-                  <li key={path} className="home-recent-item">
-                    <button
-                      type="button"
-                      className="home-recent-open"
-                      // The full path is the tooltip: the file name alone is ambiguous when a
-                      // teacher has one deck per class.
-                      title={path}
-                      onClick={() => onOpenRecent?.(path)}
-                    >
-                      <span className="home-recent-tag" data-kind={kind}>
-                        {kind.toUpperCase()}
-                      </span>
-                      <span className="home-recent-name">{name}</span>
-                    </button>
-                    {onRemoveRecent && (
+        <div className="home-side">
+          <div className="home-cards">
+            {CARDS.map((card) => (
+              <button
+                type="button"
+                key={card.category}
+                className="home-card"
+                data-testid={'home-card-' + card.category}
+                onClick={() => pick(card.category)}
+                style={{ '--card-color': card.color } as CSSProperties}
+              >
+                <span className="home-card-glyph" aria-hidden="true">
+                  {card.label.charAt(0)}
+                </span>
+                <span className="home-card-text">
+                  <span className="home-card-label">{card.label}</span>
+                  <span className="home-card-detail">{card.detail}</span>
+                </span>
+              </button>
+            ))}
+          </div>
+
+          {/* Outside .home-cards on purpose. That container is a two-column grid, so a
+              section nested in it became a grid cell: the list was squeezed into one
+              176px column and sat beside the cards instead of under them. */}
+          {recent.length > 0 && (
+            <section className="home-recent" data-testid="home-recent">
+              <header className="home-recent-head">
+                <span>最近打开</span>
+                {onClearRecent && (
+                  <button type="button" className="home-recent-clear" onClick={onClearRecent}>
+                    清空记录
+                  </button>
+                )}
+              </header>
+              <ul className="home-recent-list">
+                {recent.slice(0, 6).map((path) => {
+                  const name = path.split(/[\\/]/).pop() ?? path
+                  const kind = recentCategory(path)
+                  return (
+                    <li key={path} className="home-recent-item">
                       <button
                         type="button"
-                        className="home-recent-remove"
-                        title="从记录中移除"
-                        aria-label={'移除 ' + name}
-                        onClick={() => onRemoveRecent(path)}
+                        className="home-recent-open"
+                        // The full path is the tooltip: the file name alone is ambiguous when a
+                        // teacher has one deck per class.
+                        title={path}
+                        onClick={() => onOpenRecent?.(path)}
                       >
-                        ×
+                        <span className="home-recent-tag" data-kind={kind}>
+                          {kind.toUpperCase()}
+                        </span>
+                        <span className="home-recent-name">{name}</span>
                       </button>
-                    )}
-                  </li>
-                )
-              })}
-            </ul>
-          </section>
-        )}
+                      {onRemoveRecent && (
+                        <button
+                          type="button"
+                          className="home-recent-remove"
+                          title="从记录中移除"
+                          aria-label={'移除 ' + name}
+                          onClick={() => onRemoveRecent(path)}
+                        >
+                          ×
+                        </button>
+                      )}
+                    </li>
+                  )
+                })}
+              </ul>
+            </section>
+          )}
+        </div>
       </div>
     </div>
   )

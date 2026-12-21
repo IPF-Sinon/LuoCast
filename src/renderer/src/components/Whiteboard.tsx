@@ -22,6 +22,7 @@ import {
   touchCount
 } from '../lib/palm'
 import type { EraserCue } from '../lib/palm'
+import { platform } from '../platform/api'
 
 /**
  * A live view of the board's ink, for the magnifier.
@@ -100,6 +101,9 @@ interface WhiteboardProps {
   closeOnOutside?: boolean
   /** True while the roll-up animation plays; the host unmounts once it ends. */
   closing?: boolean
+  /** Board paper colour. The ink is unchanged when this changes. */
+  background?: 'paper' | 'blackboard'
+  onBackgroundChange?: (background: 'paper' | 'blackboard') => void
 }
 
 /**
@@ -160,7 +164,9 @@ export function Whiteboard({
   onSampleChange,
   pageKey,
   closeOnOutside = true,
-  closing = false
+  closing = false,
+  background: backgroundProp,
+  onBackgroundChange
 }: WhiteboardProps) {
   const canvasRef = useRef<HTMLCanvasElement | null>(null)
   /**
@@ -174,6 +180,10 @@ export function Whiteboard({
   const [cue, setCue] = useState<EraserCue | null>(null)
   /** Mirrors the tracker for rendering: a ref change does not re-render, and data-mode is read during one. */
   const [palmMode, setPalmMode] = useState(false)
+  const [localBackground, setLocalBackground] = useState<'paper' | 'blackboard'>('paper')
+  const background = backgroundProp ?? localBackground
+  const [boardMenu, setBoardMenu] = useState<{ x: number; y: number } | null>(null)
+  const [boardNotice, setBoardNotice] = useState<string | null>(null)
   const strokesRef = useRef<InkStroke[]>(strokes)
   const dprRef = useRef(1)
   /**
@@ -535,6 +545,45 @@ export function Whiteboard({
     if (!inFlight.current.get(event.pointerId)) setCue(null)
   }
 
+  const changeBackground = (next: 'paper' | 'blackboard'): void => {
+    if (onBackgroundChange) onBackgroundChange(next)
+    else setLocalBackground(next)
+  }
+
+  /** Export the current board, with its paper colour, as a standalone PNG. */
+  const exportBoard = async (): Promise<void> => {
+    const source = canvasRef.current
+    if (!source) return
+    setBoardMenu(null)
+    try {
+      const out = document.createElement('canvas')
+      out.width = source.width
+      out.height = source.height
+      const ctx = out.getContext('2d')
+      if (!ctx) throw new Error('无法创建白板导出画布')
+      ctx.fillStyle = background === 'blackboard' ? '#111827' : '#fdfdfb'
+      ctx.fillRect(0, 0, out.width, out.height)
+      ctx.drawImage(source, 0, 0)
+      const base64 = out.toDataURL('image/png').split(',')[1] ?? ''
+      const result = await platform().saveSlideSnapshot({
+        pngBase64: base64,
+        format: 'png',
+        title: '白板板书',
+        pageIndex: 0,
+        pageCount: 1
+      })
+      if (result.saved) setBoardNotice('板书已保存' + (result.path ? '：' + result.path : ''))
+    } catch (error) {
+      setBoardNotice(error instanceof Error ? error.message : String(error))
+    }
+  }
+
+  useEffect(() => {
+    if (!boardNotice) return
+    const timer = window.setTimeout(() => setBoardNotice(null), 3000)
+    return () => window.clearTimeout(timer)
+  }, [boardNotice])
+
   return (
     <>
       {/* The blind. Its height is the one thing the drag changes, and the canvas measures
@@ -543,10 +592,19 @@ export function Whiteboard({
       <div
         className="whiteboard"
         data-testid="whiteboard"
+        data-background={background}
         data-closing={closing ? 'true' : undefined}
         style={{ height }}
+        onContextMenu={(event) => {
+          event.preventDefault()
+          event.stopPropagation()
+          setBoardMenu({ x: event.clientX, y: event.clientY })
+        }}
       >
-        <div className="whiteboard-paper">
+        <div
+          className="whiteboard-paper"
+          style={{ background: background === 'blackboard' ? '#111827' : '#fdfdfb' }}
+        >
           <canvas
             ref={canvasRef}
             className="whiteboard-surface"
@@ -566,6 +624,45 @@ export function Whiteboard({
           onCollapse={() => onCollapse?.()}
         />
       </div>
+      {boardMenu ? (
+        <>
+          <div
+            className="stage-menu-catcher"
+            role="presentation"
+            onClick={() => setBoardMenu(null)}
+            onContextMenu={(event) => {
+              event.preventDefault()
+              setBoardMenu(null)
+            }}
+          />
+          <div
+            className="stage-menu"
+            data-testid="whiteboard-menu"
+            role="menu"
+            style={{ left: Math.min(boardMenu.x, window.innerWidth - 180), top: Math.min(boardMenu.y, window.innerHeight - 130) }}
+          >
+            <button type="button" role="menuitem" data-testid="whiteboard-export" onClick={() => void exportBoard()}>
+              导出板书（PNG）
+            </button>
+            <button
+              type="button"
+              role="menuitem"
+              data-testid="whiteboard-toggle-background"
+              onClick={() => {
+                changeBackground(background === 'paper' ? 'blackboard' : 'paper')
+                setBoardMenu(null)
+              }}
+            >
+              {background === 'paper' ? '切换为黑板' : '切换为白板'}
+            </button>
+          </div>
+        </>
+      ) : null}
+      {boardNotice ? (
+        <div className="preview-notice" role="status" data-testid="whiteboard-notice">
+          {boardNotice}
+        </div>
+      ) : null}
       {cue ? (
         <span
           className="eraser-cursor"

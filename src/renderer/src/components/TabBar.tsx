@@ -1,3 +1,4 @@
+import { useEffect, useRef, useState } from 'react'
 import type { ViewMode } from '@shared/types'
 import type { TabItem } from '../lib/tabs'
 import { Folder, Grid, Settings } from './icons'
@@ -55,6 +56,20 @@ export function TabBar({
   viewMode,
   onViewMode
 }: TabBarProps) {
+  const [closing, setClosing] = useState<string | null>(null)
+  const timer = useRef<number | null>(null)
+  useEffect(() => () => {
+    if (timer.current !== null) window.clearTimeout(timer.current)
+  }, [])
+  const closeAnimated = (tabId: string): void => {
+    if (closing) return
+    setClosing(tabId)
+    timer.current = window.setTimeout(() => {
+      timer.current = null
+      setClosing(null)
+      onClose(tabId)
+    }, 180)
+  }
   return (
     <div className="topbar" data-testid="tabbar">
       <div className="tabbar-scroll">
@@ -63,6 +78,7 @@ export function TabBar({
             key={tab.tabId}
             className="tab"
             data-active={tab.tabId === activeTabId}
+            data-closing={closing === tab.tabId ? 'true' : undefined}
             data-testid={'tab-' + tab.tabId}
             title={tab.filePath}
             onClick={() => onActivate(tab.tabId)}
@@ -84,7 +100,7 @@ export function TabBar({
               data-testid={'tab-close-' + tab.tabId}
               onClick={(event) => {
                 event.stopPropagation()
-                onClose(tab.tabId)
+                closeAnimated(tab.tabId)
               }}
             >
               ×

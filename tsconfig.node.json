@@ -84,6 +84,9 @@
     "tests/unit/menu-share-submenu.test.ts",
     "tests/unit/board-animation.test.ts",
     "tests/unit/ink-primary-button.test.ts",
-    "tests/unit/decoration-clear-guard.test.ts"
+    "tests/unit/decoration-clear-guard.test.ts",
+    "tests/unit/media-adapter.test.ts",
+    "tests/unit/perf-regression.test.ts",
+    "tests/unit/settings-draft.test.ts"
   ]
 }

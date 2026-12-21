@@ -626,6 +626,46 @@ pub fn is_fullscreen(app: AppHandle) -> bool {
 ///
 /// The renderer calls this from the settings sheet when a window has been left somewhere
 /// unusable. Refused while fullscreen, where the size on screen is not the size being reset.
+/// Current logical window geometry for the "take current value" buttons.
+#[tauri::command]
+pub fn get_current_window_geometry(app: AppHandle) -> Result<WindowState, String> {
+    let Some(window) = app.get_webview_window("main") else {
+        return Err("no window".into());
+    };
+    let scale = window.scale_factor().map_err(|e| e.to_string())?;
+    if !scale.is_finite() || scale <= 0.0 {
+        return Err("invalid window scale".into());
+    }
+    let size = window.inner_size().map_err(|e| e.to_string())?;
+    let logical = size.to_logical::<f64>(scale);
+    let position = window.outer_position().ok().map(|p| p.to_logical::<f64>(scale));
+    Ok(WindowState {
+        width: logical.width.round().max(0.0) as u32,
+        height: logical.height.round().max(0.0) as u32,
+        x: position.map(|p| p.x.round() as i32),
+        y: position.map(|p| p.y.round() as i32),
+        maximized: window.is_maximized().unwrap_or(false),
+    })
+}
+
+/// Minimize after the renderer has settled any unsaved changes.
+#[tauri::command]
+pub fn minimize_window(app: AppHandle) -> Result<(), String> {
+    let Some(window) = app.get_webview_window("main") else {
+        return Err("no window".into());
+    };
+    window.minimize().map_err(|e| e.to_string())
+}
+
+/// Bring a minimized window back before asking about unsaved changes.
+#[tauri::command]
+pub fn restore_window(app: AppHandle) -> Result<(), String> {
+    let Some(window) = app.get_webview_window("main") else {
+        return Err("no window".into());
+    };
+    window.unminimize().map_err(|e| e.to_string())
+}
+
 #[tauri::command]
 pub fn reset_window_layout(app: AppHandle) -> Result<(), String> {
     let Some(window) = app.get_webview_window("main") else {
@@ -778,6 +818,7 @@ pub fn emit_window_state(app: &AppHandle) {
         WindowStateEvent {
             fullscreen: window.is_fullscreen().unwrap_or(false),
             maximized: window.is_maximized().unwrap_or(false),
+            minimized: window.is_minimized().unwrap_or(false),
         },
     );
 }

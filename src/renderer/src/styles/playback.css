@@ -16,7 +16,18 @@
      fade delays the first slide for an audience already looking at the screen, and a
      large scale reads as a zoom rather than as the page settling. 200ms at 0.985 is
      felt more than seen. */
-  animation: playback-enter 200ms ease-out both;
+  animation: playback-enter 220ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+/* The host stays mounted for the exit motion. */
+.playback-host {
+  position: fixed;
+  inset: 0;
+  z-index: 30;
+}
+.playback-host[data-exiting='true'] {
+  pointer-events: none;
+  animation: playback-exit 220ms cubic-bezier(0.4, 0, 1, 1) both;
 }
 
 /* Typing still has to work: the side pager's jump field lives inside the playback view,
@@ -38,11 +49,22 @@
 @keyframes playback-enter {
   from {
     opacity: 0;
-    transform: scale(0.985);
+    transform: translateY(28px) scale(0.94);
   }
   to {
     opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+@keyframes playback-exit {
+  from {
+    opacity: 1;
     transform: scale(1);
+  }
+  to {
+    opacity: 0;
+    transform: scale(0.9);
   }
 }
 
