@@ -2,6 +2,7 @@ import { lazy, Suspense, useEffect, useRef, useState } from 'react'
 import { UI_FONT_SIZE_PX, type UiFontSize } from '@shared/types'
 import PreviewPage from './pages/Preview'
 import { platform } from './platform/api'
+import { dialogIsOpen, subscribeDialogLock } from './lib/dialog-lock'
 
 type Mode = 'preview' | 'playback'
 
@@ -32,7 +33,32 @@ export function readerBackdrop(mode: string, custom: string): string {
 export default function App() {
   const [mode, setMode] = useState<Mode>('preview')
   const [exiting, setExiting] = useState(false)
+  const [dialogLocked, setDialogLocked] = useState(false)
   const exitTimer = useRef<number | null>(null)
+
+  useEffect(() => {
+    setDialogLocked(dialogIsOpen())
+    return subscribeDialogLock(() => setDialogLocked(dialogIsOpen()))
+  }, [])
+
+  // Browser context menus belong to a web page, not to a desktop player. Reading content
+  // and text fields keep theirs; the whiteboard/stage have their own menus.
+  useEffect(() => {
+    const onContextMenu = (event: MouseEvent): void => {
+      if (event.defaultPrevented) return
+      const target = event.target as Element | null
+      if (
+        target?.closest(
+          '.inline-reader, [data-testid="inline-reader"], input, textarea, [contenteditable="true"]'
+        )
+      ) {
+        return
+      }
+      event.preventDefault()
+    }
+    window.addEventListener('contextmenu', onContextMenu)
+    return () => window.removeEventListener('contextmenu', onContextMenu)
+  }, [])
 
   useEffect(() => {
     const off = platform().onPlayState((state) => {
@@ -171,6 +197,9 @@ export default function App() {
         <div className="playback-host" data-exiting={exiting ? 'true' : undefined}>
           <Suspense fallback={null}><PlaybackLazy /></Suspense>
         </div>
+      ) : null}
+      {dialogLocked ? (
+        <div className="dialog-blocker" data-testid="dialog-blocker" role="presentation" />
       ) : null}
     </>
   )

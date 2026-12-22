@@ -446,12 +446,20 @@ export function SingleColumnView(props: SingleColumnViewProps) {
     let start: { distance: number; zoom: number } | null = null
 
     const onStart = (event: TouchEvent): void => {
+      if (drawing) {
+        start = null
+        return
+      }
       start =
         event.touches.length === 2
           ? { distance: Math.max(1, touchDistance(event.touches)), zoom: zoomRef.current }
           : null
     }
     const onMove = (event: TouchEvent): void => {
+      if (drawing) {
+        if (event.touches.length === 2) event.preventDefault()
+        return
+      }
       if (!start || event.touches.length !== 2) return
       event.preventDefault()
       const midpoint = touchMidpoint(event.touches)
@@ -472,7 +480,7 @@ export function SingleColumnView(props: SingleColumnViewProps) {
       scroller.removeEventListener('touchend', onEnd)
       scroller.removeEventListener('touchcancel', onEnd)
     }
-  }, [applyZoom])
+  }, [applyZoom, drawing])
 
   useEffect(() => {
     if (!controllerRef) return

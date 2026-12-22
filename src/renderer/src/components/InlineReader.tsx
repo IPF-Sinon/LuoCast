@@ -372,6 +372,13 @@ export function InlineReader({
       // document showed the library's Copy menu instead of this one. Capture runs first,
       // identifies the page under the pointer, and reserves the event.
       onContextMenuCapture={(event) => {
+        // While a pen or eraser is active, a right press belongs to drawing, not to a
+        // menu; in particular it must not interrupt a touch/pen gesture.
+        if (tool !== 'pointer') {
+          event.preventDefault()
+          event.stopPropagation()
+          return
+        }
         // A text selection keeps the system menu: copying a passage out of a document is a
         // real thing to want, and this menu cannot do it.
         const selection = window.getSelection()

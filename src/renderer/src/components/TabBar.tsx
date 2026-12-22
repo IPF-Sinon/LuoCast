@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import type { ViewMode } from '@shared/types'
 import type { TabItem } from '../lib/tabs'
 import { Folder, Grid, Settings } from './icons'
@@ -57,10 +57,40 @@ export function TabBar({
   onViewMode
 }: TabBarProps) {
   const [closing, setClosing] = useState<string | null>(null)
+  const [indicator, setIndicator] = useState<{ left: number; width: number } | null>(null)
+  const scrollRef = useRef<HTMLDivElement | null>(null)
   const timer = useRef<number | null>(null)
   useEffect(() => () => {
     if (timer.current !== null) window.clearTimeout(timer.current)
   }, [])
+  useLayoutEffect(() => {
+    const scroller = scrollRef.current
+    if (!scroller || !activeTabId) {
+      setIndicator(null)
+      return
+    }
+    const measure = (): void => {
+      const element = scroller.querySelector<HTMLElement>('[data-testid="tab-' + activeTabId + '"]')
+      if (!element) {
+        setIndicator(null)
+        return
+      }
+      setIndicator({ left: element.offsetLeft, width: element.offsetWidth })
+    }
+    measure()
+    const observer = typeof ResizeObserver !== 'undefined' ? new ResizeObserver(measure) : null
+    observer?.observe(scroller)
+    const element = scroller.querySelector<HTMLElement>('[data-testid="tab-' + activeTabId + '"]')
+    if (element) observer?.observe(element)
+    scroller.addEventListener('scroll', measure, { passive: true })
+    window.addEventListener('resize', measure)
+    return () => {
+      observer?.disconnect()
+      scroller.removeEventListener('scroll', measure)
+      window.removeEventListener('resize', measure)
+    }
+  }, [activeTabId, tabs.length, closing])
+
   const closeAnimated = (tabId: string): void => {
     if (closing) return
     setClosing(tabId)
@@ -72,7 +102,15 @@ export function TabBar({
   }
   return (
     <div className="topbar" data-testid="tabbar">
-      <div className="tabbar-scroll">
+      <div className="tabbar-scroll" ref={scrollRef}>
+        {indicator ? (
+          <span
+            className="tab-indicator"
+            aria-hidden="true"
+            data-testid="tab-indicator"
+            style={{ transform: 'translateX(' + indicator.left + 'px)', width: indicator.width }}
+          />
+        ) : null}
         {tabs.map((tab) => (
           <div
             key={tab.tabId}

@@ -24,6 +24,7 @@
 
 import { invoke } from '@tauri-apps/api/core'
 import { listen, type UnlistenFn } from '@tauri-apps/api/event'
+import { withDialogLock } from '../lib/dialog-lock'
 import { getCurrentWebview } from '@tauri-apps/api/webview'
 import type {
   AppSettings,
@@ -399,15 +400,16 @@ const tauriApi: PlatformApi = {
   closeDeck: (deckId) => call<unknown>('close_deck', { deckId }),
   reportMetrics: (deckId, pageCount, pageSizes) =>
     call<unknown>('report_metrics', { deckId, pageCount, pageSizes }),
-  pickFile: () => call<string | null>('pick_file'),
+  pickFile: () => withDialogLock(() => call<string | null>('pick_file')),
 
   // The picker narrows to one kind of document, which is what the home page's format
   // cards offer. The filter is applied on the Rust side (commands.rs pick_file takes an
   // optional category), so the dialog opens showing those types rather than filtering
   // after the fact.
-  pickFileOfCategory: (category) => call<string | null>('pick_file', { category }),
-  pickImage: () => call<string | null>('pick_image'),
-  pickHomeHtml: () => call<string | null>('pick_home_html'),
+  pickFileOfCategory: (category) =>
+    withDialogLock(() => call<string | null>('pick_file', { category })),
+  pickImage: () => withDialogLock(() => call<string | null>('pick_image')),
+  pickHomeHtml: () => withDialogLock(() => call<string | null>('pick_home_html')),
 
   // Reads a non-standard `path` property when the webview put one on the File, and
   // returns '' otherwise. A File from an <input type="file"> never carries a path:
@@ -500,9 +502,11 @@ const tauriApi: PlatformApi = {
   restoreWindow: () => call<void>('restore_window'),
   openPathExternally: (path) => call<void>('open_path_externally', { path }),
   openInWps: (path) => call<WpsLaunch>('open_in_wps', { path }),
-  pickWpsExecutable: () => call<string | null>('pick_wps_executable'),
+  pickWpsExecutable: () => withDialogLock(() => call<string | null>('pick_wps_executable')),
   saveSlideSnapshot: (payload) =>
-    call<SlideSnapshotSaveResult>('save_slide_snapshot', { payload }),
+    withDialogLock(() =>
+      call<SlideSnapshotSaveResult>('save_slide_snapshot', { payload })
+    ),
   recordRecentFile: (path) => call<string[]>('record_recent_file', { path }),
   getUpdateStatus: () => call<UpdateStatus>('get_update_status'),
   checkForUpdates: () => call<UpdateStatus>('check_for_updates'),

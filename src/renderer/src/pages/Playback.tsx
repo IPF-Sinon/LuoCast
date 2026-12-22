@@ -1460,8 +1460,10 @@ export default function PlaybackPage() {
 
   const onStageContextMenu = (event: ReactMouseEvent<HTMLDivElement>): void => {
     // The browser's own menu offers "save image" and "back", neither of which is what a
-    // presenter wants in front of a class.
+    // presenter wants in front of a class. While an ink tool is active a right press is
+    // not a menu gesture: it must not interrupt drawing or open a page menu.
     event.preventDefault()
+    if (tool !== 'pointer') return
     setMenuAt({ x: event.clientX, y: event.clientY })
   }
 

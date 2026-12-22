@@ -489,3 +489,31 @@ button:disabled {
   padding: 24px;
   background: var(--bg-panel-soft);
 }
+
+/* A native dialog owns the foreground: clicks and wheel must not reach the app underneath. */
+.dialog-blocker {
+  position: fixed;
+  inset: 0;
+  z-index: 120;
+  background: rgba(17, 24, 39, 0.08);
+  cursor: wait;
+  touch-action: none;
+}
+
+/* UI chrome is not a web page: text should not be highlighted by dragging across controls. */
+body {
+  user-select: none;
+  -webkit-user-select: none;
+}
+input, textarea, select, [contenteditable='true'] {
+  user-select: text;
+  -webkit-user-select: text;
+}
+/* The reading column is the one place where selecting text is the point. */
+.inline-reader .single-column,
+.inline-reader .sc-page,
+.inline-reader .docx-reader-host,
+.inline-reader [data-docx-page-wrapper] {
+  user-select: text;
+  -webkit-user-select: text;
+}
