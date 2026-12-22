@@ -62,18 +62,19 @@ export default function App() {
 
   useEffect(() => {
     const off = platform().onPlayState((state) => {
-      if (exitTimer.current !== null) {
-        window.clearTimeout(exitTimer.current)
-        exitTimer.current = null
-      }
       if (state.active) {
+        if (exitTimer.current !== null) {
+          window.clearTimeout(exitTimer.current)
+          exitTimer.current = null
+        }
         setExiting(false)
         setMode('playback')
         return
       }
-      if (mode === 'playback') {
-        // Keep the show mounted for the exit motion; unmounting it immediately made the
-        // fade-and-shrink impossible to see.
+      // Repeated false events (for example exitPlayback being called again by the show's
+      // own listener) must not restart the timer forever: the host would stay stuck in
+      // the faded-out exiting state and the preview would never be revealed.
+      if (mode === 'playback' && exitTimer.current === null) {
         setExiting(true)
         exitTimer.current = window.setTimeout(() => {
           exitTimer.current = null
@@ -84,7 +85,10 @@ export default function App() {
     })
     return () => {
       off()
-      if (exitTimer.current !== null) window.clearTimeout(exitTimer.current)
+      if (exitTimer.current !== null) {
+        window.clearTimeout(exitTimer.current)
+        exitTimer.current = null
+      }
     }
   }, [mode])
 

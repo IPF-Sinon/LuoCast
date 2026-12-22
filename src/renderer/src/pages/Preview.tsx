@@ -888,6 +888,7 @@ export default function PreviewPage({ active = true }: { active?: boolean }) {
 
   /** The home tab holds no document, so every document-shaped control is about nothing. */
   const isHome = tab?.kind === 'home'
+  const isUtility = tab?.kind === 'settings' || tab?.kind === 'about'
 
   // The window title names the open document. Opening a file sets it, but nothing put it
   // back when the document went away, so the title bar kept naming a deck that had been
@@ -1571,7 +1572,7 @@ export default function PreviewPage({ active = true }: { active?: boolean }) {
           a pager reading "1 / 0", a format badge derived from an empty path, and a
           start-show button that would enter playback on an empty deck id are all
           statements about a file that is not there. */}
-      {isHome || singleColumn ? null : (
+      {isHome || singleColumn || isUtility ? null : (
       <footer className="bottombar" data-testid="bottombar">
         <div className="bottombar-group">
           <button

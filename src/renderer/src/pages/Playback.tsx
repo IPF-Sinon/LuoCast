@@ -139,6 +139,8 @@ export default function PlaybackPage() {
    * stroke just to hand over an object the overlay only reads.
    */
   const boardSampleRef = useRef<WhiteboardSample | null>(null)
+  /** The host already told us the show ended; do not ask it to end again. */
+  const leavingRef = useRef(false)
   /** The live slide ink canvas, composited into the magnifier. */
   const slideInkRef = useRef<HTMLCanvasElement | null>(null)
   /** Bumped whenever what the board shows changes, so an open lens repaints. */
@@ -1061,6 +1063,8 @@ export default function PlaybackPage() {
 
   /** Leave the show immediately, without touching the annotations. */
   const leaveNow = useCallback((): void => {
+    if (leavingRef.current) return
+    leavingRef.current = true
     void platform().exitPlayback()
   }, [])
 
@@ -1354,7 +1358,7 @@ export default function PlaybackPage() {
   useEffect(() => {
     return platform().onPlayState((state) => {
       // The window already left fullscreen, so there is nothing left to ask about.
-      if (!state.active) exitNow()
+      if (!state.active && !leavingRef.current) exitNow()
     })
   }, [exitNow])
 
