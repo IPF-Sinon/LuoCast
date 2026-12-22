@@ -198,13 +198,17 @@ function FixedWindowRows(props: {
   const { value, disabled, onChange } = props
   const [widthDraft, setWidthDraft] = useState(String(value.width))
   const [heightDraft, setHeightDraft] = useState(String(value.height))
+  const [xDraft, setXDraft] = useState(value.x == null ? '' : String(value.x))
+  const [yDraft, setYDraft] = useState(value.y == null ? '' : String(value.y))
   const [editing, setEditing] = useState(false)
   useEffect(() => {
     if (!editing) {
       setWidthDraft(String(value.width))
       setHeightDraft(String(value.height))
+      setXDraft(value.x == null ? '' : String(value.x))
+      setYDraft(value.y == null ? '' : String(value.y))
     }
-  }, [value.width, value.height, editing])
+  }, [value.width, value.height, value.x, value.y, editing])
 
   const commit = (): void => {
     setEditing(false)
@@ -218,10 +222,32 @@ function FixedWindowRows(props: {
     const height = Number.isFinite(parsedHeight)
       ? clampWindowDimension(parsedHeight, MIN_WINDOW_HEIGHT)
       : value.height
+    const parsedX = xDraft.trim() === '' ? null : Number.parseInt(xDraft, 10)
+    const parsedY = yDraft.trim() === '' ? null : Number.parseInt(yDraft, 10)
+    const x = Number.isFinite(parsedX) ? parsedX : null
+    const y = Number.isFinite(parsedY) ? parsedY : null
     setWidthDraft(String(width))
     setHeightDraft(String(height))
-    if (width !== value.width || height !== value.height) {
-      onChange(clampFixedWindowSize({ ...value, width, height }))
+    setXDraft(x == null ? '' : String(x))
+    setYDraft(y == null ? '' : String(y))
+    if (
+      width !== value.width || height !== value.height ||
+      x !== (value.x ?? null) || y !== (value.y ?? null)
+    ) {
+      onChange(clampFixedWindowSize({ ...value, width, height, x, y }))
+    }
+  }
+
+  const takeCurrent = async (which: 'width' | 'height' | 'x' | 'y'): Promise<void> => {
+    try {
+      const geometry = await platform().getCurrentWindowGeometry()
+      setEditing(true)
+      if (which === 'width') setWidthDraft(String(geometry.width))
+      else if (which === 'height') setHeightDraft(String(geometry.height))
+      else if (which === 'x') setXDraft(geometry.x == null ? '' : String(geometry.x))
+      else setYDraft(geometry.y == null ? '' : String(geometry.y))
+    } catch {
+      // Browser harness or a host without window geometry leaves the field alone.
     }
   }
 
@@ -229,7 +255,9 @@ function FixedWindowRows(props: {
     id: string,
     label: string,
     draft: string,
-    setDraft: (next: string) => void
+    setDraft: (next: string) => void,
+    allowNegative = false,
+    take?: 'width' | 'height' | 'x' | 'y'
   ): React.ReactElement => (
     <div className="sheet-row" data-section="general">
       <div>
@@ -247,7 +275,7 @@ function FixedWindowRows(props: {
           disabled={disabled}
           onChange={(e) => {
             setEditing(true)
-            setDraft(e.target.value.replace(/[^0-9]/g, ''))
+            setDraft(e.target.value.replace(allowNegative ? /[^0-9-]/g : /[^0-9]/g, ''))
           }}
           onKeyDown={(e) => {
             if (e.key === 'Enter') {
@@ -264,14 +292,28 @@ function FixedWindowRows(props: {
           }}
           onBlur={commit}
         />
+        {take ? (
+          <button
+            type="button"
+            className="btn"
+            data-testid={id + '-current'}
+            title="取当前值"
+            disabled={disabled}
+            onClick={() => void takeCurrent(take)}
+          >
+            ⌖
+          </button>
+        ) : null}
       </div>
     </div>
   )
 
   return (
     <>
-      {numberField('fixed-window-width', '固定宽度', widthDraft, setWidthDraft)}
-      {numberField('fixed-window-height', '固定高度', heightDraft, setHeightDraft)}
+      {numberField('fixed-window-width', '固定宽度', widthDraft, setWidthDraft, false, 'width')}
+      {numberField('fixed-window-height', '固定高度', heightDraft, setHeightDraft, false, 'height')}
+      {numberField('fixed-window-x', '固定 X 坐标', xDraft, setXDraft, true, 'x')}
+      {numberField('fixed-window-y', '固定 Y 坐标', yDraft, setYDraft, true, 'y')}
       <div className="sheet-row" data-section="general">
         <div>
           <label htmlFor="fixed-window-unminimize">最小化恢复后重新应用</label>
@@ -308,6 +350,7 @@ export function SettingsSheet({ open, embedded = false, onClose, onSaved }: Sett
   const [dirty, setDirty] = useState(false)
   const [busy, setBusy] = useState(false)
   const [saveError, setSaveError] = useState<string | null>(null)
+  const [savedNotice, setSavedNotice] = useState(false)
   const [query, setQuery] = useState('')
   const [section, setSection] = useState('general')
   const bodyRef = useRef<HTMLDivElement | null>(null)
@@ -371,6 +414,7 @@ export function SettingsSheet({ open, embedded = false, onClose, onSaved }: Sett
   useEffect(() => {
     const body = bodyRef.current
     if (!body) return
+    body.dataset.search = query.trim().length > 0 ? 'true' : 'false'
     for (const row of Array.from(body.querySelectorAll<HTMLElement>('.sheet-row'))) {
       const values = Array.from(row.querySelectorAll<HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement>(
         'input, select, textarea'
@@ -401,6 +445,8 @@ export function SettingsSheet({ open, embedded = false, onClose, onSaved }: Sett
       const saved = await saveSettingsDraft()
       setSettings(saved)
       setDirty(false)
+      setSavedNotice(true)
+      window.setTimeout(() => setSavedNotice(false), 3000)
       onSaved(saved)
     } catch (error) {
       setSaveError(error instanceof Error ? error.message : String(error))
@@ -439,6 +485,10 @@ export function SettingsSheet({ open, embedded = false, onClose, onSaved }: Sett
         {dirty ? (
           <div className="sheet-unsaved" data-testid="settings-unsaved" role="status">
             有未保存的设置项
+          </div>
+        ) : savedNotice ? (
+          <div className="sheet-unsaved" data-testid="settings-saved" role="status">
+            设置已保存
           </div>
         ) : null}
 
@@ -974,7 +1024,7 @@ export function SettingsSheet({ open, embedded = false, onClose, onSaved }: Sett
                   void platform()
                     .pickWpsExecutable()
                     .then((picked) => {
-                      if (picked) setSettings((prev) => (prev ? { ...prev, wpsPath: picked } : prev))
+                      if (picked) void patch({ wpsPath: picked })
                     })
                     .catch(() => undefined)
                 }

@@ -1315,7 +1315,7 @@
 /* Compact fallback near a top/bottom edge: two columns, no overlapping arc. */
 .fab-menu-compact {
   display: grid;
-  grid-template-columns: repeat(2, 34px);
+  grid-template-columns: repeat(2, 38px);
   gap: 6px;
   width: auto;
   height: auto;
@@ -1326,6 +1326,12 @@
   pointer-events: auto;
 }
 .fab-menu-compact .fab-item {
+  position: static;
+  left: auto;
+  top: auto;
+  width: 38px;
+  height: 38px;
+  transform: none;
   pointer-events: auto;
   animation: none;
 }
@@ -1339,5 +1345,15 @@
   left: calc(100% + 6px);
   top: 50%;
   transform: translateY(-50%);
+}
+.fab-root[data-compact='down'] .fab-menu-compact {
+  top: 0;
+  bottom: auto;
+  transform: none;
+}
+.fab-root[data-compact='up'] .fab-menu-compact {
+  top: auto;
+  bottom: 0;
+  transform: none;
 }
 .fab-root, .fab-root * { user-select: none; -webkit-user-select: none; }

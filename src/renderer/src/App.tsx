@@ -34,11 +34,18 @@ export default function App() {
   const [mode, setMode] = useState<Mode>('preview')
   const [exiting, setExiting] = useState(false)
   const [dialogLocked, setDialogLocked] = useState(false)
+  const [windowFullscreen, setWindowFullscreen] = useState(false)
   const exitTimer = useRef<number | null>(null)
 
   useEffect(() => {
     setDialogLocked(dialogIsOpen())
     return subscribeDialogLock(() => setDialogLocked(dialogIsOpen()))
+  }, [])
+
+  useEffect(() => {
+    const api = platform()
+    if (typeof api.onWindowState !== 'function') return
+    return api.onWindowState((state) => setWindowFullscreen(state.fullscreen))
   }, [])
 
   // Browser context menus belong to a web page, not to a desktop player. Reading content
@@ -198,7 +205,11 @@ export default function App() {
         <PreviewPage active={!playing} />
       </div>
       {playing || exiting ? (
-        <div className="playback-host" data-exiting={exiting ? 'true' : undefined}>
+        <div
+          className="playback-host"
+          data-exiting={exiting ? 'true' : undefined}
+          data-fullscreen={windowFullscreen ? 'true' : undefined}
+        >
           <Suspense fallback={null}><PlaybackLazy /></Suspense>
         </div>
       ) : null}

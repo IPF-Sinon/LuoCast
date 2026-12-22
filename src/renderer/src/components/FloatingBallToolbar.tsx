@@ -34,7 +34,7 @@ const DRAG_THRESHOLD = 4
  * At 74px that chord is 38.3px — touching, and overlapping the moment the arc shortens near a
  * window edge. At 90 it is 46.6px, which still leaves the whole cluster inside a short window.
  */
-const ARC_RADIUS = 64
+const ARC_RADIUS = 90
 /** Clearance kept between the outermost arc button and the window edge. */
 const ARC_EDGE_PAD = 28
 /** How long the click that ends a drag is swallowed for. */
@@ -331,10 +331,11 @@ export function FloatingBallToolbar(props: FloatingBallToolbarProps) {
   const compact = useMemo(() => {
     if (typeof window === 'undefined') return false
     const centreY = position.y + BALL / 2
-    const room = Math.max(0, centreY - ARC_EDGE_PAD) + Math.max(0, window.innerHeight - centreY - ARC_EDGE_PAD)
-    // Seven 34px buttons need real space between them; a short arc near an edge would
-    // stack them on top of each other. Fall back to a compact two-column grid instead.
-    return room < actions.length * 31
+    const roomUp = Math.max(0, centreY - ARC_EDGE_PAD)
+    const roomDown = Math.max(0, window.innerHeight - centreY - ARC_EDGE_PAD)
+    // Near an edge the usable arc becomes too short for seven buttons at a safe chord.
+    // Fall back to the compact grid rather than stacking buttons on top of one another.
+    return Math.min(roomUp, roomDown) < ARC_RADIUS * 1.15
   }, [actions.length, position.y])
 
   const arc = useMemo(() => {
@@ -360,6 +361,7 @@ export function FloatingBallToolbar(props: FloatingBallToolbarProps) {
       data-expanded={expanded}
       data-side={side}
       data-dragging={dragging}
+      data-compact={compact ? (position.y < (typeof window === 'undefined' ? 720 : window.innerHeight) / 2 ? 'down' : 'up') : undefined}
       style={{ left: position.x, top: position.y }}
       onContextMenu={(event) => event.preventDefault()}
     >

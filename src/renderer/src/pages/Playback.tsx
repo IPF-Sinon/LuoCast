@@ -1163,12 +1163,23 @@ export default function PlaybackPage() {
         const byPage = new Map<number, InkPage>(
           strokes.map((page) => [page.pageIndex, { ...page, transforms: [...(page.transforms ?? [])] }])
         )
-        // Every page the session touched, not every page of the deck: a 67-page deck must
-        // not gain 67 rows because one answer was moved.
-        for (const pageIndex of session.pagesFor(tabId)) {
+        // Include pages that were in the show-entry baseline even when the session no longer
+        // has an entry: resetting a saved transform removes it from the session map, and
+        // only iterating live pages left the old transform on disk to resurrect next time.
+        const touchedPages = new Set([
+          ...Object.keys(transformBaseline.current).map(Number),
+          ...session.pagesFor(tabId)
+        ])
+        for (const pageIndex of touchedPages) {
           const kept = session.read(tabId, pageIndex)
           const page = byPage.get(pageIndex) ?? { pageIndex, strokes: [] }
           const existing = new Map((page.transforms ?? []).map((entry) => [entry.nodeId, entry]))
+          const keptIds = new Set(Object.keys(kept))
+          for (const nodeId of Array.from(existing.keys())) {
+            if (!keptIds.has(nodeId) && answer.keepElementMove && answer.keepElementScale) {
+              existing.delete(nodeId)
+            }
+          }
           for (const [nodeId, transform] of Object.entries(kept)) {
             const previous = existing.get(nodeId)
             const next = { nodeId, ...transform }
@@ -1186,7 +1197,9 @@ export default function PlaybackPage() {
           page.transforms = [...existing.values()]
           byPage.set(pageIndex, page)
         }
-        const saved = [...byPage.values()]
+        const saved = [...byPage.values()].filter(
+          (page) => page.strokes.length > 0 || (page.transforms ?? []).length > 0
+        )
         await platform().saveInk(deckId, saved)
         // Keep the in-memory copy in step with what was written, so the preview and a
         // later show read the kept placements without a round trip to disk.

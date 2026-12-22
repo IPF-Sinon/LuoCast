@@ -12,6 +12,9 @@ let base: AppSettings | null = null
 let draft: AppSettings | null = null
 let dirty = false
 let saving = false
+/** Only fields edited in the draft are sent, so an external recent-file/WPS update is not
+ * overwritten by an unrelated save. */
+const dirtyKeys = new Set<string>()
 const listeners = new Set<() => void>()
 
 function emit(): void {
@@ -39,7 +42,19 @@ export function mergeSettings(current: AppSettings, patch: Partial<AppSettings>)
 
 export function loadSettingsDraft(saved: AppSettings): AppSettings {
   base = saved
-  if (!draft || !dirty) draft = saved
+  if (!draft || !dirty) {
+    draft = saved
+  } else {
+    // Keep unsaved fields, but refresh every field this draft has not touched from a
+    // later external write (recent files, WPS path, autostart) instead of showing stale data.
+    const merged = { ...draft } as unknown as Record<string, unknown>
+    for (const key of Object.keys(saved)) {
+      if (!dirtyKeys.has(key)) {
+        merged[key] = (saved as unknown as Record<string, unknown>)[key]
+      }
+    }
+    draft = merged as unknown as AppSettings
+  }
   emit()
   return draft
 }
@@ -51,6 +66,7 @@ export function currentSettingsDraft(): AppSettings | null {
 export function updateSettingsDraft(patch: Partial<AppSettings>): AppSettings | null {
   if (!draft) return null
   draft = mergeSettings(draft, patch)
+  for (const key of Object.keys(patch)) dirtyKeys.add(key)
   dirty = true
   emit()
   return draft
@@ -60,6 +76,7 @@ export function updateSettingsDraft(patch: Partial<AppSettings>): AppSettings | 
 export function discardSettingsDraft(): AppSettings | null {
   draft = base
   dirty = false
+  dirtyKeys.clear()
   emit()
   return draft
 }
@@ -80,10 +97,17 @@ export async function saveSettingsDraft(): Promise<AppSettings> {
   saving = true
   emit()
   try {
-    const saved = await platform().setSettings(draft)
+    const patch: Record<string, unknown> = {}
+    for (const key of dirtyKeys) {
+      patch[key] = (draft as unknown as Record<string, unknown>)[key]
+    }
+    const saved = await platform().setSettings(
+      (dirtyKeys.size > 0 ? patch : draft) as Partial<AppSettings>
+    )
     base = saved
     draft = saved
     dirty = false
+    dirtyKeys.clear()
     return saved
   } finally {
     saving = false
@@ -100,6 +124,7 @@ export function resetSettingsDraftForTest(): void {
   base = null
   draft = null
   dirty = false
+  dirtyKeys.clear()
   saving = false
   listeners.clear()
 }

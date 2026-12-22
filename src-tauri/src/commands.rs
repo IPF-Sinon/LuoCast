@@ -559,21 +559,31 @@ pub fn enter_playback(app: AppHandle, _deck_id: String, _page_index: u32) -> Res
     window_state::suspend();
     window.set_fullscreen(true).map_err(|e| e.to_string())?;
     PRESENTING.store(true, Ordering::SeqCst);
+    emit_window_state(&app);
     emit_play_state(&app);
     Ok(())
 }
 
 #[tauri::command]
-pub fn exit_playback(app: AppHandle) -> Result<(), String> {
+pub async fn exit_playback(app: AppHandle) -> Result<(), String> {
     let Some(window) = app.get_webview_window("main") else {
         return Err("no window".into());
     };
-    // The show is over before the window changes size, so a resize during the transition
-    // cannot be mistaken for the presenter choosing a new window size.
+    // Tell the renderer first and keep the window fullscreen for the exit motion. Turning
+    // fullscreen off here made the 220ms shrink happen after the window had already changed
+    // size, which read as a jump in the main window instead of an exit on the show surface.
     PRESENTING.store(false, Ordering::SeqCst);
-    window.set_fullscreen(false).map_err(|e| e.to_string())?;
     emit_play_state(&app);
-    settle_geometry(&app);
+    let settle = app.clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        std::thread::sleep(std::time::Duration::from_millis(230));
+        if let Some(window) = app.get_webview_window("main") {
+            let _ = window.set_fullscreen(false);
+        }
+        settle_geometry(&settle);
+    })
+    .await
+    .map_err(|e| e.to_string())?;
     Ok(())
 }
 
@@ -703,11 +713,13 @@ pub fn record_recent_file(app: AppHandle, path: String) -> Vec<String> {
             ..Default::default()
         },
     );
-    let _ = app.emit("settings:changed", &saved);
+    if let Ok(saved) = &saved {
+        let _ = app.emit("settings:changed", saved);
+    }
     // Also register the file with the Windows shell: Recent Items and the taskbar Jump List.
     // Called here because this is the one point every successful open goes through.
     crate::recent_docs::note_recent_document(&path);
-    saved.recent_files
+    saved.map(|s| s.recent_files).unwrap_or_else(|_| settings::load(&app).recent_files)
 }
 
 /// Open a document in WPS Office.
@@ -725,8 +737,8 @@ pub fn open_in_wps(app: AppHandle, path: String) -> crate::wps::WpsLaunch {
 
 /// Let the user point at their WPS executable, for an install the probe cannot find.
 #[tauri::command]
-pub async fn pick_wps_executable(app: AppHandle) -> Option<String> {
-    let picked = tauri::async_runtime::spawn_blocking(move || {
+pub async fn pick_wps_executable() -> Option<String> {
+    tauri::async_runtime::spawn_blocking(move || {
         rfd::FileDialog::new()
             .add_filter("WPS 程序", &["exe"])
             .pick_file()
@@ -734,18 +746,7 @@ pub async fn pick_wps_executable(app: AppHandle) -> Option<String> {
     })
     .await
     .ok()
-    .flatten();
-    if let Some(chosen) = picked.clone() {
-        let saved = settings::save(
-            &app,
-            SettingsPatch {
-                wps_path: Some(chosen),
-                ..Default::default()
-            },
-        );
-        let _ = app.emit("settings:changed", &saved);
-    }
-    picked
+    .flatten()
 }
 
 /// The result of the last update check, without running a new one.
@@ -843,11 +844,17 @@ pub fn get_settings(app: AppHandle) -> AppSettings {
 }
 
 #[tauri::command]
-pub fn set_settings(app: AppHandle, patch: SettingsPatch) -> AppSettings {
+pub fn set_settings(app: AppHandle, patch: SettingsPatch) -> Result<AppSettings, String> {
     // Captured before the patch is consumed: whether this call is what changed the fixed-window
     // preference decides whether the window has to be resized now.
     let touches_fixed_window = patch.fixed_window_size.is_some();
-    let saved = settings::save(&app, patch);
+    let touches_autostart = patch.autostart.is_some();
+    let saved = settings::save(&app, patch)?;
+    if touches_autostart {
+        if let Err(error) = apply_autostart(&app, saved.autostart) {
+            crate::logln!("[autostart] could not apply saved setting: {error}");
+        }
+    }
     // The window event handler and the reset control read the fixed size from memory, so the
     // cache has to follow every save rather than only the ones made at startup.
     window_state::set_fixed_size(saved.fixed_window_size);
@@ -865,7 +872,7 @@ pub fn set_settings(app: AppHandle, patch: SettingsPatch) -> AppSettings {
     // settings sheet is not the only thing that can change them. Announcing the saved
     // state keeps every surface agreeing without each one having to poll.
     let _ = app.emit("settings:changed", &saved);
-    saved
+    Ok(saved)
 }
 
 #[tauri::command]
@@ -980,13 +987,15 @@ pub fn set_autostart_state(app: &AppHandle, enabled: bool) -> bool {
         crate::logln!("[autostart] could not set {enabled}: {err}");
     }
     let actual = autostart_enabled(app);
-    settings::save(
+    if let Err(error) = settings::save(
         app,
         SettingsPatch {
             autostart: Some(actual),
             ..Default::default()
         },
-    );
+    ) {
+        crate::logln!("[settings] autostart save failed: {error}");
+    }
     crate::logln!("[autostart] requested {enabled}, now {actual}");
     actual
 }

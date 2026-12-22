@@ -398,7 +398,9 @@ pub fn flush(app: &AppHandle) {
         window: Some(state),
         ..Default::default()
     };
-    crate::settings::save(app, patch);
+    if let Err(error) = crate::settings::save(app, patch) {
+        crate::logln!("[settings] window save failed: {error}");
+    }
 }
 
 /// The fixed size this launch is pinned to, if any.

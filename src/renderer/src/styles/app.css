@@ -371,6 +371,11 @@ button:disabled {
 .sheet-body[data-section-active='update'] .sheet-row:not([data-section='update']) {
   display: none;
 }
+/* A search is cross-section: matching rows from other categories must not stay hidden by
+   the active-tab rule. The row's own hidden attribute decides visibility while searching. */
+.sheet-body[data-search='true'] .sheet-row:not([hidden]) {
+  display: flex;
+}
 
 /* A narrow window has no room for a rail beside the rows, so the sections become a strip
    above them. */
@@ -434,16 +439,44 @@ button:disabled {
   flex: 1;
   min-height: 0;
   display: flex;
-  padding: 18px;
+  padding: 0;
   overflow: hidden;
-  background: var(--bg-panel-soft);
+  background: var(--bg-panel);
 }
 .sheet-embedded {
-  width: min(1120px, 100%);
+  width: 100%;
+  max-width: none;
   max-height: none;
   height: 100%;
-  margin: 0 auto;
-  box-shadow: 0 12px 36px rgba(17, 24, 39, 0.12);
+  margin: 0;
+  border-radius: 0;
+  box-shadow: none;
+  background: var(--bg-panel);
+}
+.sheet-embedded .sheet-head {
+  padding: 16px 24px;
+  background: var(--bg-panel);
+}
+.sheet-embedded .sheet-split {
+  flex-direction: column;
+}
+.sheet-embedded .sheet-nav {
+  width: auto;
+  flex-direction: row;
+  flex-wrap: wrap;
+  gap: 4px;
+  padding: 8px 16px;
+  border-right: none;
+  border-bottom: 1px solid var(--line);
+  overflow: visible;
+}
+.sheet-embedded .sheet-nav-item {
+  white-space: nowrap;
+}
+.sheet-embedded .sheet-body {
+  flex: 1;
+  min-height: 0;
+  padding: 8px 24px 24px;
 }
 .sheet-head-actions {
   display: flex;
@@ -487,7 +520,16 @@ button:disabled {
   display: grid;
   place-items: center;
   padding: 24px;
-  background: var(--bg-panel-soft);
+  background: var(--bg-panel);
+}
+.about-tab-page .about {
+  width: min(720px, 100%);
+  max-width: 720px;
+  padding: 32px 24px;
+  border-radius: 0;
+  background: transparent;
+  box-shadow: none;
+  animation: none;
 }
 
 /* A native dialog owns the foreground: clicks and wheel must not reach the app underneath. */

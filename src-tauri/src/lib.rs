@@ -528,7 +528,11 @@ fn handle_menu_event(app: &AppHandle, id: &str, autostart_item: &CheckMenuItem<W
         }
         // Not window.close(): that would be caught by the hide-on-close handler and the
         // app would never exit.
-        TRAY_QUIT => app.exit(0),
+        TRAY_QUIT => {
+            // Route tray quit through the same unsaved-changes queue as closing the window.
+            reveal_main_window(app);
+            let _ = app.emit("app:close-request", ());
+        }
         _ => {}
     }
 }

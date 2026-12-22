@@ -16,6 +16,10 @@
      fade delays the first slide for an audience already looking at the screen, and a
      large scale reads as a zoom rather than as the page settling. 200ms at 0.985 is
      felt more than seen. */
+  /* The enter motion belongs to the fullscreen show, not to a preview-sized window. */
+  animation: none;
+}
+.playback-host[data-fullscreen='true'] .playback {
   animation: playback-enter 220ms cubic-bezier(0.22, 1, 0.36, 1) both;
 }
 
@@ -27,6 +31,8 @@
 }
 .playback-host[data-exiting='true'] {
   pointer-events: none;
+}
+.playback-host[data-exiting='true'][data-fullscreen='true'] {
   animation: playback-exit 220ms cubic-bezier(0.4, 0, 1, 1) both;
 }
 

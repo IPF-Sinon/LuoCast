@@ -132,6 +132,7 @@ fn register_windows(path: &Path, name: &str) -> Result<(), String> {
     #[link(name = "gdi32")]
     extern "system" {
         fn AddFontResourceW(file_name: *const u16) -> i32;
+        fn RemoveFontResourceW(file_name: *const u16) -> i32;
     }
 
     let wide: Vec<u16> = path
@@ -161,6 +162,9 @@ fn register_windows(path: &Path, name: &str) -> Result<(), String> {
         .status()
         .map_err(|error| format!("写入字体注册表失败：{error}"))?;
     if !status.success() {
+        unsafe {
+            RemoveFontResourceW(wide.as_ptr());
+        }
         return Err("写入字体注册表失败".into());
     }
     Ok(())
@@ -172,12 +176,18 @@ fn register_windows(_path: &Path, _name: &str) -> Result<(), String> {
 }
 
 #[tauri::command]
-pub fn install_font_pack(app: AppHandle, id: String) -> Result<FontPackInfo, String> {
+pub async fn install_font_pack(app: AppHandle, id: String) -> Result<FontPackInfo, String> {
+    tauri::async_runtime::spawn_blocking(move || install_font_pack_blocking(&app, &id))
+        .await
+        .map_err(|error| format!("字体安装任务失败：{error}"))?
+}
+
+fn install_font_pack_blocking(app: &AppHandle, id: &str) -> Result<FontPackInfo, String> {
     let pack = PACKS
         .iter()
         .find(|pack| pack.id == id)
         .ok_or_else(|| "未知的字体包".to_string())?;
-    let dir = font_dir(&app)?;
+    let dir = font_dir(app)?;
     std::fs::create_dir_all(&dir).map_err(|error| format!("创建字体目录失败：{error}"))?;
     let target = dir.join(pack.file);
     if !target.is_file() {
@@ -188,7 +198,10 @@ pub fn install_font_pack(app: AppHandle, id: String) -> Result<FontPackInfo, Str
         }
         let temp = dir.join(format!("{}.download", pack.file));
         std::fs::write(&temp, &bytes).map_err(|error| format!("写入字体失败：{error}"))?;
-        std::fs::rename(&temp, &target).map_err(|error| format!("安装字体失败：{error}"))?;
+        if let Err(error) = std::fs::rename(&temp, &target) {
+            let _ = std::fs::remove_file(&temp);
+            return Err(format!("安装字体失败：{error}"));
+        }
         let license = dir.join("LICENSE-fonts.txt");
         if !license.is_file() {
             let _ = std::fs::write(

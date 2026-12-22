@@ -36,19 +36,20 @@ pub fn load(app: &AppHandle) -> AppSettings {
     parse_settings(&value)
 }
 
-/// Apply a partial update and persist it.
-pub fn save(app: &AppHandle, patch: SettingsPatch) -> AppSettings {
-    let _guard = WRITE_LOCK.lock();
+/// Apply a partial update and persist it, reporting any failure to the caller.
+pub fn save(app: &AppHandle, patch: SettingsPatch) -> Result<AppSettings, String> {
+    let _guard = WRITE_LOCK.lock().map_err(|_| "设置写入锁已损坏".to_string())?;
     let mut current = load(app);
     apply_patch(&mut current, patch);
     let path = settings_path(app);
     if let Some(dir) = path.parent() {
-        let _ = crate::paths::ensure_dir(dir);
+        crate::paths::ensure_dir(dir).map_err(|e| format!("无法创建设置目录：{e}"))?;
     }
-    if let Ok(text) = serde_json::to_string_pretty(&current) {
-        let _ = std::fs::write(&path, text);
-    }
-    current
+    let text = serde_json::to_string_pretty(&current).map_err(|e| format!("无法序列化设置：{e}"))?;
+    let temp = path.with_extension("json.tmp");
+    std::fs::write(&temp, text).map_err(|e| format!("无法写入设置临时文件：{e}"))?;
+    std::fs::rename(&temp, &path).map_err(|e| format!("无法替换设置文件：{e}"))?;
+    Ok(current)
 }
 
 /// Merge a patch into settings.

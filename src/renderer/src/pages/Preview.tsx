@@ -420,6 +420,7 @@ export default function PreviewPage({ active = true }: { active?: boolean }) {
             convertMs: 0
           })
           const ink = await platform().loadInk(book.deckId)
+          inkBaseline.current.set(tabId, ink)
           update(tabId, { ink })
           document.title = zh.windowTitle(existing?.title ?? '')
           noteOpened(filePath)
@@ -491,7 +492,8 @@ export default function PreviewPage({ active = true }: { active?: boolean }) {
                 convertMs: 0
               })
               const ink = await platform().loadInk(native.deckId)
-              update(tabId, { ink })
+              inkBaseline.current.set(tabId, ink)
+          update(tabId, { ink })
               document.title = zh.windowTitle(existing?.title ?? '')
               noteOpened(filePath)
               return
@@ -556,7 +558,8 @@ export default function PreviewPage({ active = true }: { active?: boolean }) {
               convertMs: 0
             })
             const ink = await platform().loadInk(native.deckId)
-            update(tabId, { ink })
+            inkBaseline.current.set(tabId, ink)
+          update(tabId, { ink })
             document.title = zh.windowTitle(existing?.title ?? '')
             noteOpened(filePath)
             return
@@ -579,6 +582,7 @@ export default function PreviewPage({ active = true }: { active?: boolean }) {
           cached: info.cached
         })
         const ink = await platform().loadInk(info.deckId)
+        inkBaseline.current.set(tabId, ink)
         update(tabId, { ink })
         document.title = zh.windowTitle(existing?.title ?? '')
         noteOpened(filePath)
@@ -1298,7 +1302,7 @@ export default function PreviewPage({ active = true }: { active?: boolean }) {
       />
 
       {tab?.kind === 'settings' ? null : tab?.kind === 'about' ? (
-        <AboutModal open embedded onClose={() => useAppStore.getState().closeTab(tab.tabId)} />
+        <AboutModal open embedded onClose={() => void closeTab(tab.tabId)} />
       ) : tab?.kind === 'home' ? (
         <div className="preview-body" data-testid="preview-body">
           <HomeView
@@ -1685,7 +1689,7 @@ export default function PreviewPage({ active = true }: { active?: boolean }) {
         <SettingsSheet
           open
           embedded
-          onClose={() => useAppStore.getState().closeTab(tab.tabId)}
+          onClose={() => void closeTab(tab.tabId)}
           onSaved={(settings) => {
             setRecent(settings.recentFiles)
             setHome(settings.home)
@@ -1693,6 +1697,7 @@ export default function PreviewPage({ active = true }: { active?: boolean }) {
             setBindings(settings.bindings)
             setStartMode(settings.showStartMode)
             setShowExternal(settings.showOpenExternal)
+            setCloseTabsOnMinimize(settings.closeTabsOnMinimize ?? true)
           }}
         />
       ) : null}
@@ -1711,6 +1716,7 @@ export default function PreviewPage({ active = true }: { active?: boolean }) {
             setBindings(settings.bindings)
             setStartMode(settings.showStartMode)
             setShowExternal(settings.showOpenExternal)
+            setCloseTabsOnMinimize(settings.closeTabsOnMinimize ?? true)
           })()
         }}
       />
