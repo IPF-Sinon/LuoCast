@@ -7,6 +7,7 @@ import type {
   CategoryBinding,
   DataRootInfo,
   DocumentCategory,
+  FontPackInfo,
   FixedWindowSize,
   ReaderBackground,
   ShowStartMode,
@@ -322,6 +323,9 @@ export function SettingsSheet({ open, embedded = false, onClose, onSaved }: Sett
    * described.
    */
   const [dataRoot, setDataRoot] = useState<DataRootInfo | null>(null)
+  const [fontPacks, setFontPacks] = useState<FontPackInfo[]>([])
+  const [fontBusy, setFontBusy] = useState<string | null>(null)
+  const [fontError, setFontError] = useState<string | null>(null)
 
   useEffect(() => {
     if (!open) return
@@ -340,6 +344,12 @@ export function SettingsSheet({ open, embedded = false, onClose, onSaved }: Sett
     void invoke<DataRootInfo>('get_data_root')
       .then((value) => {
         if (!cancelled) setDataRoot(value)
+      })
+      .catch(() => undefined)
+    void platform()
+      .listFontPacks()
+      .then((packs) => {
+        if (!cancelled) setFontPacks(packs)
       })
       .catch(() => undefined)
     return () => {
@@ -1321,6 +1331,50 @@ export function SettingsSheet({ open, embedded = false, onClose, onSaved }: Sett
                   {dataRoot.error}
                 </p>
               ) : null}
+            </div>
+          </div>
+          <div className="sheet-row" data-section="engine">
+            <div>
+              <label>可选字体包</label>
+              <p className="sheet-hint">只提供 OFL 许可的开源字体；下载后校验 SHA-256 并安装到用户字体目录</p>
+              {fontError ? <p className="sheet-save-error">{fontError}</p> : null}
+              <div className="font-pack-list">
+                {fontPacks.map((pack) => (
+                  <div className="font-pack-row" key={pack.id} data-testid={'font-pack-' + pack.id}>
+                    <span>
+                      <strong>{pack.name}</strong>
+                      <span className="sheet-hint">
+                        {' '}{pack.description} · {pack.license}
+                      </span>
+                    </span>
+                    <button
+                      type="button"
+                      className="btn"
+                      disabled={fontBusy !== null || pack.installed}
+                      data-testid={'font-install-' + pack.id}
+                      onClick={() => {
+                        setFontError(null)
+                        setFontBusy(pack.id)
+                        void platform()
+                          .installFontPack(pack.id)
+                          .then((installed) => {
+                            setFontPacks((prev) =>
+                              prev.map((item) =>
+                                item.id === installed.id ? { ...item, installed: true, path: installed.path } : item
+                              )
+                            )
+                          })
+                          .catch((error) =>
+                            setFontError(error instanceof Error ? error.message : String(error))
+                          )
+                          .finally(() => setFontBusy(null))
+                      }}
+                    >
+                      {pack.installed ? '已安装' : fontBusy === pack.id ? '安装中…' : '下载并安装'}
+                    </button>
+                  </div>
+                ))}
+              </div>
             </div>
           </div>
           <div className="sheet-row" data-section="engine">

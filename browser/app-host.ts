@@ -175,6 +175,26 @@ const browserApi: PlatformApi = {
   }),
   minimizeWindow: async () => undefined,
   restoreWindow: async () => undefined,
+  listFontPacks: async () => [
+    {
+      id: 'noto-sans-sc',
+      name: 'Noto Sans SC',
+      description: '思源黑体风格的简体中文无衬线字体',
+      license: 'SIL Open Font License 1.1',
+      sizeMb: 17,
+      installed: false,
+      path: null
+    }
+  ],
+  installFontPack: async (id: string) => ({
+    id,
+    name: 'Noto Sans SC',
+    description: '思源黑体风格的简体中文无衬线字体',
+    license: 'SIL Open Font License 1.1',
+    sizeMb: 17,
+    installed: true,
+    path: 'browser://fonts/NotoSansSC-VF.ttf'
+  }),
   openPathExternally: async () => ({ launched: false, error: 'browser' }),
   openInWps: async () => ({ launched: false, error: 'browser' }),
   pickWpsExecutable: async () => null,

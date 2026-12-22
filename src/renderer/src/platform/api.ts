@@ -30,6 +30,7 @@ import type {
   AppSettings,
   BootstrapInfo,
   CurrentWindowGeometry,
+  FontPackInfo,
   ConvertProgress,
   FormatInfo,
   InkPage,
@@ -183,6 +184,8 @@ export interface PlatformApi {
   getCurrentWindowGeometry(): Promise<CurrentWindowGeometry>
   minimizeWindow(): Promise<void>
   restoreWindow(): Promise<void>
+  listFontPacks(): Promise<FontPackInfo[]>
+  installFontPack(id: string): Promise<FontPackInfo>
 
   /** Open a file with whatever program the system associates with it. */
   openPathExternally(path: string): Promise<void>
@@ -500,6 +503,8 @@ const tauriApi: PlatformApi = {
   getCurrentWindowGeometry: () => call<CurrentWindowGeometry>('get_current_window_geometry'),
   minimizeWindow: () => call<void>('minimize_window'),
   restoreWindow: () => call<void>('restore_window'),
+  listFontPacks: () => call<FontPackInfo[]>('list_font_packs'),
+  installFontPack: (id) => call<FontPackInfo>('install_font_pack', { id }),
   openPathExternally: (path) => call<void>('open_path_externally', { path }),
   openInWps: (path) => call<WpsLaunch>('open_in_wps', { path }),
   pickWpsExecutable: () => withDialogLock(() => call<string | null>('pick_wps_executable')),

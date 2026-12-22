@@ -108,13 +108,14 @@ describe('home page layout', () => {
   })
 
   it('lays the hero and file column side by side on wide windows', () => {
-    const wide = mediaBlock('min-width: 900px')
+    const wide = mediaBlock('min-width: 640px')
     const main = ruleIn(wide, '.home-main')
     expect(main).toMatch(/display:\s*grid\s*;/)
-    expect(main).toMatch(/grid-template-columns:\s*minmax\(0,\s*1fr\)\s+minmax\(0,\s*[^)]+\)/)
-    // A capped, centred width is what stops the design from hugging the left edge
-    // and leaving the right half of a large window blank.
-    expect(main).toMatch(/width:\s*min\([^;]*100%[^;]*\)\s*;/)
+    expect(main).toMatch(/grid-template-columns:\s*minmax\(0,\s*1fr\)\s+minmax\(280px,/)
+    // The page takes the available width up to a generous cap, and the box model must
+    // include padding or a wide window grows horizontal scrollbars.
+    expect(main).toMatch(/width:\s*100%\s*;/)
+    expect(ruleBody('.home-main')).toMatch(/box-sizing:\s*border-box\s*;/)
     expect(main).toMatch(/margin-inline:\s*auto\s*;/)
     expect(ruleIn(wide, '.home-side')).toMatch(/align-items:\s*stretch\s*;/)
     expect(ruleIn(wide, '.home-recent')).toMatch(/width:\s*100%\s*;/)
@@ -129,7 +130,7 @@ describe('home page layout', () => {
     expect(base).not.toMatch(/grid-template-columns/)
     // The only layout override is scoped to a min-width query; a max-width query must
     // not undo the wide layout on the screens it is meant for.
-    expect(mediaBlock('min-width: 900px')).toContain('.home-main')
+    expect(mediaBlock('min-width: 640px')).toContain('.home-main')
     expect(css).not.toMatch(/@media\s*\(\s*max-width[^{]*\{[^}]*\.home-main/)
   })
 })

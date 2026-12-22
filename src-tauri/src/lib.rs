@@ -25,6 +25,7 @@
 pub mod commands;
 pub mod deck_id;
 pub mod detect;
+pub mod fonts;
 pub mod index_parse;
 pub mod ink;
 pub mod log;
@@ -193,6 +194,8 @@ pub fn run() {
             commands::get_current_window_geometry,
             commands::minimize_window,
             commands::restore_window,
+            fonts::list_font_packs,
+            fonts::install_font_pack,
             commands::record_recent_file,
             commands::get_update_status,
             commands::check_for_updates,

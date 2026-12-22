@@ -80,6 +80,17 @@ export interface FixedWindowSize {
   applyOnUnminimize: boolean
 }
 
+/** One optional, license-curated font pack. */
+export interface FontPackInfo {
+  id: string
+  name: string
+  description: string
+  license: string
+  sizeMb: number
+  installed: boolean
+  path: string | null
+}
+
 /** Current logical window geometry, for the "take current value" buttons. */
 export interface CurrentWindowGeometry {
   width: number
