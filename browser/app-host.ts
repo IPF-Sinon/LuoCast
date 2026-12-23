@@ -23,7 +23,14 @@ interface DeckEntry {
 let deckIndex: DeckEntry[] = []
 /** Whether a show is running, and who wants to know — the shell's play-state event. */
 let playActive = false
+let fullscreenActive = false
 const playListeners: Array<(state: { active: boolean }) => void> = []
+const windowListeners: Array<(state: { fullscreen: boolean; maximized: boolean }) => void> = []
+function notifyWindowState(): void {
+  for (const listener of windowListeners) {
+    listener({ fullscreen: fullscreenActive, maximized: false })
+  }
+}
 
 const SETTINGS_DEFAULT: AppSettings = {
   cacheBudgetMb: 512,
@@ -137,17 +144,29 @@ const browserApi: PlatformApi = {
   rawDeckUrl: (deckId) => DECK_BASE + deckId + extensionOf(deckId),
   pptxUrl: (deckId, partPath) =>
     new URL('parts/' + deckId + '/' + encodeURIComponent(partPath), location.href).toString(),
-  setFullscreen: async (on: boolean) => on,
-  isFullscreen: async () => false,
+  setFullscreen: async (on: boolean) => {
+    fullscreenActive = on
+    notifyWindowState()
+    return on
+  },
+  isFullscreen: async () => fullscreenActive,
   // The shell tells the app when a show starts and ends; without that the app never leaves
   // the preview page, so playback could not be exercised here at all.
   enterPlayback: async () => {
+    fullscreenActive = true
+    notifyWindowState()
     playActive = true
     for (const listener of playListeners) listener({ active: true })
   },
   exitPlayback: async () => {
     playActive = false
     for (const listener of playListeners) listener({ active: false })
+    // Match the native command: keep the window fullscreen through the exit motion, then
+    // release it and announce the final window state.
+    window.setTimeout(() => {
+      fullscreenActive = false
+      notifyWindowState()
+    }, 230)
   },
   onPlayState: (cb) => {
     playListeners.push(cb)
@@ -156,7 +175,13 @@ const browserApi: PlatformApi = {
       if (index >= 0) playListeners.splice(index, 1)
     }
   },
-  onWindowState: () => noop,
+  onWindowState: (cb) => {
+    windowListeners.push(cb)
+    return () => {
+      const index = windowListeners.indexOf(cb)
+      if (index >= 0) windowListeners.splice(index, 1)
+    }
+  },
   // Progress is reported through openProgressChannel, not through these.
   onProgress: () => noop,
   onOpenProgress: () => noop,
@@ -238,7 +263,7 @@ const browserApi: PlatformApi = {
   revealCache: async () => undefined,
   clearCache: async () => undefined,
   playState: () => ({ active: playActive, deckId: '', pageIndex: 0 }),
-  windowState: () => ({ fullscreen: false, maximized: false }),
+  windowState: () => ({ fullscreen: fullscreenActive, maximized: false }),
   progress: () => ({ deckId: '', stage: 'probe', ratio: 0, message: '' }),
   openProgress: () => ({ deckId: '', path: '', stage: 'transfer', ratio: null, message: '' }),
   externalOpen: () => noop

@@ -1334,7 +1334,7 @@ export default function PreviewPage({ active = true }: { active?: boolean }) {
         // tab bar stays, which is the difference between this and playback.
         <InlineReader
           tab={tab}
-          binding={binding}
+          binding={{ ...binding, viewMode: tab.viewMode ?? binding.viewMode }}
           onToggleFullscreen={() => {
             const next = !fullscreen
             void platform()

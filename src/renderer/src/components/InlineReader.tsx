@@ -22,7 +22,7 @@ import {
 } from './SingleColumnView'
 import { FloatingBallToolbar, type FabPosition } from './FloatingBallToolbar'
 import { Whiteboard } from './Whiteboard'
-import type { PlayTool } from './PlayToolbar'
+import { PlayToolbar, type PlayTool } from './PlayToolbar'
 import type { TabItem } from '../lib/tabs'
 // The reading workspace's own styles. They cannot live in playback.css: that file is only
 // imported by the lazily loaded Playback page, so on a cold start the column had no
@@ -83,6 +83,7 @@ export function InlineReader({
    * is honest about what it is — a reading preference for this session.
    */
   const [wheelMode, setWheelMode] = useState<'scroll' | 'zoom'>('scroll')
+  const [toolbarStyle, setToolbarStyle] = useState(binding.toolbarStyle)
   /** A short message shown after a share, e.g. the path the page was saved to. */
   const { notice: readerNotice, showNotice: showReaderNotice, dismissNotice: dismissReaderNotice } = useTimedNotice()
   /** True while a share is running, so a second press cannot start another. */
@@ -177,7 +178,9 @@ export function InlineReader({
     try {
       const snapshot = await captureSlideSnapshot({
         root: host,
-        inkLayer: host.querySelector<HTMLCanvasElement>('canvas'),
+        inkLayer: host.querySelector<HTMLCanvasElement>(
+          'canvas.ink-layer, canvas.docx-ink-canvas, canvas[data-testid="single-column-ink"]'
+        ),
         state: {
           tab: tab.title,
           deck: tab.title,
@@ -372,6 +375,12 @@ export function InlineReader({
       // document showed the library's Copy menu instead of this one. Capture runs first,
       // identifies the page under the pointer, and reserves the event.
       onContextMenuCapture={(event) => {
+        // Floating controls and menus are UI chrome; right-clicking them must not open the
+        // document's context menu through this capture listener.
+        const target = event.target as Element | null
+        if (target?.closest('.fab-root, .fab-menu, .play-chrome, .stage-menu, .stage-menu-catcher, button, input, select, textarea')) {
+          return
+        }
         // While a pen or eraser is active, a right press belongs to drawing, not to a
         // menu; in particular it must not interrupt a touch/pen gesture.
         if (tool !== 'pointer') {
@@ -422,7 +431,7 @@ export function InlineReader({
       ) : (
         <SingleColumnView
           category={category}
-          binding={binding}
+          binding={{ ...binding, toolbarStyle }}
           pageCount={tab.pageCount}
           pageSizes={tab.pageSizes}
           renderPage={renderPage}
@@ -507,6 +516,17 @@ export function InlineReader({
               maxHeight: window.innerHeight - 16
             }}
           >
+            <button
+              type="button"
+              role="menuitem"
+              data-testid="reader-menu-toolbar-style"
+              onClick={() => {
+                setToolbarStyle((style) => (style === 'fab' ? 'bar' : 'fab'))
+                setMenu(null)
+              }}
+            >
+              {toolbarStyle === 'fab' ? '切换为底栏样式' : '切换为悬浮球样式'}
+            </button>
             <button
               type="button"
               role="menuitem"
@@ -603,6 +623,7 @@ export function InlineReader({
         </>
       ) : null}
 
+      {toolbarStyle === 'fab' ? (
       <FloatingBallToolbar
         tool={tool}
         boardOpen={boardOpen}
@@ -680,6 +701,72 @@ export function InlineReader({
         // not have to guess when the transition finished.
         onToggleFullscreen={onToggleFullscreen}
       />
+      ) : (
+        <PlayToolbar
+          tool={tool}
+          boardOpen={boardOpen}
+          canUndo={boardOpen ? boardPast.current.length > 0 : pagePast.current.length > 0}
+          penColor={penColor}
+          penWidth={penWidth}
+          eraserSize={eraserSize}
+          visible
+          popover={popover}
+          pageIndex={tab.currentPage}
+          pageCount={tab.pageCount}
+          onTool={setTool}
+          onPopover={setPopover}
+          onColor={setPenColor}
+          onWidth={setPenWidth}
+          onEraserSize={setEraserSize}
+          onPrev={() => {
+            const page = Math.max(0, tab.currentPage - 1)
+            useAppStore.getState().setPage(tab.tabId, page)
+            columnRef.current?.scrollToPage(page)
+          }}
+          onNext={() => {
+            const page = Math.min(tab.pageCount - 1, tab.currentPage + 1)
+            useAppStore.getState().setPage(tab.tabId, page)
+            columnRef.current?.scrollToPage(page)
+          }}
+          onJumpToPage={(page) => {
+            const next = Math.max(0, Math.min(tab.pageCount - 1, page - 1))
+            useAppStore.getState().setPage(tab.tabId, next)
+            columnRef.current?.scrollToPage(next)
+          }}
+          onToggleBoard={toggleBoard}
+          onUndo={() => {
+            if (boardOpen) {
+              const previous = boardPast.current.pop()
+              if (previous) setBoardStrokes(previous)
+              return
+            }
+            const previous = pagePast.current.pop()
+            if (previous) writeInk(previous)
+          }}
+          onClear={() => {
+            if (boardOpen) {
+              setBoardStrokes((prev) => {
+                boardPast.current.push(prev)
+                return []
+              })
+              return
+            }
+            if (decorations.ink === false) {
+              showReaderNotice('批注已隐藏，先勾选“显示修饰 → 批注”再清除。')
+              return
+            }
+            pagePast.current.push(tab.ink)
+            const hasEntry = tab.ink.some((page) => page.pageIndex === tab.currentPage)
+            const pages = hasEntry
+              ? tab.ink.map((page) =>
+                  page.pageIndex === tab.currentPage ? { ...page, strokes: [] } : page
+                )
+              : [...tab.ink, { pageIndex: tab.currentPage, strokes: [] }]
+            writeInk(pages)
+          }}
+          onEnd={onToggleFullscreen}
+        />
+      )}
     </div>
   )
 }

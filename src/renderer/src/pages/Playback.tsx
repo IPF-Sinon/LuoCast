@@ -211,7 +211,8 @@ export default function PlaybackPage() {
    * Seeded from the category binding as soon as settings arrive.
    */
   const [binding, setBinding] = useState<CategoryBinding>(FALLBACK_BINDING)
-  const { viewMode, toolbarStyle } = binding
+  const { toolbarStyle } = binding
+  const viewMode = tab?.viewMode ?? binding.viewMode
   const [ballOpen, setBallOpen] = useState(false)
   const [fabPosition, setFabPosition] = useState<FabPosition | null>(() => readFabPosition())
 
