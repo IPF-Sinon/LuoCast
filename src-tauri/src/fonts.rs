@@ -146,6 +146,10 @@ fn register_windows(path: &Path, name: &str) -> Result<(), String> {
         fn AddFontResourceW(file_name: *const u16) -> i32;
         fn RemoveFontResourceW(file_name: *const u16) -> i32;
     }
+    #[link(name = "user32")]
+    extern "system" {
+        fn SendMessageW(hwnd: *mut std::ffi::c_void, msg: u32, wparam: usize, lparam: isize) -> isize;
+    }
 
     let wide: Vec<u16> = path
         .as_os_str()
@@ -178,6 +182,14 @@ fn register_windows(path: &Path, name: &str) -> Result<(), String> {
             RemoveFontResourceW(wide.as_ptr());
         }
         return Err("写入字体注册表失败".into());
+    }
+    // Tell running applications (including this WebView2 session) that the font table
+    // changed; without WM_FONTCHANGE the newly installed face can stay invisible until
+    // the next login.
+    unsafe {
+        const HWND_BROADCAST: *mut std::ffi::c_void = 0xffff as *mut std::ffi::c_void;
+        const WM_FONTCHANGE: u32 = 0x001d;
+        SendMessageW(HWND_BROADCAST, WM_FONTCHANGE, 0, 0);
     }
     Ok(())
 }
