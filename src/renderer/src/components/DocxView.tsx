@@ -464,6 +464,12 @@ function DocxReaderSurface({
   useEffect(() => {
     const scroller = scrollElement
     if (!scroller) return
+    // Touch pinch bypasses the wheel handler; while a pen/eraser is selected it must not
+    // zoom the Word page either.
+    const onTouchMove = (event: TouchEvent): void => {
+      if (zoomLocked && event.touches.length === 2) event.preventDefault()
+    }
+    if (zoomLocked) scroller.addEventListener('touchmove', onTouchMove, { passive: false })
     const commit = (): void => {
       zoomFrame.current = 0
       const exact = zoomExact.current
@@ -495,6 +501,7 @@ function DocxReaderSurface({
     scroller.addEventListener('wheel', onWheel, { passive: false })
     return () => {
       scroller.removeEventListener('wheel', onWheel)
+      if (zoomLocked) scroller.removeEventListener('touchmove', onTouchMove)
       if (zoomFrame.current !== 0) cancelAnimationFrame(zoomFrame.current)
       zoomFrame.current = 0
     }
