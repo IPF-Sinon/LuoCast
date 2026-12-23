@@ -571,14 +571,17 @@ pub async fn save_slide_snapshot(
     let extension = prepared.format.extension();
     let format = prepared.format;
 
+    let parent = app.get_webview_window("main");
     let picked = tauri::async_runtime::spawn_blocking(move || {
         let extensions: [&str; 1] = [extension];
-        rfd::FileDialog::new()
+        let mut dialog = rfd::FileDialog::new()
             .set_title("保存当前页")
             .set_file_name(&suggested)
-            .add_filter(label, &extensions)
-            .save_file()
-            .map(PathBuf::from)
+            .add_filter(label, &extensions);
+        if let Some(parent) = parent.as_ref() {
+            dialog = dialog.set_parent(parent);
+        }
+        dialog.save_file().map(PathBuf::from)
     })
     .await
     .map_err(|error| format!("保存对话框异常：{error}"))?;

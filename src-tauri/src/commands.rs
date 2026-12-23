@@ -473,12 +473,15 @@ pub fn report_metrics(
 /// Async for the same reason as pick_file: the dialog is modal and pumps its own
 /// message loop, so calling it on the main thread freezes the window.
 #[tauri::command]
-pub async fn pick_image() -> Option<String> {
-    tauri::async_runtime::spawn_blocking(|| {
-        rfd::FileDialog::new()
-            .add_filter("图片", &["png", "jpg", "jpeg", "webp", "gif", "bmp"])
-            .pick_file()
-            .map(|p| p.to_string_lossy().to_string())
+pub async fn pick_image(app: AppHandle) -> Option<String> {
+    let parent = app.get_webview_window("main");
+    tauri::async_runtime::spawn_blocking(move || {
+        let mut dialog = rfd::FileDialog::new()
+            .add_filter("图片", &["png", "jpg", "jpeg", "webp", "gif", "bmp"]);
+        if let Some(parent) = parent.as_ref() {
+            dialog = dialog.set_parent(parent);
+        }
+        dialog.pick_file().map(|p| p.to_string_lossy().to_string())
     })
     .await
     .ok()
@@ -487,12 +490,14 @@ pub async fn pick_image() -> Option<String> {
 
 /// Pick a local .html file to use as the home page.
 #[tauri::command]
-pub async fn pick_home_html() -> Option<String> {
-    tauri::async_runtime::spawn_blocking(|| {
-        rfd::FileDialog::new()
-            .add_filter("网页", &["html", "htm"])
-            .pick_file()
-            .map(|p| p.to_string_lossy().to_string())
+pub async fn pick_home_html(app: AppHandle) -> Option<String> {
+    let parent = app.get_webview_window("main");
+    tauri::async_runtime::spawn_blocking(move || {
+        let mut dialog = rfd::FileDialog::new().add_filter("网页", &["html", "htm"]);
+        if let Some(parent) = parent.as_ref() {
+            dialog = dialog.set_parent(parent);
+        }
+        dialog.pick_file().map(|p| p.to_string_lossy().to_string())
     })
     .await
     .ok()
@@ -507,9 +512,13 @@ pub async fn pick_home_html() -> Option<String> {
 /// `category` is what the home page's format cards pass, so clicking the XLS card
 /// offers only spreadsheets instead of every supported file.
 #[tauri::command]
-pub async fn pick_file(category: Option<String>) -> Option<String> {
+pub async fn pick_file(app: AppHandle, category: Option<String>) -> Option<String> {
+    let parent = app.get_webview_window("main");
     tauri::async_runtime::spawn_blocking(move || {
         let mut dialog = rfd::FileDialog::new();
+        if let Some(parent) = parent.as_ref() {
+            dialog = dialog.set_parent(parent);
+        }
         dialog = match category.as_deref() {
             Some("ppt") => {
                 dialog.add_filter("演示文稿", &["pptx", "pptm", "ppsx", "pps", "ppt", "odp"])
@@ -749,12 +758,14 @@ pub fn open_in_wps(app: AppHandle, path: String) -> crate::wps::WpsLaunch {
 
 /// Let the user point at their WPS executable, for an install the probe cannot find.
 #[tauri::command]
-pub async fn pick_wps_executable() -> Option<String> {
+pub async fn pick_wps_executable(app: AppHandle) -> Option<String> {
+    let parent = app.get_webview_window("main");
     tauri::async_runtime::spawn_blocking(move || {
-        rfd::FileDialog::new()
-            .add_filter("WPS 程序", &["exe"])
-            .pick_file()
-            .map(|p| p.to_string_lossy().to_string())
+        let mut dialog = rfd::FileDialog::new().add_filter("WPS 程序", &["exe"]);
+        if let Some(parent) = parent.as_ref() {
+            dialog = dialog.set_parent(parent);
+        }
+        dialog.pick_file().map(|p| p.to_string_lossy().to_string())
     })
     .await
     .ok()
