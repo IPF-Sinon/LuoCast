@@ -639,6 +639,8 @@ export default function PlaybackPage() {
   // One stable key listener reading the latest handlers through a ref.
   useEffect(() => {
     const onKey = (event: KeyboardEvent): void => {
+      // The exit dialog owns the keyboard while open; its own focus trap handles Escape.
+      if (exitPrompt) return
       // A focused text field owns the keyboard. Without this, typing a page number into the
       // side bar's jump field paged through the deck on every arrow key and left the show on
       // Escape, which made the field impossible to use.
@@ -737,7 +739,7 @@ export default function PlaybackPage() {
     return () => window.removeEventListener('keydown', onKey)
     // undoStroke closes over pageIndex; rebinding on page change is cheap and keeps
     // the handler honest.
-  }, [pageIndex])
+  }, [pageIndex, exitPrompt])
 
   useEffect(() => {
     const frame = frameRef.current

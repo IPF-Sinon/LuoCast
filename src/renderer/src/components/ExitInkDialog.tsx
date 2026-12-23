@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 
 interface ExitInkDialogProps {
   open: boolean
@@ -38,12 +38,52 @@ export function ExitInkDialog({
   const [remember, setRemember] = useState(false)
   const [move, setMove] = useState(keepElementMove)
   const [scale, setScale] = useState(keepElementScale)
+  const dialogRef = useRef<HTMLDivElement | null>(null)
+  const cancelRef = useRef(onCancel)
+  cancelRef.current = onCancel
+
+  useEffect(() => {
+    if (!open) return
+    const previous = document.activeElement as HTMLElement | null
+    const dialog = dialogRef.current
+    const buttons = (): HTMLButtonElement[] =>
+      Array.from(dialog?.querySelectorAll<HTMLButtonElement>('button:not(:disabled)') ?? [])
+    buttons()[0]?.focus()
+    const onKey = (event: KeyboardEvent): void => {
+      if (event.key === 'Escape') {
+        event.preventDefault()
+        event.stopPropagation()
+        cancelRef.current()
+        return
+      }
+      if (event.key !== 'Tab') return
+      const list = buttons()
+      if (list.length === 0) return
+      const first = list[0]
+      const last = list[list.length - 1]
+      if (event.shiftKey && document.activeElement === first) {
+        event.preventDefault()
+        last.focus()
+      } else if (!event.shiftKey && document.activeElement === last) {
+        event.preventDefault()
+        first.focus()
+      } else if (!dialog?.contains(document.activeElement)) {
+        event.preventDefault()
+        first.focus()
+      }
+    }
+    window.addEventListener('keydown', onKey, true)
+    return () => {
+      window.removeEventListener('keydown', onKey, true)
+      previous?.focus?.()
+    }
+  }, [open])
 
   if (!open) return null
 
   return (
     <div className="exit-dialog-backdrop" data-testid="exit-ink-dialog" role="presentation">
-      <div className="exit-dialog" role="dialog" aria-modal="true">
+      <div ref={dialogRef} className="exit-dialog" role="dialog" aria-modal="true" aria-label="退出放映确认">
         <h2>是否保留本次放映的批注笔迹？</h2>
         <p>保留后下次打开同一份文稿仍能看到这些笔迹。</p>
 
