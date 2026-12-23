@@ -62,6 +62,8 @@ export interface SingleColumnViewProps {
   renderPage: (pageIndex: number, box: PageBox) => ReactNode
   strokesOf: (pageIndex: number) => InkStroke[]
   drawing: boolean
+  /** Any pen/eraser selection, even while annotations are hidden, owns zoom gestures. */
+  zoomLocked?: boolean
   tool: 'pen' | 'eraser'
   color: string
   widthPx: number
@@ -135,6 +137,7 @@ export function SingleColumnView(props: SingleColumnViewProps) {
     renderPage,
     strokesOf,
     drawing,
+    zoomLocked = drawing,
     tool,
     color,
     widthPx,
@@ -164,6 +167,8 @@ export function SingleColumnView(props: SingleColumnViewProps) {
   const zoomRef = useRef(1)
   const [zoomMenuOpen, setZoomMenuOpen] = useState(false)
   const [zoomDraft, setZoomDraft] = useState('100')
+  const zoomDraftRef = useRef('100')
+  zoomDraftRef.current = zoomDraft
   const zoomBoxRef = useRef<HTMLDivElement | null>(null)
   const pendingZoom = useRef<{ next: number; x: number; y: number } | null>(null)
   const zoomFrame = useRef(0)
@@ -405,6 +410,12 @@ export function SingleColumnView(props: SingleColumnViewProps) {
     const onWheel = (event: WheelEvent): void => {
       const wantsZoom = event.ctrlKey || wheelMode === 'zoom'
       if (!wantsZoom) return
+      // Trackpad pinch arrives as ctrl+wheel; while a pen/eraser is selected it must not
+      // zoom the column instead of drawing.
+      if (zoomLocked) {
+        event.preventDefault()
+        return
+      }
       event.preventDefault()
       const delta = event.deltaMode === 1 ? event.deltaY * 16 : event.deltaY
       pendingZoom.current = {
@@ -425,13 +436,13 @@ export function SingleColumnView(props: SingleColumnViewProps) {
       scroller.removeEventListener('wheel', onWheel)
       if (zoomFrame.current) cancelAnimationFrame(zoomFrame.current)
     }
-  }, [applyZoom, wheelMode])
+  }, [applyZoom, wheelMode, zoomLocked])
 
   useEffect(() => {
     if (!zoomMenuOpen) return
     const onDown = (event: PointerEvent): void => {
       if (zoomBoxRef.current && !zoomBoxRef.current.contains(event.target as Node)) {
-        setZoomMenuOpen(false)
+        commitZoomDraft(true)
       }
     }
     window.addEventListener('pointerdown', onDown, true)
@@ -446,7 +457,7 @@ export function SingleColumnView(props: SingleColumnViewProps) {
     let start: { distance: number; zoom: number } | null = null
 
     const onStart = (event: TouchEvent): void => {
-      if (drawing) {
+      if (zoomLocked) {
         start = null
         return
       }
@@ -456,7 +467,7 @@ export function SingleColumnView(props: SingleColumnViewProps) {
           : null
     }
     const onMove = (event: TouchEvent): void => {
-      if (drawing) {
+      if (zoomLocked) {
         if (event.touches.length === 2) event.preventDefault()
         return
       }
@@ -480,7 +491,7 @@ export function SingleColumnView(props: SingleColumnViewProps) {
       scroller.removeEventListener('touchend', onEnd)
       scroller.removeEventListener('touchcancel', onEnd)
     }
-  }, [applyZoom, drawing])
+  }, [applyZoom, zoomLocked])
 
   useEffect(() => {
     if (!controllerRef) return
@@ -550,6 +561,22 @@ export function SingleColumnView(props: SingleColumnViewProps) {
     )
   }
 
+  const commitZoomDraft = (close: boolean): void => {
+    const value = Number.parseInt(zoomDraftRef.current, 10)
+    const scroller = scrollerRef.current
+    if (Number.isFinite(value) && scroller) {
+      const rect = scroller.getBoundingClientRect()
+      applyZoom(value / 100, rect.left + rect.width / 2, rect.top + rect.height / 2)
+    }
+    setZoomDraft(String(Math.round(zoomRef.current * 100)))
+    if (close) setZoomMenuOpen(false)
+  }
+
+  useEffect(() => {
+    if (!zoomMenuOpen) return
+    setZoomDraft(String(Math.round(zoom * 100)))
+  }, [zoom, zoomMenuOpen])
+
   return (
     <div
       className="single-column"
@@ -587,14 +614,13 @@ export function SingleColumnView(props: SingleColumnViewProps) {
               value={zoomDraft}
               onChange={(event) => setZoomDraft(event.target.value.replace(/[^0-9]/g, ''))}
               onKeyDown={(event) => {
+                if (event.key === 'Escape') {
+                  setZoomDraft(String(Math.round(zoomRef.current * 100)))
+                  setZoomMenuOpen(false)
+                  return
+                }
                 if (event.key !== 'Enter') return
-                const value = Number.parseInt(zoomDraft, 10)
-                if (!Number.isFinite(value)) return
-                const scroller = scrollerRef.current
-                if (!scroller) return
-                const rect = scroller.getBoundingClientRect()
-                applyZoom(value / 100, rect.left + rect.width / 2, rect.top + rect.height / 2)
-                setZoomMenuOpen(false)
+                commitZoomDraft(true)
               }}
             />
             <span>%</span>

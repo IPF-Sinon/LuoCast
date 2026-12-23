@@ -266,6 +266,8 @@ export interface DocxReaderProps {
    * menu changed its own label and the document kept scrolling either way.
    */
   wheelMode?: 'scroll' | 'zoom'
+  /** A pen/eraser is selected, so trackpad pinch/ctrl-wheel must not zoom the document. */
+  zoomLocked?: boolean
 }
 
 /**
@@ -276,7 +278,13 @@ export interface DocxReaderProps {
  * is the reading position the host stores. The old column mounted a renderer per
  * page and measured every page before it could show anything.
  */
-export function DocxReader({ deckId, initialPage, onVisiblePage, wheelMode = 'scroll' }: DocxReaderProps) {
+export function DocxReader({
+  deckId,
+  initialPage,
+  onVisiblePage,
+  wheelMode = 'scroll',
+  zoomLocked = false
+}: DocxReaderProps) {
   const prepared = useDocx(deckId, true)
   if (!prepared) {
     return (
@@ -298,6 +306,7 @@ export function DocxReader({ deckId, initialPage, onVisiblePage, wheelMode = 'sc
       initialPage={initialPage}
       onVisiblePage={onVisiblePage}
       wheelMode={wheelMode}
+      zoomLocked={zoomLocked}
     />
   )
 }
@@ -309,6 +318,7 @@ interface ReaderSurfaceProps {
   onVisiblePage: (pageIndex: number) => void
   /** What a plain wheel does in the column; Ctrl+wheel always zooms. */
   wheelMode: 'scroll' | 'zoom'
+  zoomLocked: boolean
 }
 
 function DocxReaderSurface({
@@ -316,7 +326,8 @@ function DocxReaderSurface({
   prepared,
   initialPage,
   onVisiblePage,
-  wheelMode
+  wheelMode,
+  zoomLocked
 }: ReaderSurfaceProps) {
   const editor = useDocxEditor({ document: prepared.parsed })
   const { pagination } = useDocxPagination(editor)
@@ -393,6 +404,11 @@ function DocxReaderSurface({
    * Ctrl+wheel works as a trackpad pinch in both modes, so a pinch is never lost.
    */
   const [zoomPercent, setZoomPercent] = useState<number | null>(null)
+  const [zoomMenuOpen, setZoomMenuOpen] = useState(false)
+  const [zoomDraft, setZoomDraft] = useState('100')
+  const zoomDraftRef = useRef('100')
+  zoomDraftRef.current = zoomDraft
+  const zoomBoxRef = useRef<HTMLDivElement | null>(null)
   /**
    * The zoom being accumulated, in full precision.
    *
@@ -410,6 +426,40 @@ function DocxReaderSurface({
    */
   const zoomCommitted = useRef<number | null>(null)
   zoomCommitted.current = zoomPercent
+  const pageWidth = prepared.pageSizes[0]?.width ?? 0
+  const fitWidthPercent =
+    pageWidth > 0 && scrollElement && scrollElement.clientWidth > 0
+      ? (scrollElement.clientWidth / pageWidth) * 100
+      : 100
+  const shownPercent = zoomPercent ?? Math.round(fitWidthPercent)
+
+  const commitDocxZoom = (nextPercent: number | null, close: boolean): void => {
+    if (nextPercent === null) {
+      zoomExact.current = null
+      setZoomPercent(null)
+      setZoomDraft(String(Math.round(fitWidthPercent)))
+    } else {
+      const rounded = Math.min(400, Math.max(25, Math.round(nextPercent)))
+      zoomExact.current = rounded
+      setZoomPercent(rounded)
+      setZoomDraft(String(rounded))
+    }
+    if (close) setZoomMenuOpen(false)
+  }
+
+  useEffect(() => {
+    if (!zoomMenuOpen) return
+    setZoomDraft(String(shownPercent))
+    const onDown = (event: PointerEvent): void => {
+      if (zoomBoxRef.current && !zoomBoxRef.current.contains(event.target as Node)) {
+        const value = Number.parseInt(zoomDraftRef.current, 10)
+        commitDocxZoom(Number.isFinite(value) ? value : null, true)
+      }
+    }
+    window.addEventListener('pointerdown', onDown, true)
+    return () => window.removeEventListener('pointerdown', onDown, true)
+    // Only bind while the popover is open; draft changes during typing must not rebind.
+  }, [zoomMenuOpen])
 
   useEffect(() => {
     const scroller = scrollElement
@@ -423,11 +473,19 @@ function DocxReaderSurface({
     }
     const onWheel = (event: WheelEvent): void => {
       if (!event.ctrlKey && wheelMode !== 'zoom') return
+      // Trackpad pinch is ctrl+wheel; do not let it zoom a document while a pen or eraser
+      // is selected.
+      if (zoomLocked) {
+        event.preventDefault()
+        return
+      }
       event.preventDefault()
       // A wheel tick is 100 pixels in pixel mode and 3 lines in line mode; without this the
       // same physical notch moved a page by wildly different amounts between devices.
       const delta = event.deltaMode === 1 ? event.deltaY * 16 : event.deltaY
-      const base = zoomExact.current ?? zoomCommitted.current ?? 100
+      // Start from the actual fit-width scale, not a hard-coded 100%, or the first wheel
+      // tick jumped a narrow fitted document to a much larger zoom.
+      const base = zoomExact.current ?? zoomCommitted.current ?? fitWidthPercent
       zoomExact.current = Math.min(400, Math.max(25, base * Math.exp(-delta * 0.0012)))
       // One update per frame rather than one per event: a trackpad reports dozens of tiny
       // deltas per gesture, and re-rendering the viewer for each of them is what made a
@@ -440,7 +498,7 @@ function DocxReaderSurface({
       if (zoomFrame.current !== 0) cancelAnimationFrame(zoomFrame.current)
       zoomFrame.current = 0
     }
-  }, [scrollElement, wheelMode])
+  }, [scrollElement, wheelMode, zoomLocked, prepared.pageSizes, fitWidthPercent])
 
   return (
     <div
@@ -474,6 +532,66 @@ function DocxReaderSurface({
         }
         onPageCountChange={(count) => notePageCount(deckId, count)}
       />
+      <div className="sc-zoom-box" ref={zoomBoxRef}>
+        {zoomMenuOpen ? (
+          <div className="sc-zoom-popover" data-testid="docx-zoom-popover">
+            <button
+              type="button"
+              data-testid="docx-zoom-out"
+              aria-label="减小缩放"
+              onClick={() => commitDocxZoom(shownPercent - 10, false)}
+            >
+              −
+            </button>
+            <input
+              className="sc-zoom-input"
+              data-testid="docx-zoom-input"
+              aria-label="缩放百分比"
+              value={zoomDraft}
+              onChange={(event) => setZoomDraft(event.target.value.replace(/[^0-9]/g, ''))}
+              onKeyDown={(event) => {
+                if (event.key === 'Escape') {
+                  setZoomDraft(String(shownPercent))
+                  setZoomMenuOpen(false)
+                  return
+                }
+                if (event.key !== 'Enter') return
+                const value = Number.parseInt(zoomDraft, 10)
+                commitDocxZoom(Number.isFinite(value) ? value : null, true)
+              }}
+            />
+            <span>%</span>
+            <button
+              type="button"
+              data-testid="docx-zoom-in"
+              aria-label="增大缩放"
+              onClick={() => commitDocxZoom(shownPercent + 10, false)}
+            >
+              +
+            </button>
+            <button
+              type="button"
+              data-testid="docx-zoom-reset"
+              onClick={() => commitDocxZoom(null, true)}
+            >
+              还原
+            </button>
+          </div>
+        ) : null}
+        <button
+          type="button"
+          className="sc-zoom"
+          data-testid="docx-zoom"
+          title="缩放"
+          aria-label={'当前缩放 ' + shownPercent + '%，点击调整'}
+          onClick={() => {
+            setZoomDraft(String(shownPercent))
+            setZoomMenuOpen((open) => !open)
+          }}
+        >
+          {shownPercent}%
+        </button>
+      </div>
     </div>
   )
 }

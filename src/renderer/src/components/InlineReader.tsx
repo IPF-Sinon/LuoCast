@@ -405,6 +405,7 @@ export function InlineReader({
           <DocxReader
             key={tab.deckId}
             wheelMode={wheelMode}
+            zoomLocked={tool === 'pen' || tool === 'eraser'}
             deckId={tab.deckId}
             initialPage={tab.currentPage}
             onVisiblePage={(page) => {
@@ -437,6 +438,7 @@ export function InlineReader({
           renderPage={renderPage}
           strokesOf={strokesOf}
           drawing={(tool === 'pen' || tool === 'eraser') && decorations.ink}
+          zoomLocked={tool === 'pen' || tool === 'eraser'}
           tool={tool === 'eraser' ? 'eraser' : 'pen'}
           color={penColor}
           widthPx={penWidth}

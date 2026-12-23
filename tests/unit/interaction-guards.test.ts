@@ -28,6 +28,6 @@ describe('native dialogs and chrome gestures', () => {
   it('does not open a page menu or pinch while pen/eraser is active', () => {
     expect(playback).toContain("if (tool !== 'pointer') return")
     expect(inline).toContain("if (tool !== 'pointer') {")
-    expect(column).toContain('if (drawing) {')
+    expect(column).toContain('if (zoomLocked) {')
   })
 })

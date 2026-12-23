@@ -345,3 +345,17 @@
   flex-direction: column;
   min-height: 0;
 }
+
+@media (prefers-reduced-motion: reduce) {
+  .playback-host[data-fullscreen='true'] .playback {
+    animation: playback-enter-fade 200ms ease-out both;
+  }
+  .playback-host[data-exiting='true'][data-fullscreen='true'] {
+    animation: playback-exit-fade 160ms ease-out both;
+  }
+}
+
+@keyframes playback-exit-fade {
+  from { opacity: 1; }
+  to { opacity: 0; }
+}
