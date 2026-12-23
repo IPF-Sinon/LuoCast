@@ -1291,6 +1291,9 @@ export default function PreviewPage({ active = true }: { active?: boolean }) {
         onNewTab={() => useAppStore.getState().openHomeTab()}
         onPick={() => void pick()}
         onSettings={() => useAppStore.getState().openUtilityTab('settings')}
+        // A normal window can be dragged from the empty title strip; fullscreen must not
+        // let the same drag pull the window out of fullscreen.
+        draggable={!fullscreen}
         // Only offered for a document that has a reading mode at all: a slide deck has no
         // column layout, and the home tab has no document.
         viewMode={

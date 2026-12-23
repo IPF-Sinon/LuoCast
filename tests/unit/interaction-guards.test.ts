@@ -7,6 +7,8 @@ const playback = readFileSync('src/renderer/src/pages/Playback.tsx', 'utf8')
 const inline = readFileSync('src/renderer/src/components/InlineReader.tsx', 'utf8')
 const column = readFileSync('src/renderer/src/components/SingleColumnView.tsx', 'utf8')
 const docx = readFileSync('src/renderer/src/components/DocxView.tsx', 'utf8')
+const tabbar = readFileSync('src/renderer/src/components/TabBar.tsx', 'utf8')
+const preview = readFileSync('src/renderer/src/pages/Preview.tsx', 'utf8')
 
 describe('native dialogs and chrome gestures', () => {
   it('blocks the UI while a native dialog is open', () => {
@@ -31,5 +33,10 @@ describe('native dialogs and chrome gestures', () => {
     expect(inline).toContain("if (tool !== 'pointer') {")
     expect(column).toContain('if (zoomLocked) {')
     expect(docx).toContain("scroller.addEventListener('touchmove', onTouchMove")
+  })
+
+  it('allows native drag from the title strip only outside fullscreen', () => {
+    expect(tabbar).toContain('data-tauri-drag-region')
+    expect(preview).toContain('draggable={!fullscreen}')
   })
 })

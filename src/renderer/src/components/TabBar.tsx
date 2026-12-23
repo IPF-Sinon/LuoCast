@@ -28,6 +28,8 @@ interface TabBarProps {
    */
   viewMode?: ViewMode
   onViewMode?: (mode: ViewMode) => void
+  /** Tauri native window drag region; disabled while fullscreen. */
+  draggable?: boolean
 }
 
 /** Status dot on a tab: converting, partial, ready or failed. */
@@ -54,7 +56,8 @@ export function TabBar({
   onPick,
   onSettings,
   viewMode,
-  onViewMode
+  onViewMode,
+  draggable = true
 }: TabBarProps) {
   const [closing, setClosing] = useState<string | null>(null)
   const [indicator, setIndicator] = useState<{ left: number; width: number } | null>(null)
@@ -101,7 +104,11 @@ export function TabBar({
     }, 180)
   }
   return (
-    <div className="topbar" data-testid="tabbar">
+    <div
+      className="topbar"
+      data-testid="tabbar"
+      data-tauri-drag-region={draggable ? '' : undefined}
+    >
       <div className="tabbar-scroll" ref={scrollRef}>
         {indicator ? (
           <span
