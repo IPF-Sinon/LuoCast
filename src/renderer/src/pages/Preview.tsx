@@ -3,6 +3,7 @@ import type { PointerEvent as ReactPointerEvent } from 'react'
 import { zh } from '@shared/strings.zh'
 import { categoryOf, formatLabel } from '@shared/formats'
 import { samePath, useAppStore } from '../store'
+import { loadSessionTabs, saveSessionTabs } from '../lib/session-tabs'
 import { loadPdf, preloadPdfjs, readFirstPageSize, readPageSizes } from '../lib/pdf'
 import { RenderQueue } from '../lib/render'
 import { loadReactPptxDeck, readRawDeck } from '../lib/pptx/deck'
@@ -138,6 +139,7 @@ export function zoomAboutPoint(
 export default function PreviewPage({ active = true }: { active?: boolean }) {
   const tabs = useAppStore((s) => s.tabs)
   const activeTabId = useAppStore((s) => s.activeTabId)
+  const [sessionReady, setSessionReady] = useState(false)
   const tab = useMemo(() => tabs.find((t) => t.tabId === activeTabId) ?? null, [tabs, activeTabId])
   const [recent, setRecent] = useState<string[]>([])
 
@@ -779,6 +781,14 @@ export default function PreviewPage({ active = true }: { active?: boolean }) {
     [tab]
   )
 
+  useEffect(() => {
+    if (!sessionReady) return
+    const timer = window.setTimeout(() => {
+      saveSessionTabs(useAppStore.getState().tabs, useAppStore.getState().activeTabId)
+    }, 150)
+    return () => window.clearTimeout(timer)
+  }, [tabs, activeTabId, sessionReady])
+
   // Startup: one round trip, then the tab bar and the deck.
   useEffect(() => {
     let cancelled = false
@@ -817,10 +827,44 @@ export default function PreviewPage({ active = true }: { active?: boolean }) {
       if (boot.pendingOpenPath) {
         await openFile(boot.pendingOpenPath)
       } else if (useAppStore.getState().tabs.length === 0) {
-        // Nothing to show: the home page is the answer to "what now", so the window is
-        // never an empty shell on launch.
-        useAppStore.getState().openHomeTab()
+        // Reopen the documents that were open when the process last closed. Hiding to the
+        // tray keeps the renderer alive, but a real exit/relaunch used to come back with
+        // an empty window and lose every tab; the tab list is small and lives beside the
+        // per-document ink the host already stores.
+        const saved = loadSessionTabs()
+        if (saved) {
+          for (const entry of saved.tabs) {
+            if (cancelled) return
+            await openFile(entry.filePath)
+            const opened = useAppStore
+              .getState()
+              .tabs.find((item) => item.kind === 'document' && samePath(item.filePath, entry.filePath))
+            if (opened) {
+              if (entry.viewMode) useAppStore.getState().setViewMode(opened.tabId, entry.viewMode)
+              if (entry.decorations) {
+                useAppStore.getState().setDecorationVisibility(opened.tabId, entry.decorations)
+              }
+              if (Number.isFinite(entry.currentPage)) {
+                useAppStore.getState().setPage(opened.tabId, entry.currentPage)
+              }
+            }
+          }
+          if (saved.activeFilePath) {
+            const active = useAppStore
+              .getState()
+              .tabs.find(
+                (item) => item.kind === 'document' && samePath(item.filePath, saved.activeFilePath ?? '')
+              )
+            if (active) useAppStore.getState().setActiveTab(active.tabId)
+          }
+        }
+        if (useAppStore.getState().tabs.length === 0) {
+          // Nothing to show: the home page is the answer to "what now", so the window is
+          // never an empty shell on launch.
+          useAppStore.getState().openHomeTab()
+        }
       }
+      setSessionReady(true)
     })()
     // The window can leave fullscreen without the UI asking: F11, the system menu, a
     // projector being unplugged. Following the host keeps the toggle honest.

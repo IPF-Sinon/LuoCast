@@ -187,8 +187,7 @@ function AutoHideRow(props: {
  * The numbers are drafts committed on blur or Enter, the same way the auto-hide delay works:
  * a controlled input bound straight to the saved value cannot be edited, because clearing the
  * field would read as 0, clamp to the minimum, and write that back before the second digit.
- * The children stay rendered while the switch is off and are disabled instead, so the sheet
- * does not reflow every time the switch is toggled.
+ * The children are only shown while the fixed-window switch is on, so off really means off.
  */
 function FixedWindowRows(props: {
   value: FixedWindowSize
@@ -482,11 +481,11 @@ export function SettingsSheet({ open, embedded = false, onClose, onSaved }: Sett
             ) : null}
           </div>
         </header>
-        {dirty ? (
+        {!embedded && dirty ? (
           <div className="sheet-unsaved" data-testid="settings-unsaved" role="status">
             有未保存的设置项
           </div>
-        ) : savedNotice ? (
+        ) : !embedded && savedNotice ? (
           <div className="sheet-unsaved" data-testid="settings-saved" role="status">
             设置已保存
           </div>
@@ -1082,11 +1081,13 @@ export function SettingsSheet({ open, embedded = false, onClose, onSaved }: Sett
               />
             </div>
           </div>
-          <FixedWindowRows
-            value={fixed}
-            disabled={busy || !settings || !fixed.enabled}
-            onChange={(next) => void patch({ fixedWindowSize: next })}
-          />
+          {fixed.enabled ? (
+            <FixedWindowRows
+              value={fixed}
+              disabled={busy || !settings}
+              onChange={(next) => void patch({ fixedWindowSize: next })}
+            />
+          ) : null}
           <div className="sheet-row" data-section="general">
             <div>
               <label>窗口位置与大小</label>
@@ -1443,22 +1444,58 @@ export function SettingsSheet({ open, embedded = false, onClose, onSaved }: Sett
           </div>
           </div>
         </div>
-        <footer className="sheet-footer">
-          {saveError ? (
-            <span className="sheet-save-error" role="alert" data-testid="settings-save-error">
-              {saveError}
-            </span>
-          ) : null}
-          <button
-            type="button"
-            className="btn btn-primary sheet-save"
-            data-testid="settings-save"
-            disabled={!dirty || busy}
-            onClick={() => void save()}
-          >
-            {busy ? '正在保存…' : '保存'}
-          </button>
-        </footer>
+        {embedded ? (
+          <div className="sheet-save-dock">
+            {dirty ? (
+              <div className="sheet-save-hint" data-testid="settings-unsaved" role="status">
+                有未保存的设置项
+              </div>
+            ) : savedNotice ? (
+              <div className="sheet-save-hint sheet-save-hint-ok" data-testid="settings-saved" role="status">
+                设置已保存
+              </div>
+            ) : null}
+            {saveError ? (
+              <span className="sheet-save-error sheet-save-hint" role="alert" data-testid="settings-save-error">
+                {saveError}
+              </span>
+            ) : null}
+            <button
+              type="button"
+              className="sheet-save-fab"
+              data-testid="settings-save"
+              aria-label="保存设置"
+              title="保存设置"
+              disabled={!dirty || busy}
+              onClick={() => void save()}
+            >
+              {busy ? (
+                <span className="sheet-save-fab-busy" aria-hidden="true">…</span>
+              ) : (
+                <svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true">
+                  <path d="M5 12.5l4.2 4.2L19 7" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round" />
+                </svg>
+              )}
+            </button>
+          </div>
+        ) : (
+          <footer className="sheet-footer">
+            {saveError ? (
+              <span className="sheet-save-error" role="alert" data-testid="settings-save-error">
+                {saveError}
+              </span>
+            ) : null}
+            <button
+              type="button"
+              className="btn btn-primary sheet-save"
+              data-testid="settings-save"
+              disabled={!dirty || busy}
+              onClick={() => void save()}
+            >
+              {busy ? '正在保存…' : '保存'}
+            </button>
+          </footer>
+        )}
       </div>
   )
   return embedded ? (

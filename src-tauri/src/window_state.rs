@@ -532,18 +532,24 @@ pub fn reapply_fixed_on_unminimize(window: &WebviewWindow) {
     if !should_reapply_on_unminimize(fixed, true) {
         return;
     }
+    if window.is_fullscreen().unwrap_or(false) || window.is_minimized().unwrap_or(false) {
+        return;
+    }
     crate::logln!("[window] reapplying fixed size {}x{} after restore", fixed.width, fixed.height);
     apply_geometry(
         window,
         &StartupGeometry {
             width: fixed.width,
             height: fixed.height,
-            x: None,
-            y: None,
+            x: fixed.x,
+            y: fixed.y,
             maximized: false,
             source: GeometrySource::Fixed,
         },
     );
+    // This resize is app-chosen rather than a user drag; keep the remembered geometry
+    // from recording the transient minimized/restored size over the fixed one.
+    crate::logln!("[window] fixed size reapplied after restore");
 }
 
 /// Apply a geometry the app chose, without recording the events it causes as user choices.

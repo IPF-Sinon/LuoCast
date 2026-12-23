@@ -100,8 +100,9 @@ describe('the settings sheet exposes the fixed-window controls', () => {
     expect(sheet).toContain('data-testid="fixed-window-unminimize"')
   })
 
-  it('disables the children unless the switch is on', () => {
-    expect(sheet).toContain('disabled={busy || !settings || !fixed.enabled}')
+  it('hides the children unless the switch is on', () => {
+    expect(sheet).toContain('{fixed.enabled ? (')
+    expect(sheet).not.toContain('disabled={busy || !settings || !fixed.enabled}')
   })
 
   it('still keeps the reset-window control', () => {

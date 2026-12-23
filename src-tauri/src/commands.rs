@@ -819,7 +819,9 @@ pub fn emit_window_state(app: &AppHandle) {
         WindowStateEvent {
             fullscreen: window.is_fullscreen().unwrap_or(false),
             maximized: window.is_maximized().unwrap_or(false),
-            minimized: window.is_minimized().unwrap_or(false),
+            // A hidden-to-tray window is not minimized; do not let its lack of visibility
+            // trigger the close-tabs-on-minimize behaviour.
+            minimized: window.is_visible().unwrap_or(true) && window.is_minimized().unwrap_or(false),
         },
     );
 }

@@ -313,7 +313,13 @@ pub fn run() {
                         // back at whatever size it had, which is not necessarily the fixed
                         // size. Reapply it before recording, so the transient size is not
                         // written down as a choice the user made.
-                        if window_state::note_minimized(w.is_minimized().unwrap_or(false)) {
+                        let restored = window_state::note_minimized(
+                            w.is_visible().unwrap_or(true) && w.is_minimized().unwrap_or(false),
+                        );
+                        if restored || matches!(event, tauri::WindowEvent::Focused(true)) {
+                            // Some Windows event orders do not report the minimized flag
+                            // before focus returns. Reapplying on focus is the reliable
+                            // fallback for the "restored from minimized" option.
                             window_state::reapply_fixed_on_unminimize(&w);
                         }
                         window_state::remember(&w);

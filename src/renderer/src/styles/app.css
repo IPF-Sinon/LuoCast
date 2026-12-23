@@ -511,6 +511,83 @@ button:disabled {
   font-size: 12px;
   overflow-wrap: anywhere;
 }
+/* A settings tab floats one circular save action in the corner. The unsaved status sits
+   directly above that button instead of taking a full-width strip away from the form. */
+.settings-tab-page {
+  position: relative;
+}
+.sheet-embedded {
+  position: relative;
+}
+.sheet-embedded .sheet-body {
+  padding-bottom: 104px;
+}
+.sheet-save-dock {
+  position: absolute;
+  right: 28px;
+  bottom: 22px;
+  z-index: 5;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 10px;
+  pointer-events: none;
+}
+.sheet-save-dock > * {
+  pointer-events: auto;
+}
+.sheet-save-hint {
+  max-width: min(360px, 70vw);
+  padding: 7px 13px;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  background: var(--bg-panel);
+  box-shadow: 0 4px 14px rgba(17, 24, 39, 0.1);
+  color: #92400e;
+  font-size: 12px;
+  line-height: 1.4;
+}
+.sheet-save-hint.sheet-save-error {
+  margin-right: 0;
+}
+.sheet-save-hint-ok {
+  color: #166534;
+}
+.sheet-save-fab {
+  width: 54px;
+  height: 54px;
+  display: grid;
+  place-items: center;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: var(--accent);
+  color: #fff;
+  box-shadow: 0 8px 22px rgba(17, 24, 39, 0.22);
+  cursor: pointer;
+  transition: transform 140ms ease, background 140ms ease, box-shadow 140ms ease;
+}
+.sheet-save-fab:hover:not(:disabled) {
+  background: var(--accent-strong);
+  transform: translateY(-1px);
+}
+.sheet-save-fab:active:not(:disabled) {
+  transform: translateY(0) scale(0.96);
+}
+.sheet-save-fab:disabled {
+  opacity: 0.5;
+  cursor: default;
+  box-shadow: 0 4px 12px rgba(17, 24, 39, 0.12);
+}
+.sheet-save-fab-busy {
+  font-size: 19px;
+  line-height: 1;
+}
+@media (prefers-reduced-motion: reduce) {
+  .sheet-save-fab {
+    transition: none;
+  }
+}
 .sheet-body .sheet-row[hidden] {
   display: none;
 }
