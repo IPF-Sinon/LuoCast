@@ -1357,3 +1357,16 @@
   transform: none;
 }
 .fab-root, .fab-root * { user-select: none; -webkit-user-select: none; }
+
+/* Side panels follow the ball: near the top they open downwards, near the bottom upwards,
+   instead of always centring and clipping against the content edge. */
+.fab-root[data-vertical='down'] .ink-popover {
+  top: 0;
+  bottom: auto;
+  transform: none;
+}
+.fab-root[data-vertical='up'] .ink-popover {
+  top: auto;
+  bottom: 0;
+  transform: none;
+}

@@ -69,6 +69,8 @@ export interface FloatingBallToolbarProps {
   fullscreen: boolean
   /** Enter or leave fullscreen. */
   onToggleFullscreen: () => void
+  /** Optional content rectangle to keep the ball and its menus inside (defaults to window). */
+  boundsRef?: { current: HTMLElement | null }
 }
 
 function clamp(value: number, low: number, high: number): number {
@@ -82,11 +84,26 @@ function clamp(value: number, low: number, high: number): number {
  * without crossing the page, and 96px up so it clears the page indicator and the
  * end-show button of the bar toolbar.
  */
-function defaultPosition(): FabPosition {
-  if (typeof window === 'undefined') return { x: EDGE_GAP, y: EDGE_GAP }
+interface FabBounds {
+  left: number
+  top: number
+  width: number
+  height: number
+}
+
+function measureBounds(ref?: { current: HTMLElement | null }): FabBounds {
+  if (typeof window === 'undefined') return { left: 0, top: 0, width: 1024, height: 720 }
+  const rect = ref?.current?.getBoundingClientRect()
+  if (rect && rect.width >= BALL + EDGE_GAP * 2 && rect.height >= BALL + EDGE_GAP * 2) {
+    return { left: rect.left, top: rect.top, width: rect.width, height: rect.height }
+  }
+  return { left: 0, top: 0, width: window.innerWidth, height: window.innerHeight }
+}
+
+function defaultPosition(bounds: FabBounds): FabPosition {
   return {
-    x: Math.max(EDGE_GAP, window.innerWidth - BALL - EDGE_GAP),
-    y: Math.max(EDGE_GAP, window.innerHeight - BALL - 96)
+    x: Math.max(bounds.left + EDGE_GAP, bounds.left + bounds.width - BALL - EDGE_GAP),
+    y: Math.max(bounds.top + EDGE_GAP, bounds.top + bounds.height - BALL - 96)
   }
 }
 
@@ -99,13 +116,14 @@ function defaultPosition(): FabPosition {
  * undoes itself is not one. Only the position is clamped now: it cannot be dragged out
  * of reach, and it is pulled back in when the window shrinks.
  */
-function clampToWindow(position: FabPosition): FabPosition {
-  if (typeof window === 'undefined') return position
-  const maxX = Math.max(EDGE_GAP, window.innerWidth - BALL - EDGE_GAP)
-  const maxY = Math.max(EDGE_GAP, window.innerHeight - BALL - EDGE_GAP)
+function clampToWindow(position: FabPosition, bounds: FabBounds): FabPosition {
+  const minX = bounds.left + EDGE_GAP
+  const minY = bounds.top + EDGE_GAP
+  const maxX = Math.max(minX, bounds.left + bounds.width - BALL - EDGE_GAP)
+  const maxY = Math.max(minY, bounds.top + bounds.height - BALL - EDGE_GAP)
   return {
-    x: clamp(position.x, EDGE_GAP, maxX),
-    y: clamp(position.y, EDGE_GAP, maxY)
+    x: clamp(position.x, minX, maxX),
+    y: clamp(position.y, minY, maxY)
   }
 }
 
@@ -134,28 +152,30 @@ export function FloatingBallToolbar(props: FloatingBallToolbarProps) {
   } = props
 
   const rootRef = useRef<HTMLDivElement | null>(null)
-  const [position, setPosition] = useState<FabPosition>(() => clampToWindow(props.position ?? defaultPosition()))
+  const boundsRef = props.boundsRef
+  const onPositionRef = useRef(props.onPosition)
+  onPositionRef.current = props.onPosition
+  const [position, setPosition] = useState<FabPosition>(() => {
+    const bounds = measureBounds(boundsRef)
+    return clampToWindow(props.position ?? defaultPosition(bounds), bounds)
+  })
   const positionRef = useRef(position)
   const [dragging, setDragging] = useState(false)
   const dragRef = useRef<{ dx: number; dy: number; moved: boolean; pointerId: number } | null>(null)
   /** Where the ball sits relative to the usable window, so a resize keeps its proportion. */
   const ratioRef = useRef<{ x: number; y: number }>({ x: 1, y: 0.8 })
-  const ratioFrom = (next: FabPosition): { x: number; y: number } => {
-    if (typeof window === 'undefined') return { x: 0, y: 0 }
-    const usableX = Math.max(1, window.innerWidth - BALL - EDGE_GAP * 2)
-    const usableY = Math.max(1, window.innerHeight - BALL - EDGE_GAP * 2)
+  const ratioFrom = (next: FabPosition, bounds: FabBounds): { x: number; y: number } => {
+    const usableX = Math.max(1, bounds.width - BALL - EDGE_GAP * 2)
+    const usableY = Math.max(1, bounds.height - BALL - EDGE_GAP * 2)
     return {
-      x: clamp((next.x - EDGE_GAP) / usableX, 0, 1),
-      y: clamp((next.y - EDGE_GAP) / usableY, 0, 1)
+      x: clamp((next.x - bounds.left - EDGE_GAP) / usableX, 0, 1),
+      y: clamp((next.y - bounds.top - EDGE_GAP) / usableY, 0, 1)
     }
   }
-  const positionFromRatio = (): FabPosition => {
-    if (typeof window === 'undefined') return defaultPosition()
-    return {
-      x: EDGE_GAP + ratioRef.current.x * Math.max(1, window.innerWidth - BALL - EDGE_GAP * 2),
-      y: EDGE_GAP + ratioRef.current.y * Math.max(1, window.innerHeight - BALL - EDGE_GAP * 2)
-    }
-  }
+  const positionFromRatio = (bounds: FabBounds): FabPosition => ({
+    x: bounds.left + EDGE_GAP + ratioRef.current.x * Math.max(1, bounds.width - BALL - EDGE_GAP * 2),
+    y: bounds.top + EDGE_GAP + ratioRef.current.y * Math.max(1, bounds.height - BALL - EDGE_GAP * 2)
+  })
   /** True right after a drag, so the click that ends it does not also expand the ball. */
   const suppressClick = useRef(false)
   const suppressTimer = useRef<number | null>(null)
@@ -168,21 +188,33 @@ export function FloatingBallToolbar(props: FloatingBallToolbarProps) {
   // Follow the saved position whenever the settings layer hands a new one over.
   const saved = props.position
   useEffect(() => {
-    const next = clampToWindow(saved ?? defaultPosition())
-    ratioRef.current = ratioFrom(next)
+    const bounds = measureBounds(boundsRef)
+    const next = clampToWindow(saved ?? defaultPosition(bounds), bounds)
+    ratioRef.current = ratioFrom(next, bounds)
     moveTo(next)
-  }, [saved, moveTo])
+  }, [saved, moveTo, boundsRef])
 
-  // Keep the ball at the same proportion of the window when it is resized.
+  // Keep the ball at the same proportion of the content rectangle when either the window
+  // or the reading area changes size.
   useEffect(() => {
     const onResize = (): void => {
-      const next = clampToWindow(positionFromRatio())
+      const bounds = measureBounds(boundsRef)
+      const next = clampToWindow(positionFromRatio(bounds), bounds)
+      ratioRef.current = ratioFrom(next, bounds)
       moveTo(next)
-      props.onPosition(next)
+      onPositionRef.current(next)
     }
     window.addEventListener('resize', onResize)
-    return () => window.removeEventListener('resize', onResize)
-  }, [moveTo, props])
+    const target = boundsRef?.current
+    const observer =
+      typeof ResizeObserver !== 'undefined' ? new ResizeObserver(() => onResize()) : null
+    if (observer && target) observer.observe(target)
+    onResize()
+    return () => {
+      window.removeEventListener('resize', onResize)
+      observer?.disconnect()
+    }
+  }, [moveTo, boundsRef])
 
   useEffect(() => {
     return () => {
@@ -202,8 +234,13 @@ export function FloatingBallToolbar(props: FloatingBallToolbarProps) {
   const onPointerMove = (event: ReactPointerEvent<HTMLDivElement>): void => {
     const drag = dragRef.current
     if (!drag || drag.pointerId !== event.pointerId) return
-    const x = clamp(event.clientX - drag.dx, -BALL / 2, window.innerWidth - BALL / 2)
-    const y = clamp(event.clientY - drag.dy, -BALL / 2, window.innerHeight - BALL / 2)
+    const bounds = measureBounds(boundsRef)
+    const clamped = clampToWindow(
+      { x: event.clientX - drag.dx, y: event.clientY - drag.dy },
+      bounds
+    )
+    const x = clamped.x
+    const y = clamped.y
     if (!drag.moved && Math.hypot(x - positionRef.current.x, y - positionRef.current.y) < DRAG_THRESHOLD) return
     drag.moved = true
     setDragging(true)
@@ -224,10 +261,11 @@ export function FloatingBallToolbar(props: FloatingBallToolbarProps) {
       suppressClick.current = false
       suppressTimer.current = null
     }, DRAG_CLICK_MS)
-    const settled = clampToWindow(positionRef.current)
-    ratioRef.current = ratioFrom(settled)
+    const bounds = measureBounds(boundsRef)
+    const settled = clampToWindow(positionRef.current, bounds)
+    ratioRef.current = ratioFrom(settled, bounds)
     moveTo(settled)
-    props.onPosition(settled)
+    onPositionRef.current(settled)
   }
 
   /**
@@ -317,9 +355,12 @@ export function FloatingBallToolbar(props: FloatingBallToolbarProps) {
     }
   ]
 
-  // Which side the menu grows towards. Derived from the saved position rather than
-  // from the DOM, so the first render already agrees with the last snap.
-  const side = position.x + BALL / 2 < (typeof window === 'undefined' ? 0 : window.innerWidth / 2) ? 'left' : 'right'
+  // Which side the menu grows towards, relative to the content rectangle it must stay in.
+  const bounds = measureBounds(boundsRef)
+  const centreX = position.x + BALL / 2
+  const centreY = position.y + BALL / 2
+  const side = centreX < bounds.left + bounds.width / 2 ? 'left' : 'right'
+  const vertical = centreY < bounds.top + bounds.height / 2 ? 'down' : 'up'
 
   /**
    * Where the buttons sit, given how much room the ball has above and below it.
@@ -329,28 +370,24 @@ export function FloatingBallToolbar(props: FloatingBallToolbarProps) {
    * window: a shorter fan is usable, a button under the screen edge is not.
    */
   const compact = useMemo(() => {
-    if (typeof window === 'undefined') return false
-    const centreY = position.y + BALL / 2
-    const roomUp = Math.max(0, centreY - ARC_EDGE_PAD)
-    const roomDown = Math.max(0, window.innerHeight - centreY - ARC_EDGE_PAD)
+    const roomUp = Math.max(0, centreY - bounds.top - ARC_EDGE_PAD)
+    const roomDown = Math.max(0, bounds.top + bounds.height - centreY - ARC_EDGE_PAD)
     // Near an edge the usable arc becomes too short for seven buttons at a safe chord.
     // Fall back to the compact grid rather than stacking buttons on top of one another.
     return Math.min(roomUp, roomDown) < ARC_RADIUS * 1.15
-  }, [actions.length, position.y])
+  }, [actions.length, bounds.top, bounds.height, centreY])
 
   const arc = useMemo(() => {
-    const viewportHeight = typeof window === 'undefined' ? 720 : window.innerHeight
-    const centreY = position.y + BALL / 2
     return arcPositions({
       count: actions.length,
       side,
       radius: ARC_RADIUS,
-      // Half a button of clearance at each end, so the outermost button is not flush with
-      // the edge even when the room is exactly the radius.
-      roomUp: Math.max(0, centreY - ARC_EDGE_PAD),
-      roomDown: Math.max(0, viewportHeight - centreY - ARC_EDGE_PAD)
+      // Clearance at each end, measured against the content rectangle rather than blindly
+      // against the window (the tab bar is not a place the fan may cover).
+      roomUp: Math.max(0, centreY - bounds.top - ARC_EDGE_PAD),
+      roomDown: Math.max(0, bounds.top + bounds.height - centreY - ARC_EDGE_PAD)
     })
-  }, [actions.length, side, position.y])
+  }, [actions.length, side, bounds.top, bounds.height, centreY])
 
   return (
     <div
@@ -361,7 +398,8 @@ export function FloatingBallToolbar(props: FloatingBallToolbarProps) {
       data-expanded={expanded}
       data-side={side}
       data-dragging={dragging}
-      data-compact={compact ? (position.y < (typeof window === 'undefined' ? 720 : window.innerHeight) / 2 ? 'down' : 'up') : undefined}
+      data-compact={compact ? vertical : undefined}
+      data-vertical={vertical}
       style={{ left: position.x, top: position.y }}
       onContextMenu={(event) => event.preventDefault()}
     >

@@ -637,6 +637,7 @@ export function InlineReader({
         expanded={expanded}
         popover={popover}
         position={fabPosition}
+        boundsRef={rootRef}
         onPosition={setFabPosition}
         onToggle={() => setExpanded((open) => !open)}
         onTool={(next) => {
