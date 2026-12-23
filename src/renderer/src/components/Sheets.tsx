@@ -209,10 +209,15 @@ function FixedWindowRows(props: {
     }
   }, [value.width, value.height, value.x, value.y, editing])
 
-  const commit = (): void => {
+  const applyDrafts = (
+    nextWidth: string,
+    nextHeight: string,
+    nextX: string,
+    nextY: string
+  ): void => {
     setEditing(false)
-    const parsedWidth = Number.parseInt(widthDraft, 10)
-    const parsedHeight = Number.parseInt(heightDraft, 10)
+    const parsedWidth = Number.parseInt(nextWidth, 10)
+    const parsedHeight = Number.parseInt(nextHeight, 10)
     // An empty or unreadable field keeps the saved number rather than silently becoming the
     // minimum; Rust clamps anything the draft did produce.
     const width = Number.isFinite(parsedWidth)
@@ -221,8 +226,8 @@ function FixedWindowRows(props: {
     const height = Number.isFinite(parsedHeight)
       ? clampWindowDimension(parsedHeight, MIN_WINDOW_HEIGHT)
       : value.height
-    const parsedX = xDraft.trim() === '' ? null : Number.parseInt(xDraft, 10)
-    const parsedY = yDraft.trim() === '' ? null : Number.parseInt(yDraft, 10)
+    const parsedX = nextX.trim() === '' ? null : Number.parseInt(nextX, 10)
+    const parsedY = nextY.trim() === '' ? null : Number.parseInt(nextY, 10)
     const x = Number.isFinite(parsedX) ? parsedX : null
     const y = Number.isFinite(parsedY) ? parsedY : null
     setWidthDraft(String(width))
@@ -237,14 +242,21 @@ function FixedWindowRows(props: {
     }
   }
 
+  const commit = (): void => applyDrafts(widthDraft, heightDraft, xDraft, yDraft)
+
   const takeCurrent = async (which: 'width' | 'height' | 'x' | 'y'): Promise<void> => {
     try {
       const geometry = await platform().getCurrentWindowGeometry()
-      setEditing(true)
-      if (which === 'width') setWidthDraft(String(geometry.width))
-      else if (which === 'height') setHeightDraft(String(geometry.height))
-      else if (which === 'x') setXDraft(geometry.x == null ? '' : String(geometry.x))
-      else setYDraft(geometry.y == null ? '' : String(geometry.y))
+      // Commit the value immediately instead of waiting for a blur that never comes when
+      // the user clicks the save FAB directly after this button. Previously the picked
+      // X/Y stayed only in local drafts and vanished after saving/reopening settings.
+      const nextWidth = which === 'width' ? String(geometry.width) : widthDraft
+      const nextHeight = which === 'height' ? String(geometry.height) : heightDraft
+      const nextX =
+        which === 'x' ? (geometry.x == null ? '' : String(geometry.x)) : xDraft
+      const nextY =
+        which === 'y' ? (geometry.y == null ? '' : String(geometry.y)) : yDraft
+      applyDrafts(nextWidth, nextHeight, nextX, nextY)
     } catch {
       // Browser harness or a host without window geometry leaves the field alone.
     }
@@ -286,6 +298,8 @@ function FixedWindowRows(props: {
               e.stopPropagation()
               setWidthDraft(String(value.width))
               setHeightDraft(String(value.height))
+              setXDraft(value.x == null ? '' : String(value.x))
+              setYDraft(value.y == null ? '' : String(value.y))
               setEditing(false)
             }
           }}

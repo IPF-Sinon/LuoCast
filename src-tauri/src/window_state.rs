@@ -555,6 +555,9 @@ pub fn reapply_fixed_on_unminimize(window: &WebviewWindow) {
 /// Apply a geometry the app chose, without recording the events it causes as user choices.
 fn apply_geometry(window: &WebviewWindow, geometry: &StartupGeometry) {
     APPLYING.store(true, Ordering::SeqCst);
+    // Resize first, then position: some Windows window-manager paths re-run placement while
+    // applying a size, which silently undid the position set just before it.
+    let _ = window.set_size(LogicalSize::new(geometry.width, geometry.height));
     if geometry.x.is_some() || geometry.y.is_some() {
         let scale = window.scale_factor().unwrap_or(1.0);
         let current = window
@@ -574,7 +577,6 @@ fn apply_geometry(window: &WebviewWindow, geometry: &StartupGeometry) {
             let _ = window.set_position(LogicalPosition::new(x, y));
         }
     }
-    let _ = window.set_size(LogicalSize::new(geometry.width, geometry.height));
     if geometry.maximized {
         let _ = window.maximize();
     } else if window.is_maximized().unwrap_or(false) {

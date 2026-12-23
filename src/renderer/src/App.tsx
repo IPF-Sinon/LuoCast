@@ -35,6 +35,8 @@ export default function App() {
   const [exiting, setExiting] = useState(false)
   const [dialogLocked, setDialogLocked] = useState(false)
   const [windowFullscreen, setWindowFullscreen] = useState(false)
+  const [enterReady, setEnterReady] = useState(false)
+  const [windowStateSeq, setWindowStateSeq] = useState(0)
   const exitTimer = useRef<number | null>(null)
 
   useEffect(() => {
@@ -45,7 +47,10 @@ export default function App() {
   useEffect(() => {
     const api = platform()
     if (typeof api.onWindowState !== 'function') return
-    return api.onWindowState((state) => setWindowFullscreen(state.fullscreen))
+    return api.onWindowState((state) => {
+      setWindowFullscreen(state.fullscreen)
+      setWindowStateSeq((value) => value + 1)
+    })
   }, [])
 
   // Browser context menus belong to a web page, not to a desktop player. Reading content
@@ -75,6 +80,7 @@ export default function App() {
           exitTimer.current = null
         }
         setExiting(false)
+        setEnterReady(false)
         setMode('playback')
         return
       }
@@ -98,6 +104,17 @@ export default function App() {
       }
     }
   }, [mode])
+
+  // Let the native fullscreen transition finish before starting the show's entrance
+  // motion. Running both at once made the window resize and the playback animation fight,
+  // which read as the main window being dragged and stuttered the first slide.
+  useEffect(() => {
+    if (mode !== 'playback' || !windowFullscreen) return
+    // Any resize/focus event restarts the wait: the entrance should begin only after the
+    // fullscreen transition has stopped producing window-state changes.
+    const timer = window.setTimeout(() => setEnterReady(true), 180)
+    return () => window.clearTimeout(timer)
+  }, [mode, windowFullscreen, windowStateSeq])
 
   // Tell the shell the UI is up. The smoke test waits for this and nothing else: a
   // window exists before the renderer runs, so a window is not proof of a working
@@ -209,6 +226,7 @@ export default function App() {
           className="playback-host"
           data-exiting={exiting ? 'true' : undefined}
           data-fullscreen={windowFullscreen ? 'true' : undefined}
+          data-enter-ready={enterReady ? 'true' : undefined}
         >
           <Suspense fallback={null}><PlaybackLazy /></Suspense>
         </div>

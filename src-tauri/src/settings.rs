@@ -888,4 +888,27 @@ mod tests {
         assert_eq!(settings.fixed_window_size.height, crate::types::MIN_WINDOW_HEIGHT);
         assert!(settings.fixed_window_size.apply_on_unminimize);
     }
+
+    #[test]
+    fn fixed_window_coordinates_round_trip_through_saved_json() {
+        let settings = parse_settings(&serde_json::json!({
+            "fixedWindowSize": {
+                "enabled": true,
+                "width": 800,
+                "height": 600,
+                "applyOnUnminimize": true,
+                "x": 120,
+                "y": -45
+            }
+        }));
+        assert_eq!(settings.fixed_window_size.x, Some(120));
+        assert_eq!(settings.fixed_window_size.y, Some(-45));
+        let saved = serde_json::to_value(&settings).expect("settings serialize");
+        assert_eq!(saved["fixedWindowSize"]["x"], 120);
+        assert_eq!(saved["fixedWindowSize"]["y"], -45);
+        let reloaded = parse_settings(&saved);
+        assert_eq!(reloaded.fixed_window_size.x, Some(120));
+        assert_eq!(reloaded.fixed_window_size.y, Some(-45));
+        assert!(reloaded.fixed_window_size.apply_on_unminimize);
+    }
 }
