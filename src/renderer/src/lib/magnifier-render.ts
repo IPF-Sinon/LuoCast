@@ -24,6 +24,8 @@ export interface MagnifierSourceFrame {
   rect: MagnifierSourceRect
   /** A counter that changes whenever the canvas has been painted since the last look. */
   revision?: number
+  /** Fill painted behind a transparent source canvas (the whiteboard ink layer). */
+  background?: string
 }
 
 /**
@@ -66,7 +68,8 @@ export function paintBitmapMagnifier(
   source: HTMLCanvasElement,
   rect: MagnifierRect,
   pageOrigin: MagnifierPoint,
-  zoom: number
+  zoom: number,
+  background?: string
 ): void {
   const dpr = Math.min(2, window.devicePixelRatio || 1)
   const pixelsWide = Math.max(1, Math.floor(rect.width * dpr))
@@ -78,6 +81,10 @@ export function paintBitmapMagnifier(
   if (!ctx) return
   ctx.setTransform(1, 0, 0, 1, 0, 0)
   ctx.clearRect(0, 0, target.width, target.height)
+  if (background) {
+    ctx.fillStyle = background
+    ctx.fillRect(0, 0, target.width, target.height)
+  }
 
   // The backing store is bigger than the CSS box whenever the device ratio is above 1, so
   // the source has to be drawn at its CSS size for the two to line up.

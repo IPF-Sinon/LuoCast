@@ -119,7 +119,7 @@ export function MagnifierOverlay(props: MagnifierOverlayProps): ReactNode {
     if (!canvas) return
     if (canvas.getBoundingClientRect().width < 1) return
     const origin = frame ? { x: frame.rect.left, y: frame.rect.top } : pageOrigin
-    paintBitmapMagnifier(target, canvas, rect, origin, zoom)
+    paintBitmapMagnifier(target, canvas, rect, origin, zoom, frame?.background)
     // The page canvas and the ink layer are siblings; the lens must see both. Paint the
     // ink with the same focal transform after the page, so annotations are not missing.
     const ink = inkCanvasRef?.current

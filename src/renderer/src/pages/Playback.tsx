@@ -143,6 +143,21 @@ export default function PlaybackPage() {
   const leavingRef = useRef(false)
   /** The live slide ink canvas, composited into the magnifier. */
   const slideInkRef = useRef<HTMLCanvasElement | null>(null)
+  /** Advances once per animation frame while a stroke or erasure is being painted. */
+  const [inkRevision, setInkRevision] = useState(0)
+  const inkPaintPending = useRef(false)
+  const noteInkPaint = useCallback(() => {
+    if (inkPaintPending.current) return
+    inkPaintPending.current = true
+    const schedule =
+      typeof requestAnimationFrame === 'function'
+        ? requestAnimationFrame
+        : (callback: FrameRequestCallback) => window.setTimeout(callback, 16)
+    schedule(() => {
+      inkPaintPending.current = false
+      setInkRevision((value) => value + 1)
+    })
+  }, [])
   /** Bumped whenever what the board shows changes, so an open lens repaints. */
   const [boardSampleVersion, setBoardSampleVersion] = useState(0)
   const [boardBackground, setBoardBackground] = useState<'paper' | 'blackboard'>('paper')
@@ -1729,6 +1744,7 @@ export default function PlaybackPage() {
               palmThreshold={palmThreshold}
               eraserSize={eraserSize}
               onCommit={commitStroke}
+              onPaint={noteInkPaint}
             />
           </div>
         </div>
@@ -1792,7 +1808,7 @@ export default function PlaybackPage() {
           frameRef={frameRef}
           isNative={isNative}
           repaintKey={
-            pageIndex + ':' + step + ':' + viewMode + ':' + box.width + ':' + currentStrokes.length
+            pageIndex + ':' + step + ':' + viewMode + ':' + box.width + ':' + currentStrokes.length + ':' + inkRevision
           }
           // Over the board it samples the board. It used to be forbidden there, which meant
           // the one surface a presenter writes on was the one that could not be magnified.
@@ -1809,7 +1825,8 @@ export default function PlaybackPage() {
                     return {
                       canvas: sample.canvas,
                       rect: sample.rect,
-                      revision: sample.revision
+                      revision: sample.revision,
+                      background: boardBackground === 'blackboard' ? '#111827' : '#fdfdfb'
                     }
                   }
                 }

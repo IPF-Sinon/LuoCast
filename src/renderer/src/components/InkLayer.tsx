@@ -40,6 +40,8 @@ interface InkLayerProps {
   onPalmChange?: (active: boolean) => void
   /** Shared canvas ref so the magnifier can composite the live annotations. */
   canvasRef?: { current: HTMLCanvasElement | null }
+  /** Fired when the canvas pixels change, including strokes and erasures in flight. */
+  onPaint?: () => void
 }
 
 /** The eraser glyph shown in the middle of the cue ring. */
@@ -102,12 +104,14 @@ export function InkLayer(props: InkLayerProps) {
     if (props.boxWidth < 1 || props.boxHeight < 1) return
     dprRef.current = sizeCanvasToBox(canvas, props.boxWidth, props.boxHeight)
     paintStrokes(canvas, strokesRef.current, dprRef.current)
+    props.onPaint?.()
   }, [props.boxWidth, props.boxHeight])
 
   useEffect(() => {
     const canvas = canvasRef.current
     if (!canvas) return
     paintStrokes(canvas, props.strokes, dprRef.current)
+    props.onPaint?.()
   }, [props.strokes])
 
   const pointOf = (event: ReactPointerEvent<HTMLCanvasElement>): [number, number] => {
@@ -135,7 +139,10 @@ export function InkLayer(props: InkLayerProps) {
     strokes.current.begin(pointerId, stroke)
     const canvas = canvasRef.current
     const ctx = canvas?.getContext('2d')
-    if (canvas && ctx) drawStroke(ctx, stroke, canvas.width, canvas.height, dprRef.current)
+    if (canvas && ctx) {
+      drawStroke(ctx, stroke, canvas.width, canvas.height, dprRef.current)
+      props.onPaint?.()
+    }
   }
 
   /** Repaint from the committed strokes, dropping anything a palm invalidated. */
@@ -143,6 +150,7 @@ export function InkLayer(props: InkLayerProps) {
     const canvas = canvasRef.current
     if (!canvas) return
     paintStrokes(canvas, strokesRef.current, dprRef.current)
+    props.onPaint?.()
   }
 
   /**
@@ -200,7 +208,10 @@ export function InkLayer(props: InkLayerProps) {
     strokes.current.begin(pointerId, stroke)
     const canvas = canvasRef.current
     const ctx = canvas?.getContext('2d')
-    if (canvas && ctx) drawStroke(ctx, stroke, canvas.width, canvas.height, dprRef.current)
+    if (canvas && ctx) {
+      drawStroke(ctx, stroke, canvas.width, canvas.height, dprRef.current)
+      props.onPaint?.()
+    }
   }
 
   const onMove = (event: ReactPointerEvent<HTMLCanvasElement>): void => {
@@ -269,6 +280,7 @@ export function InkLayer(props: InkLayerProps) {
     if (!canvas || !ctx) return
     // Only this finger's last segment: the other fingers have their own strokes.
     drawStroke(ctx, lastStrokeSegment(stroke), canvas.width, canvas.height, dprRef.current)
+    props.onPaint?.()
   }
 
   const onUp = (event: ReactPointerEvent<HTMLCanvasElement>): void => {
