@@ -1352,9 +1352,15 @@ export function SettingsSheet({ open, embedded = false, onClose, onSaved }: Sett
                 className="sheet-input"
                 data-testid="update-mirror"
                 placeholder="https://api.github.com"
-                defaultValue={settings?.updateMirror ?? ''}
+                value={settings?.updateMirror ?? ''}
                 disabled={busy || !settings}
-                onBlur={(e) => void patch({ updateMirror: e.target.value.trim() })}
+                onChange={(e) => void patch({ updateMirror: e.target.value })}
+                onBlur={(e) => {
+                  const trimmed = e.target.value.trim()
+                  if (trimmed !== (settings?.updateMirror ?? '')) {
+                    void patch({ updateMirror: trimmed })
+                  }
+                }}
               />
             </div>
           </div>
