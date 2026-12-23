@@ -18,6 +18,8 @@ struct Pack {
     name: &'static str,
     description: &'static str,
     license: &'static str,
+    license_file: &'static str,
+    license_text: &'static str,
     file: &'static str,
     url: &'static str,
     sha256: &'static str,
@@ -30,8 +32,13 @@ const PACKS: &[Pack] = &[
         name: "Noto Sans SC",
         description: "思源黑体风格的简体中文无衬线字体",
         license: "SIL Open Font License 1.1",
+        license_file: "NotoSansSC-OFL.txt",
+        license_text: include_str!("../resources/licenses/NotoSansSC-OFL.txt"),
         file: "NotoSansSC-VF.ttf",
-        url: "https://github.com/google/fonts/raw/main/ofl/notosanssc/NotoSansSC%5Bwght%5D.ttf",
+        // Pinned to the exact google/fonts commit whose SHA-256 is below. Using main let
+        // the bytes drift while the compiled hash stayed fixed, turning installs into a
+        // permanent checksum failure after any upstream update.
+        url: "https://raw.githubusercontent.com/google/fonts/2894aab31764f10f29c421bdfd2340d3b382d384/ofl/notosanssc/NotoSansSC%5Bwght%5D.ttf",
         sha256: "a3041811a78c361b1de50f953c805e0244951c21c5bd412f7232ef0d899af0da",
         size_mb: 17,
     },
@@ -40,8 +47,10 @@ const PACKS: &[Pack] = &[
         name: "Noto Serif SC",
         description: "思源宋体风格的简体中文衬线字体",
         license: "SIL Open Font License 1.1",
+        license_file: "NotoSerifSC-OFL.txt",
+        license_text: include_str!("../resources/licenses/NotoSerifSC-OFL.txt"),
         file: "NotoSerifSC-VF.ttf",
-        url: "https://github.com/google/fonts/raw/main/ofl/notoserifsc/NotoSerifSC%5Bwght%5D.ttf",
+        url: "https://raw.githubusercontent.com/google/fonts/2e61f4355afd22b801791b0df176065082423b87/ofl/notoserifsc/NotoSerifSC%5Bwght%5D.ttf",
         sha256: "050080d9255a86808f2945bffac582b31ef32bc36411ce29563b4961670c66f9",
         size_mb: 24,
     },
@@ -107,6 +116,9 @@ fn hex(bytes: &[u8]) -> String {
 fn download(url: &str) -> Result<Vec<u8>, String> {
     let agent = ureq::AgentBuilder::new()
         .timeout(std::time::Duration::from_secs(120))
+        // The manifest URL is pinned; redirects are refused so a moved/broken upstream
+        // cannot quietly redirect the download to another host.
+        .redirects(0)
         .user_agent(concat!("LuoCast/", env!("CARGO_PKG_VERSION")))
         .build();
     let response = agent
@@ -190,7 +202,15 @@ fn install_font_pack_blocking(app: &AppHandle, id: &str) -> Result<FontPackInfo,
     let dir = font_dir(app)?;
     std::fs::create_dir_all(&dir).map_err(|error| format!("创建字体目录失败：{error}"))?;
     let target = dir.join(pack.file);
-    if !target.is_file() {
+    let installed_before = target.is_file();
+    let existing_ok = if installed_before {
+        std::fs::read(&target)
+            .map(|bytes| hex(&Sha256::digest(&bytes)) == pack.sha256)
+            .unwrap_or(false)
+    } else {
+        false
+    };
+    if !existing_ok {
         let bytes = download(pack.url)?;
         let digest = hex(&Sha256::digest(&bytes));
         if digest != pack.sha256 {
@@ -198,19 +218,24 @@ fn install_font_pack_blocking(app: &AppHandle, id: &str) -> Result<FontPackInfo,
         }
         let temp = dir.join(format!("{}.download", pack.file));
         std::fs::write(&temp, &bytes).map_err(|error| format!("写入字体失败：{error}"))?;
+        if installed_before {
+            let _ = std::fs::remove_file(&target);
+        }
         if let Err(error) = std::fs::rename(&temp, &target) {
             let _ = std::fs::remove_file(&temp);
             return Err(format!("安装字体失败：{error}"));
         }
-        let license = dir.join("LICENSE-fonts.txt");
-        if !license.is_file() {
-            let _ = std::fs::write(
-                &license,
-                "Noto Sans SC / Noto Serif SC\nSIL Open Font License 1.1\nhttps://scripts.sil.org/OFL\n",
-            );
-        }
     }
-    register_windows(&target, pack.name)?;
+    let license = dir.join(pack.license_file);
+    std::fs::write(&license, pack.license_text)
+        .map_err(|error| format!("写入字体许可证失败：{error}"))?;
+    if let Err(error) = register_windows(&target, pack.name) {
+        if !installed_before {
+            let _ = std::fs::remove_file(&target);
+            let _ = std::fs::remove_file(&license);
+        }
+        return Err(error);
+    }
     Ok(FontPackInfo {
         id: pack.id.to_string(),
         name: pack.name.to_string(),

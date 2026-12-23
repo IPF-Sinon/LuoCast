@@ -667,13 +667,25 @@ pub fn minimize_window(app: AppHandle) -> Result<(), String> {
     window.minimize().map_err(|e| e.to_string())
 }
 
-/// Bring a minimized window back before asking about unsaved changes.
+/// Bring a minimized or tray-hidden window back before asking about unsaved changes.
 #[tauri::command]
 pub fn restore_window(app: AppHandle) -> Result<(), String> {
+    // A tray-hidden window is not minimised, so unminimize alone left it invisible and the
+    // unsaved prompt only appeared after the user manually opened the window again.
+    crate::reveal_main_window(&app);
+    Ok(())
+}
+
+/// Hide the main window to the system tray after the renderer has handled the close flow.
+#[tauri::command]
+pub fn hide_to_tray(app: AppHandle) -> Result<(), String> {
     let Some(window) = app.get_webview_window("main") else {
         return Err("no window".into());
     };
-    window.unminimize().map_err(|e| e.to_string())
+    window.hide().map_err(|e| e.to_string())?;
+    window_state::note_minimized(true);
+    emit_window_state(&app);
+    Ok(())
 }
 
 #[tauri::command]

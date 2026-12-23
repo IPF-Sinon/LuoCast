@@ -100,6 +100,8 @@ interface VideoState {
 }
 
 const videoStates = new WeakMap<HTMLVideoElement, VideoState>()
+/** Per-audio teardown, so a reused slide element never keeps old panels or listeners. */
+const audioCleanups = new WeakMap<HTMLAudioElement, () => void>()
 
 function setPosterHidden(state: VideoState, hidden: boolean): void {
   if (state.posterImage) state.posterImage.hidden = hidden
@@ -210,26 +212,31 @@ function waitForFirstFrame(video: HTMLVideoElement, state: VideoState, onFrame: 
     onFrame()
   }
 
-  for (const type of ['loadeddata', 'canplay', 'playing']) {
-    const handler = (): void => reveal()
-    listeners.push([type, handler])
-    video.addEventListener(type, handler)
-  }
   state.frameCleanup = cleanup
 
   const callbackVideo = video as unknown as FrameCallbackVideo
+  let frameCallbackArmed = false
   if (typeof callbackVideo.requestVideoFrameCallback === 'function') {
     try {
       frameCallbackId = callbackVideo.requestVideoFrameCallback(() => {
         frameCallbackId = null
         reveal()
       })
+      frameCallbackArmed = true
     } catch {
       frameCallbackId = null
     }
   }
-  // An autoplay video may already be presenting frames before the adapter ran.
-  if (!video.paused && video.readyState >= 2 && frameCallbackId === null) reveal()
+  if (!frameCallbackArmed) {
+    // No rVFC support (older engine): loadeddata/canplay/playing are the fallback.
+    for (const type of ['loadeddata', 'canplay', 'playing']) {
+      const handler = (): void => reveal()
+      listeners.push([type, handler])
+      video.addEventListener(type, handler)
+    }
+    // An autoplay video may already be presenting frames before the adapter ran.
+    if (!video.paused && video.readyState >= 2) reveal()
+  }
 }
 
 function failVideo(video: HTMLVideoElement, state: VideoState): void {
@@ -350,6 +357,7 @@ function adaptAudio(audio: HTMLAudioElement, node: HTMLElement): void {
   if (audio.hasAttribute(ADAPTED)) return
   audio.setAttribute(ADAPTED, 'audio')
   audio.controls = false
+  const controller = new AbortController()
 
   // The vendor hides the element behind a "Play" button when a poster exists. Both go:
   // the poster image stays visible, and it becomes the control.
@@ -378,11 +386,15 @@ function adaptAudio(audio: HTMLAudioElement, node: HTMLElement): void {
       'position:absolute;inset:0;display:flex;align-items:center;justify-content:center;' +
       'color:#1f2937;background:rgba(255,255,255,0.9);border:1px solid #d4d8de;' +
       'border-radius:6px;cursor:pointer;padding:0;'
-    fallback.addEventListener('click', (event) => {
-      event.stopPropagation()
-      event.preventDefault()
-      togglePanel()
-    })
+    fallback.addEventListener(
+      'click',
+      (event) => {
+        event.stopPropagation()
+        event.preventDefault()
+        togglePanel()
+      },
+      { signal: controller.signal }
+    )
     node.append(fallback)
   }
 
@@ -422,23 +434,37 @@ function adaptAudio(audio: HTMLAudioElement, node: HTMLElement): void {
     mute.style.cssText =
       'border:0;background:transparent;color:#fff;font-size:13px;cursor:pointer;padding:0 2px;'
 
-    toggle.addEventListener('click', (event) => {
-      event.stopPropagation()
-      if (audio.paused) void audio.play().catch(() => undefined)
-      else audio.pause()
+    toggle.addEventListener(
+      'click',
+      (event) => {
+        event.stopPropagation()
+        if (audio.paused) void audio.play().catch(() => undefined)
+        else audio.pause()
+      },
+      { signal: controller.signal }
+    )
+    seek.addEventListener(
+      'input',
+      (event) => {
+        event.stopPropagation()
+        const duration = audio.duration
+        if (!Number.isFinite(duration) || duration <= 0) return
+        audio.currentTime = (Number(seek.value) / 1000) * duration
+      },
+      { signal: controller.signal }
+    )
+    seek.addEventListener('pointerdown', (event) => event.stopPropagation(), {
+      signal: controller.signal
     })
-    seek.addEventListener('input', (event) => {
-      event.stopPropagation()
-      const duration = audio.duration
-      if (!Number.isFinite(duration) || duration <= 0) return
-      audio.currentTime = (Number(seek.value) / 1000) * duration
-    })
-    seek.addEventListener('pointerdown', (event) => event.stopPropagation())
-    mute.addEventListener('click', (event) => {
-      event.stopPropagation()
-      audio.muted = !audio.muted
-      mute.style.opacity = audio.muted ? '0.5' : '1'
-    })
+    mute.addEventListener(
+      'click',
+      (event) => {
+        event.stopPropagation()
+        audio.muted = !audio.muted
+        mute.style.opacity = audio.muted ? '0.5' : '1'
+      },
+      { signal: controller.signal }
+    )
 
     const sync = (): void => {
       const duration = audio.duration
@@ -449,10 +475,10 @@ function adaptAudio(audio: HTMLAudioElement, node: HTMLElement): void {
       time.textContent = clock(position) + ' / ' + clock(duration)
       toggle.textContent = audio.paused ? '▶' : '❚❚'
     }
-    audio.addEventListener('timeupdate', sync)
-    audio.addEventListener('loadedmetadata', sync)
-    audio.addEventListener('play', sync)
-    audio.addEventListener('pause', sync)
+    audio.addEventListener('timeupdate', sync, { signal: controller.signal })
+    audio.addEventListener('loadedmetadata', sync, { signal: controller.signal })
+    audio.addEventListener('play', sync, { signal: controller.signal })
+    audio.addEventListener('pause', sync, { signal: controller.signal })
 
     panel.append(toggle, seek, time, mute)
     node.append(panel)
@@ -466,12 +492,23 @@ function adaptAudio(audio: HTMLAudioElement, node: HTMLElement): void {
   }
 
   if (icon) {
-    icon.addEventListener('click', (event) => {
-      event.stopPropagation()
-      event.preventDefault()
-      togglePanel()
-    })
+    icon.addEventListener(
+      'click',
+      (event) => {
+        event.stopPropagation()
+        event.preventDefault()
+        togglePanel()
+      },
+      { signal: controller.signal }
+    )
   }
+
+  audioCleanups.set(audio, () => {
+    controller.abort()
+    panel?.remove()
+    node.querySelector('.luocast-audio-icon')?.remove()
+    audio.removeAttribute(ADAPTED)
+  })
 }
 
 /**
@@ -510,7 +547,18 @@ export function pauseMedia(root: HTMLElement | null): void {
     } catch {
       // Already detached.
     }
-    if (element.tagName !== 'VIDEO') continue
+    if (element.tagName !== 'VIDEO') {
+      const audio = element as HTMLAudioElement
+      const cleanup = audioCleanups.get(audio)
+      if (cleanup) {
+        cleanup()
+        audioCleanups.delete(audio)
+      } else if (audio.hasAttribute(ADAPTED)) {
+        audio.removeAttribute(ADAPTED)
+      }
+      audio.controls = false
+      continue
+    }
     const video = element as HTMLVideoElement
     const state = videoStates.get(video)
     if (!state) {

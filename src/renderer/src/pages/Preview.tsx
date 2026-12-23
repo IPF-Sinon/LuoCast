@@ -3,7 +3,6 @@ import type { PointerEvent as ReactPointerEvent } from 'react'
 import { zh } from '@shared/strings.zh'
 import { categoryOf, formatLabel } from '@shared/formats'
 import { samePath, useAppStore } from '../store'
-import { loadSessionTabs, saveSessionTabs } from '../lib/session-tabs'
 import { loadPdf, preloadPdfjs, readFirstPageSize, readPageSizes } from '../lib/pdf'
 import { RenderQueue } from '../lib/render'
 import { loadReactPptxDeck, readRawDeck } from '../lib/pptx/deck'
@@ -139,7 +138,6 @@ export function zoomAboutPoint(
 export default function PreviewPage({ active = true }: { active?: boolean }) {
   const tabs = useAppStore((s) => s.tabs)
   const activeTabId = useAppStore((s) => s.activeTabId)
-  const [sessionReady, setSessionReady] = useState(false)
   const tab = useMemo(() => tabs.find((t) => t.tabId === activeTabId) ?? null, [tabs, activeTabId])
   const [recent, setRecent] = useState<string[]>([])
 
@@ -718,29 +716,33 @@ export default function PreviewPage({ active = true }: { active?: boolean }) {
     if (path) await openFile(path)
   }, [openFile])
 
-  // The settings' "minimize" means the X-button hide-to-tray flow, not the minus
-  // minimize button. Native taskbar minimize preserves tabs; hiding to the tray brings the
-  // window back first when there is an unsaved prompt to answer, then closes the tabs only
-  // after the queue succeeds. A cancel leaves the window restored.
+  // The X button in hide-to-tray mode is the "minimize" flow. The native shell waits for
+  // this handler before hiding, so an unsaved prompt is shown in the still-visible window
+  // instead of being discovered only after reopening the tray window. The minus minimize
+  // button never enters this path and keeps its tabs.
   useEffect(() => {
-    return platform().onWindowState((state) => {
-      if (!state.hidden) {
-        minimizeHandled.current = false
-        return
-      }
-      if (!closeTabsOnMinimize || minimizeHandled.current) return
+    return platform().onTrayHideRequest(() => {
+      if (minimizeHandled.current) return
       minimizeHandled.current = true
       void (async () => {
-        const dirty = useAppStore.getState().tabs.some((t) => t.inkDirty) || settingsDraftIsDirty()
-        if (dirty) {
-          await platform().restoreWindow().catch(() => undefined)
-          const proceed = await drainPendingChanges('minimize')
-          if (!proceed) return
-        }
-        for (const t of useAppStore.getState().tabs) {
-          if (t.kind === 'home') continue
-          await releaseTab(t.tabId)
-          useAppStore.getState().closeTab(t.tabId)
+        try {
+          if (!closeTabsOnMinimize) {
+            await platform().hideToTray().catch(() => undefined)
+            return
+          }
+          const dirty = useAppStore.getState().tabs.some((t) => t.inkDirty) || settingsDraftIsDirty()
+          if (dirty) {
+            const proceed = await drainPendingChanges('minimize')
+            if (!proceed) return
+          }
+          for (const t of useAppStore.getState().tabs) {
+            if (t.kind === 'home') continue
+            await releaseTab(t.tabId)
+            useAppStore.getState().closeTab(t.tabId)
+          }
+          await platform().hideToTray().catch(() => undefined)
+        } finally {
+          minimizeHandled.current = false
         }
       })()
     })
@@ -782,14 +784,6 @@ export default function PreviewPage({ active = true }: { active?: boolean }) {
     [tab]
   )
 
-  useEffect(() => {
-    if (!sessionReady) return
-    const timer = window.setTimeout(() => {
-      saveSessionTabs(useAppStore.getState().tabs, useAppStore.getState().activeTabId)
-    }, 150)
-    return () => window.clearTimeout(timer)
-  }, [tabs, activeTabId, sessionReady])
-
   // Startup: one round trip, then the tab bar and the deck.
   useEffect(() => {
     let cancelled = false
@@ -828,44 +822,10 @@ export default function PreviewPage({ active = true }: { active?: boolean }) {
       if (boot.pendingOpenPath) {
         await openFile(boot.pendingOpenPath)
       } else if (useAppStore.getState().tabs.length === 0) {
-        // Reopen the documents that were open when the process last closed. Hiding to the
-        // tray keeps the renderer alive, but a real exit/relaunch used to come back with
-        // an empty window and lose every tab; the tab list is small and lives beside the
-        // per-document ink the host already stores.
-        const saved = loadSessionTabs()
-        if (saved) {
-          for (const entry of saved.tabs) {
-            if (cancelled) return
-            await openFile(entry.filePath)
-            const opened = useAppStore
-              .getState()
-              .tabs.find((item) => item.kind === 'document' && samePath(item.filePath, entry.filePath))
-            if (opened) {
-              if (entry.viewMode) useAppStore.getState().setViewMode(opened.tabId, entry.viewMode)
-              if (entry.decorations) {
-                useAppStore.getState().setDecorationVisibility(opened.tabId, entry.decorations)
-              }
-              if (Number.isFinite(entry.currentPage)) {
-                useAppStore.getState().setPage(opened.tabId, entry.currentPage)
-              }
-            }
-          }
-          if (saved.activeFilePath) {
-            const active = useAppStore
-              .getState()
-              .tabs.find(
-                (item) => item.kind === 'document' && samePath(item.filePath, saved.activeFilePath ?? '')
-              )
-            if (active) useAppStore.getState().setActiveTab(active.tabId)
-          }
-        }
-        if (useAppStore.getState().tabs.length === 0) {
-          // Nothing to show: the home page is the answer to "what now", so the window is
-          // never an empty shell on launch.
-          useAppStore.getState().openHomeTab()
-        }
+        // Nothing to show: the home page is the answer to "what now", so the window is
+        // never an empty shell on launch.
+        useAppStore.getState().openHomeTab()
       }
-      setSessionReady(true)
     })()
     // The window can leave fullscreen without the UI asking: F11, the system menu, a
     // projector being unplugged. Following the host keeps the toggle honest.
@@ -886,6 +846,9 @@ export default function PreviewPage({ active = true }: { active?: boolean }) {
   useEffect(() => {
     if (!active) return
     const onKey = (event: KeyboardEvent): void => {
+      // A close-queue prompt owns the keyboard; global shortcuts must not start a show,
+      // switch or close a tab behind the modal.
+      if (pendingPrompt !== null || inkPrompt !== null) return
       const target = event.target as HTMLElement | null
       const typing = target && (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA')
 
@@ -933,7 +896,7 @@ export default function PreviewPage({ active = true }: { active?: boolean }) {
     }
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
-  }, [active, startShow, closeTab])
+  }, [active, startShow, closeTab, pendingPrompt, inkPrompt])
 
   /** The home tab holds no document, so every document-shaped control is about nothing. */
   const isHome = tab?.kind === 'home'

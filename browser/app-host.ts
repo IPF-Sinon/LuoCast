@@ -190,6 +190,7 @@ const browserApi: PlatformApi = {
   openProgressChannel: () => ({ ready: Promise.resolve(), unsubscribe: () => undefined }),
   onExternalOpen: () => noop,
   onCloseRequest: () => noop,
+  onTrayHideRequest: () => noop,
   exitApp: async () => undefined,
   resetWindowLayout: async () => undefined,
   getCurrentWindowGeometry: async () => ({
@@ -201,6 +202,7 @@ const browserApi: PlatformApi = {
   }),
   minimizeWindow: async () => undefined,
   restoreWindow: async () => undefined,
+  hideToTray: async () => undefined,
   listFontPacks: async () => [
     {
       id: 'noto-sans-sc',

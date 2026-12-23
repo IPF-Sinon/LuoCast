@@ -194,6 +194,7 @@ pub fn run() {
             commands::get_current_window_geometry,
             commands::minimize_window,
             commands::restore_window,
+            commands::hide_to_tray,
             fonts::list_font_packs,
             fonts::install_font_pack,
             commands::record_recent_file,
@@ -276,14 +277,12 @@ pub fn run() {
                     window_state::flush(&handle);
                     if keep_running {
                         api.prevent_close();
-                        if let Some(window) = handle.get_webview_window("main") {
-                            let _ = window.hide();
-                        }
-                        // The X-button hide-to-tray path is the minimize-to-tray flow.
-                        // Mark it as minimized and tell the renderer explicitly: hiding a
-                        // window does not itself emit the native minimized transition.
-                        window_state::note_minimized(true);
-                        commands::emit_window_state(&handle);
+                        // Ask the renderer before hiding: it may need to show the unsaved
+                        // prompt first. Hiding here made that prompt unreachable until the
+                        // window was opened again. The renderer calls hide_to_tray once
+                        // the close-tabs decision has been made; cancelling leaves the
+                        // window state untouched.
+                        let _ = handle.emit("app:tray-hide-request", ());
                         return;
                     }
 
@@ -427,6 +426,21 @@ pub fn reveal_main_window(app: &AppHandle) {
     let _ = window.show();
     let _ = window.unminimize();
     let _ = window.set_focus();
+    // The reveal is the restore point for the tray-minimize state. Event ordering can
+    // report focus before visibility or before the minimized flag clears, so clear that
+    // state here and apply the fixed size/position directly, with a short retry for the
+    // Windows restore animation overriding the first placement.
+    window_state::note_minimized(false);
+    window_state::reapply_fixed_on_unminimize(&window);
+    let handle = app.clone();
+    std::thread::spawn(move || {
+        std::thread::sleep(std::time::Duration::from_millis(120));
+        if let Some(window) = handle.get_webview_window("main") {
+            if window.is_visible().unwrap_or(false) && !window.is_minimized().unwrap_or(false) {
+                window_state::reapply_fixed_on_unminimize(&window);
+            }
+        }
+    });
 }
 
 /// Build the tray icon and its menu.

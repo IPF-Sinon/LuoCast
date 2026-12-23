@@ -175,6 +175,8 @@ export interface PlatformApi {
    * open until it does, so nothing is lost while it decides.
    */
   onCloseRequest(cb: () => void): () => void
+  /** The X button asked to hide to the tray; answer by hiding, asking first if needed. */
+  onTrayHideRequest(cb: () => void): () => void
 
   /** Finish the exit the shell asked about. Only meaningful after onCloseRequest. */
   exitApp(): Promise<void>
@@ -184,6 +186,7 @@ export interface PlatformApi {
   getCurrentWindowGeometry(): Promise<CurrentWindowGeometry>
   minimizeWindow(): Promise<void>
   restoreWindow(): Promise<void>
+  hideToTray(): Promise<void>
   listFontPacks(): Promise<FontPackInfo[]>
   installFontPack(id: string): Promise<FontPackInfo>
 
@@ -264,7 +267,8 @@ const EVENTS = {
   progress: 'deck:progress',
   // Matches OPEN_PROGRESS_EVENT in src-tauri/src/open_progress.rs.
   openProgress: 'deck:open-progress',
-  externalOpen: 'app:open-external'
+  externalOpen: 'app:open-external',
+  trayHide: 'app:tray-hide-request'
 } as const
 
 /**
@@ -433,6 +437,17 @@ const tauriApi: PlatformApi = {
       })
     return () => dispose?.()
   },
+  onTrayHideRequest: (cb) => {
+    let dispose: UnlistenFn | undefined
+    void listen(EVENTS.trayHide, () => cb())
+      .then((unlisten) => {
+        dispose = unlisten
+      })
+      .catch(() => {
+        // Browser harness has no native tray.
+      })
+    return () => dispose?.()
+  },
 
   exitApp: () => call<void>('exit_app'),
 
@@ -503,6 +518,7 @@ const tauriApi: PlatformApi = {
   getCurrentWindowGeometry: () => call<CurrentWindowGeometry>('get_current_window_geometry'),
   minimizeWindow: () => call<void>('minimize_window'),
   restoreWindow: () => call<void>('restore_window'),
+  hideToTray: () => call<void>('hide_to_tray'),
   listFontPacks: () => call<FontPackInfo[]>('list_font_packs'),
   installFontPack: (id) => call<FontPackInfo>('install_font_pack', { id }),
   openPathExternally: (path) => call<void>('open_path_externally', { path }),

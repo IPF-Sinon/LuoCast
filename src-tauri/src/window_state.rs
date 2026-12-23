@@ -555,8 +555,22 @@ pub fn reapply_fixed_on_unminimize(window: &WebviewWindow) {
 /// Apply a geometry the app chose, without recording the events it causes as user choices.
 fn apply_geometry(window: &WebviewWindow, geometry: &StartupGeometry) {
     APPLYING.store(true, Ordering::SeqCst);
-    if let (Some(x), Some(y)) = (geometry.x, geometry.y) {
-        if is_on_some_monitor(window, x, y, geometry.width, geometry.height) {
+    if geometry.x.is_some() || geometry.y.is_some() {
+        let scale = window.scale_factor().unwrap_or(1.0);
+        let current = window
+            .outer_position()
+            .ok()
+            .map(|p| p.to_logical::<f64>(scale))
+            .unwrap_or(LogicalPosition::new(0.0, 0.0));
+        let x = geometry.x.unwrap_or(current.x.round() as i32);
+        let y = geometry.y.unwrap_or(current.y.round() as i32);
+        // A user-supplied fixed position is an instruction, not a guess; on mixed-DPI
+        // multi-monitor desktops the available_monitors coordinate spaces can disagree with
+        // the logical coordinates stored by the settings, which silently dropped the move.
+        // Only remembered positions keep the on-monitor guard against stale displays.
+        let allowed = matches!(geometry.source, GeometrySource::Fixed)
+            || is_on_some_monitor(window, x, y, geometry.width, geometry.height);
+        if allowed {
             let _ = window.set_position(LogicalPosition::new(x, y));
         }
     }
