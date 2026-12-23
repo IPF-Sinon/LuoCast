@@ -279,6 +279,11 @@ pub fn run() {
                         if let Some(window) = handle.get_webview_window("main") {
                             let _ = window.hide();
                         }
+                        // The X-button hide-to-tray path is the minimize-to-tray flow.
+                        // Mark it as minimized and tell the renderer explicitly: hiding a
+                        // window does not itself emit the native minimized transition.
+                        window_state::note_minimized(true);
+                        commands::emit_window_state(&handle);
                         return;
                     }
 
@@ -314,12 +319,11 @@ pub fn run() {
                         // size. Reapply it before recording, so the transient size is not
                         // written down as a choice the user made.
                         let restored = window_state::note_minimized(
-                            w.is_visible().unwrap_or(true) && w.is_minimized().unwrap_or(false),
+                            !w.is_visible().unwrap_or(true) || w.is_minimized().unwrap_or(false),
                         );
-                        if restored || matches!(event, tauri::WindowEvent::Focused(true)) {
-                            // Some Windows event orders do not report the minimized flag
-                            // before focus returns. Reapplying on focus is the reliable
-                            // fallback for the "restored from minimized" option.
+                        if restored {
+                            // Restoring from either the taskbar minimize or the X-button
+                            // hide-to-tray applies the fixed window when requested.
                             window_state::reapply_fixed_on_unminimize(&w);
                         }
                         window_state::remember(&w);

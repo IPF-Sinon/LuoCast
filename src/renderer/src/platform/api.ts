@@ -144,7 +144,7 @@ export interface PlatformApi {
    * The floating ball's fullscreen button reads this. Polling `isFullscreen()` after a
    * click guessed at how long the transition would take; the host now says.
    */
-  onWindowState(cb: (state: { fullscreen: boolean; maximized: boolean; minimized?: boolean }) => void): () => void
+  onWindowState(cb: (state: { fullscreen: boolean; maximized: boolean; minimized?: boolean; hidden?: boolean }) => void): () => void
   onProgress(cb: (progress: ConvertProgress) => void): () => void
   /**
    * Staged progress while a document opens.
@@ -490,7 +490,7 @@ const tauriApi: PlatformApi = {
     call<void>('enter_playback', { deckId, pageIndex }),
   exitPlayback: () => call<void>('exit_playback'),
   onPlayState: (cb) => subscribe<{ active: boolean }>(EVENTS.playState, cb),
-  onWindowState: (cb) => subscribe<{ fullscreen: boolean; maximized: boolean; minimized?: boolean }>(EVENTS.windowState, cb),
+  onWindowState: (cb) => subscribe<{ fullscreen: boolean; maximized: boolean; minimized?: boolean; hidden?: boolean }>(EVENTS.windowState, cb),
   onProgress: (cb) => subscribe<ConvertProgress>(EVENTS.progress, cb),
   onOpenProgress: (cb) => channel<OpenProgress>(EVENTS.openProgress, cb).unsubscribe,
   openProgressChannel: (cb) => channel<OpenProgress>(EVENTS.openProgress, cb),

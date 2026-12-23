@@ -718,12 +718,13 @@ export default function PreviewPage({ active = true }: { active?: boolean }) {
     if (path) await openFile(path)
   }, [openFile])
 
-  // Native minimize arrives after the window is already minimized. If tabs would close,
-  // bring the window back first when there is an unsaved prompt to answer, then close the
-  // tabs only after the queue succeeds. A cancel leaves the window restored.
+  // The settings' "minimize" means the X-button hide-to-tray flow, not the minus
+  // minimize button. Native taskbar minimize preserves tabs; hiding to the tray brings the
+  // window back first when there is an unsaved prompt to answer, then closes the tabs only
+  // after the queue succeeds. A cancel leaves the window restored.
   useEffect(() => {
     return platform().onWindowState((state) => {
-      if (!state.minimized) {
+      if (!state.hidden) {
         minimizeHandled.current = false
         return
       }

@@ -884,6 +884,10 @@ pub struct WindowStateEvent {
     pub fullscreen: bool,
     pub maximized: bool,
     pub minimized: bool,
+    /// The X-button minimize-to-tray state. This is the minimize behavior the
+    /// close-tabs-on-minimize and fixed-size-on-restore settings refer to; the normal
+    /// taskbar minimize button (the minus sign) is reported separately via minimized.
+    pub hidden: bool,
 }
 
 /// The settings patch the renderer sends. Every field is optional, so a partial

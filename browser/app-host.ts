@@ -25,10 +25,11 @@ let deckIndex: DeckEntry[] = []
 let playActive = false
 let fullscreenActive = false
 const playListeners: Array<(state: { active: boolean }) => void> = []
-const windowListeners: Array<(state: { fullscreen: boolean; maximized: boolean }) => void> = []
+const hiddenActive = false
+const windowListeners: Array<(state: { fullscreen: boolean; maximized: boolean; minimized: boolean; hidden: boolean }) => void> = []
 function notifyWindowState(): void {
   for (const listener of windowListeners) {
-    listener({ fullscreen: fullscreenActive, maximized: false })
+    listener({ fullscreen: fullscreenActive, maximized: false, minimized: false, hidden: hiddenActive })
   }
 }
 
@@ -263,7 +264,7 @@ const browserApi: PlatformApi = {
   revealCache: async () => undefined,
   clearCache: async () => undefined,
   playState: () => ({ active: playActive, deckId: '', pageIndex: 0 }),
-  windowState: () => ({ fullscreen: fullscreenActive, maximized: false }),
+  windowState: () => ({ fullscreen: fullscreenActive, maximized: false, minimized: false, hidden: hiddenActive }),
   progress: () => ({ deckId: '', stage: 'probe', ratio: 0, message: '' }),
   openProgress: () => ({ deckId: '', path: '', stage: 'transfer', ratio: null, message: '' }),
   externalOpen: () => noop
