@@ -258,3 +258,23 @@ fn install_font_pack_blocking(app: &AppHandle, id: &str) -> Result<FontPackInfo,
         path: Some(target.to_string_lossy().to_string()),
     })
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn font_manifest_is_pinned_and_ships_full_ofl() {
+        assert_eq!(PACKS.len(), 2);
+        for pack in PACKS {
+            assert!(pack.url.contains("/google/fonts/"), "{}", pack.url);
+            assert!(pack.url.contains("/raw.githubusercontent.com/"), "{}", pack.url);
+            assert!(!pack.url.contains("/main/"), "main must not be used: {}", pack.url);
+            assert_eq!(pack.sha256.len(), 64);
+            assert!(pack.sha256.chars().all(|c| c.is_ascii_hexdigit()));
+            assert!(pack.license_text.contains("SIL Open Font License"), "{}", pack.id);
+            assert!(pack.license_text.len() > 3000, "{} license is truncated", pack.id);
+            assert!(pack.license_file.ends_with("OFL.txt"));
+        }
+    }
+}
