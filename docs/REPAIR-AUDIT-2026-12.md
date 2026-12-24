@@ -222,7 +222,7 @@ CI 证据（package windows 日志）：
 
 ## v2.7.22 排版与交互修复
 
-- 百分比行距：上游 lineSpacingValue 把明确的 150% 再乘默认单行系数 1.15 变 1.725；改为按声明值直接输出 1.5。table-layout 的行距补偿同步迁移，旧 1.15 折算不再适用。
+- 百分比行距：上游 lineSpacingValue 把明确的 150% 再乘默认单行系数 1.15 变 1.725；v2.7.22 曾改为直接输出 1.5，后因答案文本框偏移（题干行盒上移、答案框未动）撤回，恢复 1.725；table-layout 行距补偿也恢复旧折算。
 - 混合字体行盒：一个段落在 宋体 与 Times New Roman 间混排时，Chrome 取最高 ascent / 最深 descent 使行盒超过 line-height（51pt 行距变成 79px）。给 [data-rpv-text-paragraph] > span[data-rpv-source-text] 加 vertical-align: top 后恢复 68px。此改动同时让 66 页的换行回到 WPS 一致（3 行）。
 - 结果（Browserless 真实应用实测）：48 页 4 行，与 WPS 一致，答案落在填空；64 页 7 行行距 68px，底部 496 < 图片顶 500，遮字消失；66 页 3 行与 WPS 一致。
 - 保存成功提示：新增 useTimedNotice，预览/单列阅读保存成功 3 秒后自动消失（Playback toast 1600→3000）。错误/首次启动通知仍手动关闭。

@@ -205,28 +205,23 @@ describe('4. line spacing is reduced to what the stated row height allows', () =
   const ROW = [1280160]
   const COLS = [3799542, 1793314, 1793314, 1793314, 1793314]
 
-  it('leaves a 150% heading alone: after the line-height fix it fits the 134px row', () => {
+  it('reduces the multiplier until two lines fit the 134px header row', () => {
     // The header text sits in column 1 of the real table; column 0 is a 399px spacer
     // that holds a single space, so putting the heading there would need one line and
     // prove nothing.
+    // Column 1 is 188px, so the cell sits at index 1 of a two-column table.
     const table = { type: 'table', id: '3', rows: [[{ paragraphs: [] }, headerCell()]] }
-    expect(tightenRowSpacing(table, ROW, [3799542, 1793314])).toBe(0)
-    expect(table.rows[0][1].paragraphs[0].lineSpacing).toEqual({ value: 1.5, unit: 'percent' })
-  })
-
-  it('still tightens a 200% heading to what the row allows', () => {
-    const cell = headerCell()
-    cell.paragraphs[0].lineSpacing = { value: 2, unit: 'percent' }
-    const table = { type: 'table', id: '3', rows: [[{ paragraphs: [] }, cell]] }
     const changed = tightenRowSpacing(table, ROW, [3799542, 1793314])
     expect(changed).toBe(1)
     // Nine CJK characters in a 174px text box need two lines. The row is 134.4px, of
     // which the text may claim 92% — 123.65px — leaving headroom for a font whose real
     // metrics run taller than the library's 1.15em line box. Two lines of 37.33px text
-    // fit that at 1.656.
+    // fit that at 1.656, so the cell drops from the 1.725 the library applied on top of
+    // the deck's 150% to 1.656.
     const stored = table.rows[0][1].paragraphs[0].lineSpacing.value
-    expect(stored).toBeCloseTo(1.656, 3)
-    expect(stored).toBeGreaterThan(1.5)
+    expect(stored * 1.15).toBeCloseTo(1.656, 3)
+    // Still a comfortable line height: this is a nudge, not a collapse.
+    expect(stored * 1.15).toBeGreaterThan(1.5)
   })
 
   it('counts each paragraph as its own line, the way the cell draws them', () => {
@@ -236,8 +231,8 @@ describe('4. line spacing is reduced to what the stated row height allows', () =
     const twoParagraphs = () => ({
       textInsets: { top: 0, right: 0, bottom: 0, left: 0 },
       paragraphs: [
-        { lineSpacing: { value: 2, unit: 'percent' }, runs: [{ text: '第一次有丝', fontSizePt: 28 }] },
-        { lineSpacing: { value: 2, unit: 'percent' }, runs: [{ text: '分裂中期', fontSizePt: 28 }] }
+        { lineSpacing: { value: 1.5, unit: 'percent' }, runs: [{ text: '第一次有丝', fontSizePt: 28 }] },
+        { lineSpacing: { value: 1.5, unit: 'percent' }, runs: [{ text: '分裂中期', fontSizePt: 28 }] }
       ]
     })
     const table = { type: 'table', id: '3', rows: [[twoParagraphs()]] }
@@ -247,7 +242,7 @@ describe('4. line spacing is reduced to what the stated row height allows', () =
     // one line and the cell is two — unless the borders are ignored, which is what made
     // the real header wrap.
     const stored = table.rows[0][0].paragraphs[0].lineSpacing.value
-    expect(stored).toBeLessThan(1.725)
+    expect(stored * 1.15).toBeLessThan(1.725)
   })
 
   it('treats a wrapped paragraph as more than one line', () => {
@@ -256,13 +251,13 @@ describe('4. line spacing is reduced to what the stated row height allows', () =
     const wrapped = {
       textInsets: { top: 0, right: 0, bottom: 0, left: 0 },
       paragraphs: [
-        { lineSpacing: { value: 2, unit: 'percent' }, runs: [{ text: '第一次有丝分裂', fontSizePt: 28 }] }
+        { lineSpacing: { value: 1.5, unit: 'percent' }, runs: [{ text: '第一次有丝分裂', fontSizePt: 28 }] }
       ]
     }
     // Index 1 is the 188px header column; index 0 is the wide spacer cell.
     const table = { type: 'table', id: '3', rows: [[{ paragraphs: [] }, wrapped]] }
     expect(tightenRowSpacing(table, ROW, [3799542, 1793314])).toBe(1)
-    expect(table.rows[0][1].paragraphs[0].lineSpacing.value).toBeLessThan(1.725)
+    expect(table.rows[0][1].paragraphs[0].lineSpacing.value * 1.15).toBeLessThan(1.725)
   })
 
   it('never leaves the text smaller than one natural line', () => {
@@ -427,8 +422,7 @@ describe('7. the real courseware, slide 35', () => {
     expect(heading?.borders?.bottom).toBeDefined()
     expect(heading?.paragraphs.some((p) => p.runs.some((run) => run.text.includes('第一次')))).toBe(true)
     const spacing = heading?.paragraphs[0].lineSpacing
-    // After the line-height fix 150% is directly 1.5 and fits the row: no tightening.
-    expect(typeof spacing === 'object' ? spacing.value : spacing).toBe(1.5)
+    expect(typeof spacing === 'object' ? spacing.value : spacing).toBeLessThan(1.5)
     expect(table?.rowHeights?.[0]).toBe(1280160)
   }, 120_000)
 })

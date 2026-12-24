@@ -236,10 +236,11 @@ export interface TableRepair {
 const EMU_PER_PX = 914400 / 96
 
 /**
- * The library's default single-line factor for a paragraph with no stated line spacing.
+ * PowerPoint's own single-line factor, which the library also uses.
  *
- * An explicit percentage now maps straight to a CSS line-height; this value is only the
- * default a paragraph gets when the deck states no spacing.
+ * Kept in step with the renderer: it multiplies a paragraph's line spacing by this to get
+ * a CSS line-height, so any fit calculation has to use the same number or it will disagree
+ * with what actually gets drawn.
  */
 const SINGLE_LINE_HEIGHT = 1.15
 
@@ -312,9 +313,7 @@ function requestedLineHeight(cell: TableCellLike): number {
   for (const paragraph of cell.paragraphs ?? []) {
     const spacing = paragraph.lineSpacing as { value?: number; unit?: string } | undefined
     if (!spacing || spacing.unit !== 'percent' || typeof spacing.value !== 'number') continue
-    // The renderer now sets a percentage line-height to the value the deck stated
-    // (150% -> 1.5); the old code multiplied it by the default single-line factor again.
-    const height = spacing.value
+    const height = spacing.value * SINGLE_LINE_HEIGHT
     if (height > best) best = height
   }
   return best
@@ -348,14 +347,15 @@ function estimatedLines(text: string, fontPx: number, columnPx: number): number 
  *
  * The library lays a fixed-height row out as an absolutely positioned text box with its
  * padding zeroed, so the line-height is the only thing between the text and the row's
- * edge. A 28pt heading at 150% spacing in this deck needs 2 lines * 28pt * 1.5.
- * The line-height fix made a stated percentage mean exactly what the deck says (150% ->
- * 1.5), so this fits without tightening; a larger spacing (e.g. 200%) is still reduced
- * to what the row allows.
+ * edge. A 28pt heading at 150% spacing in this deck needs 2 lines * 28pt * 1.5 * 1.15,
+ * which is 128.8px of a 134.4px row: 5.6px of margin against a text box that has no
+ * padding to absorb a measurement difference.
  *
  * PowerPoint's own two lines at 150% measure exactly 134.4px — the row height is the
  * text height, with nothing to spare. That is why the fix cannot be "make the text
- * smaller": the deck already sized it to the row.
+ * smaller": the deck already sized it to the row. What can move is the multiplier the
+ * library applies on top, which is 1.5 * 1.15 = 1.725 rather than the 1.5 PowerPoint
+ * means.
  *
  * So the multiplier is reduced until the required number of lines fits, never below one
  * line at the natural height. Row height and text insets are both left exactly as stated:
@@ -429,9 +429,9 @@ export function tightenRowSpacing(
       for (const paragraph of cell.paragraphs ?? []) {
         const spacing = paragraph.lineSpacing as { value?: number; unit?: string } | undefined
         if (!spacing || spacing.unit !== 'percent' || typeof spacing.value !== 'number') continue
-        if (spacing.value <= MAX_LINE_HEIGHT) continue
-        // Stored as the multiplier PowerPoint means; the renderer uses it directly now.
-        paragraph.lineSpacing = { value: target, unit: 'percent' }
+        if (spacing.value * SINGLE_LINE_HEIGHT <= MAX_LINE_HEIGHT) continue
+        // Stored as the multiplier PowerPoint means, without the library's own factor.
+        paragraph.lineSpacing = { value: target / SINGLE_LINE_HEIGHT, unit: 'percent' }
       }
       changed++
     })
