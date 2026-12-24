@@ -20,8 +20,8 @@ import {
   useDocxPagination
 } from '@extend-ai/react-docx'
 import { useAppStore } from '../store'
-import { notePageCount, type PreparedDocx } from '../lib/docx/registry'
-import { useDocx } from '../lib/docx/use-docx'
+import { notePageCount, requestFullDocx, type PreparedDocx } from '../lib/docx/registry'
+import { useDocx, useDocxFullState } from '../lib/docx/use-docx'
 import '../styles/docx.css'
 
 interface PageBox {
@@ -56,11 +56,15 @@ function useDocxTabMetrics(deckId: string, prepared: PreparedDocx | null): void 
   useEffect(() => {
     if (!prepared) return
     const count = prepared.pages.length
+    const complex = prepared.document.hasComplexObjects
     const state = useAppStore.getState()
     const targets = state.tabs.filter((tab) => tab.deckId === deckId)
     if (targets.length === 0) return
     const stale = targets.some(
-      (tab) => tab.pageCount !== count || !samePageSizes(tab.pageSizes, prepared.pageSizes)
+      (tab) =>
+        tab.pageCount !== count ||
+        tab.hasComplexObjects !== complex ||
+        !samePageSizes(tab.pageSizes, prepared.pageSizes)
     )
     if (!stale) return
     useAppStore.setState((current) => ({
@@ -70,6 +74,7 @@ function useDocxTabMetrics(deckId: string, prepared: PreparedDocx | null): void 
               ...tab,
               pageCount: count,
               pageSizes: prepared.pageSizes,
+              hasComplexObjects: complex,
               currentPage: Math.min(tab.currentPage, Math.max(0, count - 1))
             }
           : tab
@@ -107,10 +112,17 @@ function DocxSinglePage({
 }: SinglePageProps) {
   const editor = useDocxEditor({ document: prepared.parsed })
   useDocxTabMetrics(deckId, prepared)
+  const fullState = useDocxFullState(deckId, prepared.preview === true)
+
+  // Single-page and playback surfaces have no reader control to ask for the rest of
+  // the document, so they adopt it as soon as the complete parse is ready.
+  useEffect(() => {
+    if (prepared.preview && fullState.pending) requestFullDocx(deckId)
+  }, [deckId, prepared.preview, fullState.pending])
 
   const handlePageCount = useCallback(
     (count: number) => {
-      notePageCount(deckId, count)
+      notePageCount(deckId, count, prepared.revision)
     },
     [deckId]
   )
@@ -301,6 +313,7 @@ export function DocxReader({
   }
   return (
     <DocxReaderSurface
+      key={prepared.revision}
       deckId={deckId}
       prepared={prepared}
       initialPage={initialPage}
@@ -336,10 +349,30 @@ function DocxReaderSurface({
   const lastReported = useRef(initialPage)
   const visibleRef = useRef(onVisiblePage)
   useDocxTabMetrics(deckId, prepared)
+  const fullState = useDocxFullState(deckId, prepared.preview === true)
+  const [loadingFull, setLoadingFull] = useState(false)
+  const previewCount = prepared.pages.length
 
   useEffect(() => {
     visibleRef.current = onVisiblePage
   }, [onVisiblePage])
+
+  // Reaching the end of the preview is the natural request for the rest of the
+  // document. Wait for the viewer's real count first: the initial placeholder is one
+  // page, and acting on that would immediately replace the preview.
+  useEffect(() => {
+    if (!prepared.preview || !prepared.settled || previewCount <= 1) return
+    if (initialPage < previewCount - 1) return
+    setLoadingFull(true)
+    requestFullDocx(deckId)
+  }, [deckId, prepared.preview, prepared.settled, previewCount, initialPage])
+
+  const loadFull = (): void => {
+    if (!prepared.preview) return
+    setLoadingFull(true)
+    // Let the "loading" state paint before the complete viewer remounts and paginates.
+    window.setTimeout(() => requestFullDocx(deckId), 60)
+  }
 
   const scrollToPage = useCallback(
     (pageIndex: number): void => {
@@ -512,9 +545,33 @@ function DocxReaderSurface({
       className="docx-reader"
       data-testid="docx-reader"
       data-ready="true"
+      data-preview={prepared.preview ? 'true' : undefined}
       data-wheel-mode={wheelMode}
       ref={setScrollElement}
     >
+      {prepared.preview ? (
+        <div className="docx-preview-note" role="status" data-testid="docx-preview-note">
+          <span>
+            {fullState.requested || loadingFull
+              ? '正在加载完整文档…'
+              : fullState.pending
+                ? '已先显示前 ' + previewCount + ' 页，完整文档已就绪'
+                : previewCount > 1
+                  ? '已先显示前 ' + previewCount + ' 页预览，正在解析完整文档…'
+                  : '已先显示文档开头，正在解析完整文档…'}
+          </span>
+          {fullState.pending && !fullState.requested && !loadingFull ? (
+            <button
+              type="button"
+              className="docx-preview-action"
+              data-testid="docx-preview-load-full"
+              onClick={loadFull}
+            >
+              加载完整文档
+            </button>
+          ) : null}
+        </div>
+      ) : null}
       <DocxEditorViewer
         editor={editor}
         className="docx-reader-viewer"
@@ -537,7 +594,7 @@ function DocxReaderSurface({
             正在排版分页…（可先阅读，页码稍后校正）
           </div>
         }
-        onPageCountChange={(count) => notePageCount(deckId, count)}
+        onPageCountChange={(count) => notePageCount(deckId, count, prepared.revision)}
       />
       <div className="sc-zoom-box" ref={zoomBoxRef}>
         {zoomMenuOpen ? (

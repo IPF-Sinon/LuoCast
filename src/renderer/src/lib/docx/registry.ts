@@ -31,6 +31,7 @@ import type {
   DocxThumbnailRenderer,
   ParsedDocxDocument
 } from '@extend-ai/react-docx'
+import { makeDocxPreview } from './partial'
 
 /** The one thing this module needs from the shell. */
 export interface DocxSource {
@@ -76,6 +77,8 @@ export interface PreparedDocx {
   pages: DocxPageSlice[]
   /** Paper box per page, in CSS pixels, in document order. */
   pageSizes: Array<{ width: number; height: number }>
+  /** True while this is the early first-blocks preview, not the complete document. */
+  preview?: boolean
   /**
    * True once the live viewer has reported a page count at least once.
    *
@@ -124,6 +127,10 @@ export interface DocxThumbnailOptions {
 const parsedWork = new Map<string, Promise<ParsedDocxDocument | null>>()
 const prepareWork = new Map<string, Promise<PreparedDocx | null>>()
 const ready = new Map<string, PreparedDocx>()
+/** The complete document, held back until the first-pages preview has been shown. */
+const pendingFull = new Map<string, PreparedDocx>()
+/** Set when the reader has asked to leave the preview (end reached or button). */
+const fullRequested = new Set<string>()
 const listeners = new Map<string, Set<() => void>>()
 const parseStats = new Map<
   string,
@@ -177,13 +184,14 @@ async function readDeckBytes(api: DocxSource, deckId: string): Promise<Uint8Arra
  */
 export function parseDocx(
   deckId: string,
-  api: DocxSource
+  api: DocxSource,
+  prefetched?: Uint8Array | null
 ): Promise<ParsedDocxDocument | null> {
   const cached = parsedWork.get(deckId)
   if (cached) return cached
   const work = (async () => {
     const startedAt = nowMs()
-    const bytes = await readDeckBytes(api, deckId)
+    const bytes = prefetched === undefined ? await readDeckBytes(api, deckId) : prefetched
     if (!bytes) {
       parseStats.set(deckId, { parseMs: nowMs() - startedAt, source: 'none', bytes: 0 })
       return null
@@ -269,6 +277,35 @@ export function preparedDocx(deckId: string): PreparedDocx | null {
   return ready.get(deckId) ?? null
 }
 
+/** The complete document waiting for the preview to finish being read, if any. */
+export function pendingFullDocx(deckId: string): PreparedDocx | null {
+  return pendingFull.get(deckId) ?? null
+}
+
+/** Whether the reader has already asked for the complete document. */
+export function isFullDocxRequested(deckId: string): boolean {
+  return fullRequested.has(deckId)
+}
+
+/**
+ * Leave the first-pages preview and adopt the complete document.
+ *
+ * Called when the reader reaches the end of the preview or presses the load button.
+ * If the complete parse is still running the request is remembered and the document
+ * is adopted as soon as it arrives.
+ */
+export function requestFullDocx(deckId: string): void {
+  if (!ready.get(deckId)?.preview) return
+  fullRequested.add(deckId)
+  const pending = pendingFull.get(deckId)
+  if (pending) {
+    pendingFull.delete(deckId)
+    fullRequested.delete(deckId)
+    ready.set(deckId, pending)
+  }
+  notify(deckId)
+}
+
 /**
  * Prepare the document once per deck, reusing whatever has already been done.
  *
@@ -291,24 +328,54 @@ export function prepareDocx(
   if (cached) return cached
   const startedAt = nowMs()
   onStage?.('parse')
-  const work = parseDocx(deckId, api)
-    .then(async (parsed) => {
+  const work = (async (): Promise<PreparedDocx | null> => {
+    const bytes = await readDeckBytes(api, deckId)
+    if (!bytes) {
+      parseStats.set(deckId, { parseMs: nowMs() - startedAt, source: 'none', bytes: 0 })
+      perfSamples.set(deckId, {
+        deckId,
+        parseMs: 0,
+        layoutMs: 0,
+        totalMs: nowMs() - startedAt,
+        source: 'none',
+        bytes: 0,
+        pages: 0
+      })
+      return null
+    }
+    // Parse a prefix package first. The upstream parser has no page-range API, so a
+    // smaller valid OOXML package is the only way to get the first pages on screen
+    // without waiting for the complete document's parse and pagination.
+    let hasPreview = false
+    try {
+      const partialBytes = makeDocxPreview(bytes)
+      if (partialBytes) {
+        const partial = await parseDocxForViewer(partialBytes, { useWorker: true })
+        if (partial) {
+          ready.set(deckId, describe(deckId, partial, true))
+          hasPreview = true
+          notify(deckId)
+          await yieldToPaint()
+        }
+      }
+    } catch {
+      // A failed preview must not stop the complete document from loading.
+    }
+    const fullParse = parseDocx(deckId, api, bytes)
+    try {
+      const parsed = await fullParse
       if (!parsed) {
-        const stats = parseStats.get(deckId)
         perfSamples.set(deckId, {
           deckId,
-          parseMs: stats?.parseMs ?? 0,
+          parseMs: parseStats.get(deckId)?.parseMs ?? 0,
           layoutMs: 0,
           totalMs: nowMs() - startedAt,
-          source: stats?.source ?? 'none',
-          bytes: stats?.bytes ?? 0,
+          source: parseStats.get(deckId)?.source ?? 'none',
+          bytes: bytes.byteLength,
           pages: 0
         })
         return null
       }
-      // Pagination is one long synchronous pass on the main thread. Let the frame paint
-      // first, so the window shows what it is doing instead of a frozen blank page while
-      // it runs — the same wait, but explained.
       onStage?.('layout')
       await yieldToPaint()
       const layoutStartedAt = nowMs()
@@ -324,16 +391,25 @@ export function prepareDocx(
         bytes: stats?.bytes ?? 0,
         pages: prepared.pages.length
       })
-      return prepared
-    })
-    .then((prepared) => {
-      if (prepared) {
-        ready.set(deckId, prepared)
+      // Keep the preview on screen while it is being read. Swapping in the complete
+      // document immediately remounts the viewer with every page, and on a long
+      // vocabulary book that pagination pass is exactly the freeze the preview is
+      // meant to avoid. The full document is held here until the reader reaches the
+      // end of the preview or presses the load button.
+      if (hasPreview && !fullRequested.has(deckId)) {
+        pendingFull.set(deckId, prepared)
         notify(deckId)
+        return ready.get(deckId) ?? prepared
       }
+      pendingFull.delete(deckId)
+      fullRequested.delete(deckId)
+      ready.set(deckId, prepared)
+      notify(deckId)
       return prepared
-    })
-    .catch(() => null)
+    } catch {
+      return null
+    }
+  })()
   prepareWork.set(deckId, work)
   return work
 }
@@ -343,6 +419,8 @@ export function forgetDocx(deckId: string): void {
   parsedWork.delete(deckId)
   prepareWork.delete(deckId)
   ready.delete(deckId)
+  pendingFull.delete(deckId)
+  fullRequested.delete(deckId)
   parseStats.delete(deckId)
   perfSamples.delete(deckId)
   disposeDocxThumbs(deckId)
@@ -376,9 +454,12 @@ export function subscribeDocx(deckId: string, listener: () => void): () => void 
  * use that number, not the estimate: a document that reports 315 pages before the
  * final layout has settled would leave the reader unable to reach its end.
  */
-export function notePageCount(deckId: string, pageCount: number): void {
+export function notePageCount(deckId: string, pageCount: number, revision?: number): void {
   const current = ready.get(deckId)
   if (!current) return
+  // A preview viewer can finish paginating after the complete document has replaced it;
+  // its stale count must not overwrite the real document's page count.
+  if (revision !== undefined && current.revision !== revision) return
   const count = Math.max(1, Math.floor(pageCount))
   const firstSettle = !current.settled
   // The same count is not a change, so it must not trigger a render storm. The one
@@ -406,7 +487,7 @@ export function docxPerf(deckId: string): DocxPerf | null {
 }
 
 /** Build the prepared view from a parsed document. */
-function describe(deckId: string, parsed: ParsedDocxDocument): PreparedDocx {
+function describe(deckId: string, parsed: ParsedDocxDocument, preview = false): PreparedDocx {
   const model: DocModel = parsed.model
   const layout = safeLayout(model)
   // One page to start with, not a full pagination pass.
@@ -432,6 +513,7 @@ function describe(deckId: string, parsed: ParsedDocxDocument): PreparedDocx {
     },
     pages: Array.from({ length: pageCount }, (_, index) => ({ index })),
     pageSizes,
+    preview,
     settled: false
   }
 }

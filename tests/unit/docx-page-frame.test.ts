@@ -36,11 +36,13 @@ vi.mock('@extend-ai/react-docx', () => ({
 }))
 
 vi.mock('../../src/renderer/src/lib/docx/use-docx', () => ({
-  useDocx: () => fakePrepared
+  useDocx: () => fakePrepared,
+  useDocxFullState: () => ({ pending: null, requested: false })
 }))
 
 vi.mock('../../src/renderer/src/lib/docx/registry', () => ({
-  notePageCount: vi.fn()
+  notePageCount: vi.fn(),
+  requestFullDocx: vi.fn()
 }))
 
 import {

@@ -48,6 +48,8 @@
     "tests/unit/thumb-rail-hooks.test.ts",
     "tests/unit/sheet-grid.test.ts",
     "tests/unit/docx-page-frame.test.ts",
+    "tests/unit/docx-partial.test.ts",
+    "tests/unit/docx-progressive.test.ts",
     "tests/unit/home-layout.test.ts",
     "tests/unit/reader-backdrop.test.ts",
     "tests/unit/fab-arc.test.ts",

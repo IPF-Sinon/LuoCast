@@ -9,7 +9,14 @@
 
 import { useEffect, useState } from 'react'
 import { platform } from '../../platform/api'
-import { preparedDocx, prepareDocx, subscribeDocx, type PreparedDocx } from './registry'
+import {
+  isFullDocxRequested,
+  pendingFullDocx,
+  preparedDocx,
+  prepareDocx,
+  subscribeDocx,
+  type PreparedDocx
+} from './registry'
 
 /**
  * The prepared document for a deck, or null while it is still being prepared.
@@ -34,7 +41,7 @@ export function useDocx(deckId: string, enabled: boolean): PreparedDocx | null {
     const unsubscribe = subscribeDocx(deckId, () => {
       if (!cancelled) setPrepared(preparedDocx(deckId))
     })
-    if (!already) {
+    if (!already || already.preview) {
       void prepareDocx(deckId, platform()).then((value) => {
         if (!cancelled) setPrepared(value)
       })
@@ -46,4 +53,38 @@ export function useDocx(deckId: string, enabled: boolean): PreparedDocx | null {
   }, [deckId, enabled])
 
   return prepared
+}
+
+/**
+ * State of the complete document while the first-pages preview is on screen.
+ *
+ * The complete document is parsed in the background but deliberately not swapped
+ * in until the reader reaches the end of the preview or asks for it: replacing the
+ * viewer with every page is a long main-thread pagination pass.
+ */
+export function useDocxFullState(
+  deckId: string,
+  enabled: boolean
+): { pending: PreparedDocx | null; requested: boolean } {
+  const [state, setState] = useState<{ pending: PreparedDocx | null; requested: boolean }>(() => ({
+    pending: enabled && deckId ? pendingFullDocx(deckId) : null,
+    requested: enabled && deckId ? isFullDocxRequested(deckId) : false
+  }))
+
+  useEffect(() => {
+    if (!enabled || !deckId) {
+      setState({ pending: null, requested: false })
+      return
+    }
+    const read = (): void => {
+      setState({
+        pending: pendingFullDocx(deckId),
+        requested: isFullDocxRequested(deckId)
+      })
+    }
+    read()
+    return subscribeDocx(deckId, read)
+  }, [deckId, enabled])
+
+  return state
 }

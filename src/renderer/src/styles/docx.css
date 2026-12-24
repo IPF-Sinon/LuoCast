@@ -111,3 +111,43 @@
 }
 
 
+
+.docx-preview-note {
+  position: sticky;
+  top: 8px;
+  z-index: 6;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: max-content;
+  max-width: calc(100% - 24px);
+  margin: 8px auto 0;
+  padding: 5px 13px;
+  border: 1px solid color-mix(in srgb, var(--accent, #66ccff) 40%, var(--line, #d5dce5));
+  border-radius: 999px;
+  background: var(--bg-panel, #fff);
+  color: var(--text-muted, #667085);
+  font-size: 12px;
+  box-shadow: 0 4px 12px rgba(17, 24, 39, 0.08);
+}
+
+.docx-preview-action {
+  border: 0;
+  border-radius: 999px;
+  padding: 3px 10px;
+  background: var(--accent, #2563eb);
+  color: #fff;
+  font: inherit;
+  font-weight: 600;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.docx-preview-action:hover {
+  filter: brightness(1.06);
+}
+
+.docx-preview-action:focus-visible {
+  outline: 2px solid color-mix(in srgb, var(--accent, #2563eb) 55%, #fff);
+  outline-offset: 2px;
+}
