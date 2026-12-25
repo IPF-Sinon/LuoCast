@@ -1,5 +1,5 @@
 diff --git a/dist/index.js b/dist/index.js
-index 9b32596a8efdb40eb89bc0c28295dd85ed026dc8..4296ef30629231d4768e29225dfa21c9344ff2a1 100644
+index 9b32596..56718ef 100644
 --- a/dist/index.js
 +++ b/dist/index.js
 @@ -3841,6 +3841,13 @@ function applyText(container, paragraphs, options = {}) {
@@ -29,7 +29,7 @@ index 9b32596a8efdb40eb89bc0c28295dd85ed026dc8..4296ef30629231d4768e29225dfa21c9
      container.append(line);
    }
  }
-@@ -4818,12 +4831,26 @@ var NormalizedPresentationViewer = class {
+@@ -4818,12 +4831,28 @@ var NormalizedPresentationViewer = class {
        const shapeAutofit = node.autofit?.mode === "shape";
        const verticalText = Boolean(node.verticalText && node.verticalText.toLowerCase() !== "horz");
        const growsToFitText = shapeAutofit && !verticalText && !node.textTransform;
@@ -37,7 +37,8 @@ index 9b32596a8efdb40eb89bc0c28295dd85ed026dc8..4296ef30629231d4768e29225dfa21c9
 +      const slideCoordinate = coordinate.scaleX === void 0 && coordinate.scaleY === void 0 && coordinate.x === 0 && coordinate.y === 0 && coordinate.width === this.presentation.size.widthEmu && coordinate.height === this.presentation.size.heightEmu;
 +      const authoredWidth = node.transform.width;
 +      const remainingWidth = coordinate.x + coordinate.width - node.transform.x;
-+      const canBoundAutoFitWidth = slideCoordinate && Math.abs(node.transform.rotation ?? 0) < 0.001 && remainingWidth >= authoredWidth;
++      const canBoundAutoFitWidth = slideCoordinate && Math.abs(node.transform.rotation ?? 0) < 0.001;
++      const fitWidthCeiling = Math.min(remainingWidth, authoredWidth * 1.06);
        if (growsToFitText) {
          const minimumHeight = element.style.height;
 +        const minimumWidth = element.style.width;
@@ -46,17 +47,18 @@ index 9b32596a8efdb40eb89bc0c28295dd85ed026dc8..4296ef30629231d4768e29225dfa21c9
          element.style.display = "flex";
          element.style.flexDirection = "column";
 +        if (growsToFitWidth) {
-+          // spAutoFit expands both dimensions. Keep the authored width as a lower bound.
-+          // Only cap direct, unrotated slide children when the authored box already fits;
-+          // nested groups are not clipping containers and a local cap would wrap too early.
++          // spAutoFit stores the box PowerPoint already fitted, so the authored width is the
++          // reference. Chrome font metrics differ from PowerPoint by a few percent and can
++          // wrap a line early, so allow that much correction - never let a narrow frame
++          // widen into its neighbours (evo p27 note box grew 40% -> 97% and covered the table).
 +          element.style.width = "max-content";
 +          element.style.minWidth = minimumWidth;
-+          if (canBoundAutoFitWidth) element.style.maxWidth = (remainingWidth / coordinate.width * 100) + "%";
++          if (canBoundAutoFitWidth) element.style.maxWidth = (fitWidthCeiling / coordinate.width * 100) + "%";
 +        }
        }
        const horizontalOverflow = shapeAutofit || allowsTextOverflow(node.horizontalOverflow) ? "visible" : "clip";
        const verticalOverflow = shapeAutofit || allowsTextOverflow(node.verticalOverflow) ? "visible" : "clip";
-@@ -4834,7 +4861,8 @@ var NormalizedPresentationViewer = class {
+@@ -4834,7 +4863,8 @@ var NormalizedPresentationViewer = class {
          textBody.dataset.rpvTextBody = "";
          textBody.style.position = growsToFitText ? "relative" : "absolute";
          if (!growsToFitText) textBody.style.inset = "0";
@@ -66,7 +68,7 @@ index 9b32596a8efdb40eb89bc0c28295dd85ed026dc8..4296ef30629231d4768e29225dfa21c9
          textBody.style.height = growsToFitText ? "auto" : "100%";
          if (growsToFitText) textBody.style.flex = "1 0 auto";
          textBody.style.boxSizing = "border-box";
-@@ -4846,6 +4874,10 @@ var NormalizedPresentationViewer = class {
+@@ -4846,6 +4876,10 @@ var NormalizedPresentationViewer = class {
          const textContent = document.createElement("div");
          textContent.dataset.rpvTextContent = "";
          textContent.style.minWidth = "0";

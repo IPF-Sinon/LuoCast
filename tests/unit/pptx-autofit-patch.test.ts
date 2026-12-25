@@ -3,12 +3,13 @@ import { resolve } from 'node:path'
 import { describe, expect, it } from 'vitest'
 
 /**
- * The patched renderer must make spAutoFit grow in both dimensions, as PowerPoint does.
+ * The patched renderer lets spAutoFit grow from the authored size, but only within a
+ * small font-metric tolerance: the authored box is what PowerPoint fitted when it saved
+ * the file, so a narrow frame must not widen into its neighbours (evo p27 note box grew
+ * 40% -> 97% and covered the table).
  *
  * This checks the installed renderer rather than just the patch file: a frozen clean
- * install must apply the patch before the suite runs. Width is bounded only for direct,
- * unrotated slide children; groups are not clipping containers, rotated shapes have a wider
- * visual extent than their unrotated box, and multicolumn text has a separate layout rule.
+ * install must apply the patch before the suite runs.
  */
 const renderer = readFileSync(
   resolve(__dirname, '../../node_modules/@extend-ai/react-pptx/dist/index.js'),
@@ -28,12 +29,15 @@ describe('react-pptx shape autofit patch', () => {
       'const slideCoordinate = coordinate.scaleX === void 0 && coordinate.scaleY === void 0 && coordinate.x === 0 && coordinate.y === 0 && coordinate.width === this.presentation.size.widthEmu && coordinate.height === this.presentation.size.heightEmu;'
     )
     expect(renderer).toContain(
-      'const canBoundAutoFitWidth = slideCoordinate && Math.abs(node.transform.rotation ?? 0) < 0.001 && remainingWidth >= authoredWidth;'
+      'const canBoundAutoFitWidth = slideCoordinate && Math.abs(node.transform.rotation ?? 0) < 0.001;'
+    )
+    expect(renderer).toContain(
+      'const fitWidthCeiling = Math.min(remainingWidth, authoredWidth * 1.06);'
     )
     // A group can have a child coordinate numerically identical to the slide's dimensions.
     // The renderer marks those child calls with scaleX/scaleY; they are not root coordinates.
     expect(renderer).toContain('coordinate.scaleX === void 0 && coordinate.scaleY === void 0')
-    expect(renderer).toContain('if (canBoundAutoFitWidth) element.style.maxWidth = (remainingWidth / coordinate.width * 100) + "%";')
+    expect(renderer).toContain('if (canBoundAutoFitWidth) element.style.maxWidth = (fitWidthCeiling / coordinate.width * 100) + "%";')
   })
 
   it('lets non-column text contribute its natural width', () => {
