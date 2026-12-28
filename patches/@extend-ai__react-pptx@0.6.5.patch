@@ -1,7 +1,16 @@
 diff --git a/dist/index.js b/dist/index.js
-index 9b32596..56718ef 100644
+index 9b32596..223ef91 100644
 --- a/dist/index.js
 +++ b/dist/index.js
+@@ -3289,7 +3289,7 @@ function resolveViewerZoom(level, viewportWidth, viewportHeight, contentWidth, c
+ var EMU_PER_CSS_PIXEL = 9525;
+ var DEFAULT_TEXT_HORIZONTAL_INSET_EMU = 91440;
+ var DEFAULT_TEXT_VERTICAL_INSET_EMU = 45720;
+-var POWERPOINT_SINGLE_LINE_HEIGHT = 1.15;
++var POWERPOINT_SINGLE_LINE_HEIGHT = 1.2;
+ var PresentationAssetCache = class {
+   references = 0;
+   objectUrls = /* @__PURE__ */ new Set();
 @@ -3841,6 +3841,13 @@ function applyText(container, paragraphs, options = {}) {
    const counters = /* @__PURE__ */ new Map();
    const wraps = !/^(?:none|nowrap)$/i.test(options.textWrap ?? "square");

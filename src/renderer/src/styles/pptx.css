@@ -176,7 +176,8 @@
  * assumes, so a heading that needs two lines sits flush against the row's edge and the
  * second line gets cut.
  *
- * table-layout.ts reduces the line spacing to buy headroom, which is the real fix. These
+ * table-row-height.ts grows rows to the height their content needs, which is what
+ * PowerPoint does; these
  * rules remove the last few pixels of avoidable pressure: the library rounds each line's
  * height independently, and a cell whose text is centred in a box with no padding gains
  * nothing from the row being a fraction taller than the text.

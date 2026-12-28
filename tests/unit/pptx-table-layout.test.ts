@@ -214,14 +214,13 @@ describe('4. line spacing is reduced to what the stated row height allows', () =
     const changed = tightenRowSpacing(table, ROW, [3799542, 1793314])
     expect(changed).toBe(1)
     // Nine CJK characters in a 174px text box need two lines. The row is 134.4px, of
-    // which the text may claim 92% — 123.65px — leaving headroom for a font whose real
-    // metrics run taller than the library's 1.15em line box. Two lines of 37.33px text
-    // fit that at 1.656, so the cell drops from the 1.725 the library applied on top of
-    // the deck's 150% to 1.656.
+    // which the text may claim 92% — 123.65px — leaving headroom for a CJK face whose
+    // metrics run taller than the 1.2em line box. Two lines of 37.33px text fit that at
+    // 1.656, so the cell drops from the 1.8 a 150% CJK line would need to 1.656.
     const stored = table.rows[0][1].paragraphs[0].lineSpacing.value
-    expect(stored * 1.15).toBeCloseTo(1.656, 3)
+    expect(stored * 1.2).toBeCloseTo(1.656, 3)
     // Still a comfortable line height: this is a nudge, not a collapse.
-    expect(stored * 1.15).toBeGreaterThan(1.5)
+    expect(stored * 1.2).toBeGreaterThan(1.5)
   })
 
   it('counts each paragraph as its own line, the way the cell draws them', () => {
@@ -242,7 +241,7 @@ describe('4. line spacing is reduced to what the stated row height allows', () =
     // one line and the cell is two — unless the borders are ignored, which is what made
     // the real header wrap.
     const stored = table.rows[0][0].paragraphs[0].lineSpacing.value
-    expect(stored * 1.15).toBeLessThan(1.725)
+    expect(stored * 1.2).toBeLessThan(1.8)
   })
 
   it('treats a wrapped paragraph as more than one line', () => {
@@ -257,7 +256,7 @@ describe('4. line spacing is reduced to what the stated row height allows', () =
     // Index 1 is the 188px header column; index 0 is the wide spacer cell.
     const table = { type: 'table', id: '3', rows: [[{ paragraphs: [] }, wrapped]] }
     expect(tightenRowSpacing(table, ROW, [3799542, 1793314])).toBe(1)
-    expect(table.rows[0][1].paragraphs[0].lineSpacing.value * 1.15).toBeLessThan(1.725)
+    expect(table.rows[0][1].paragraphs[0].lineSpacing.value * 1.2).toBeLessThan(1.8)
   })
 
   it('never leaves the text smaller than one natural line', () => {

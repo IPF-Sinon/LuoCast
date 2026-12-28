@@ -22,6 +22,8 @@ import type {
 import { evaluateStep } from '../lib/pptx/animations'
 import { adaptMedia, pauseMedia } from '../lib/pptx/media-adapter'
 import { syncOverlay } from '../lib/pptx/rpv-overlay'
+import { applyMathLineHeights } from '../lib/pptx/math-line-height'
+import { applyTableRowHeights } from '../lib/pptx/table-row-height'
 import type { HighlightScanner, HighlightRun } from '../lib/pptx/highlight-scan'
 import { ReactPptxViewer, type ParsedPresentation } from '@extend-ai/react-pptx'
 import {
@@ -203,6 +205,20 @@ export function PptxSlideView({
   const renderedSlide = useRef<{ index: number; element: HTMLElement } | null>(null)
   const stageRef = useRef<HTMLDivElement | null>(null)
   const [runHighlights, setRunHighlights] = useState<HighlightRun[]>([])
+  /**
+   * Tables whose rows must keep their stored height as a floor (PowerPoint grows them).
+   * The library renders the slide from the parsed document's nodes; the app's own slide
+   * model carries no elements on this path, so the row heights come from the same nodes.
+   */
+  const tableNodes = useMemo(() => {
+    const nodes = presentation?.document?.slides?.[slide.index]?.nodes ?? []
+    return nodes
+      .filter((node) => node.type === 'table' && Array.isArray((node as { rowHeights?: number[] }).rowHeights))
+      .map((node) => ({
+        id: node.id,
+        rowHeights: (node as { rowHeights: number[] }).rowHeights
+      }))
+  }, [presentation, slide.index])
 
   /**
    * The zoom to draw at, computed from the box this view was given.
@@ -917,6 +933,11 @@ export function PptxSlideView({
             // runs when this component re-renders, and for a slide with no highlights that
             // can be seconds after the paint that mattered.
             element.style.visibility = ''
+            // PowerPoint sizes a line that carries a stacked fraction from the formula's
+            // own height; Chromium keeps the paragraph's line height and lets it overflow.
+            // Restore the taller line before the overlay measures anything on the slide.
+            applyMathLineHeights(element, slide.size.width)
+            applyTableRowHeights(element, tableNodes, slide.size.width)
             applyOverlay(element)
           } else if (onNavigateSlide) {
             element.style.visibility = 'hidden'

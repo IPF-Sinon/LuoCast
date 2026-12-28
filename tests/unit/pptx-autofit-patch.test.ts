@@ -48,11 +48,11 @@ describe('react-pptx shape autofit patch', () => {
     expect(renderer).toContain('textContent.style.maxWidth = "100%";')
   })
 
-  it('keeps the single-line factor on stated percentages (150% -> 1.725)', () => {
-    // A text box that states 100% must occupy the same single-line box PowerPoint gives it;
-    // an answer frame positioned for that box lands on its underline only with the factor.
-    // Removing the factor moved question lines up while answer frames stayed lower, which
-    // is the answer-offset regression seen on the chromosome courseware.
+  it('keeps the single-line factor on stated percentages (150% -> 1.8)', () => {
+    // PowerPoint's single line is 1.2em; a 150% line is 1.8em. The answer frames in the
+    // courseware step by 1.8em per line, so 1.15 (1.725em) and 1.33 (1.995em) both
+    // pushed the later answers off their blanks, in opposite directions.
+    expect(renderer).toContain('var POWERPOINT_SINGLE_LINE_HEIGHT = 1.2;')
     expect(renderer).toContain('return String(value.value * POWERPOINT_SINGLE_LINE_HEIGHT * (1 - reduction));')
     expect(renderer).toContain('return value >= 50 ? `${value * POWERPOINT_SINGLE_LINE_HEIGHT * (1 - reduction)}%` : `${value}pt`;')
   })

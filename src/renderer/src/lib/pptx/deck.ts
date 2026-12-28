@@ -23,7 +23,6 @@ import {
   applyTableFillReport,
   tableFillReport,
   tableFillReportFromDocument,
-  tightenRowSpacing,
   type TableCellLike
 } from './table-layout'
 import { descendants, parseXml, resolveAlternateContent } from './xml'
@@ -471,9 +470,6 @@ async function repairTables(slides: ParsedSlideLike[], bytes: Uint8Array): Promi
       const report = tables.get(id) ?? null
       if (!report || report.unfilled.length === 0) return
       applyTableFillReport(node, report)
-      // Line spacing is only touched for a table this pass already recognised as
-      // unstyled: a styled table's row heights account for its style's own spacing.
-      tightenRowSpacing(node, node.rowHeights, node.columnWidths)
     })
   }
 }

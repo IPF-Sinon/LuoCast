@@ -91,6 +91,8 @@
     "tests/unit/perf-regression.test.ts",
     "tests/unit/settings-draft.test.ts",
     "tests/unit/dialog-lock.test.ts",
-    "tests/unit/interaction-guards.test.ts"
+    "tests/unit/interaction-guards.test.ts",
+    "tests/unit/pptx-math-line-height.test.ts",
+    "tests/unit/pptx-table-row-height.test.ts"
   ]
 }

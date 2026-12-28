@@ -240,23 +240,25 @@ const EMU_PER_PX = 914400 / 96
  *
  * Kept in step with the renderer: it multiplies a paragraph's line spacing by this to get
  * a CSS line-height, so any fit calculation has to use the same number or it will disagree
- * with what actually gets drawn.
+ * with what actually gets drawn. A CJK face (宋体/黑体) draws a single 28pt line about
+ * 1.2em tall, not the 1.15em a Latin face uses; 1.15 left every later line short and
+ * pushed answer frames off their blanks (mut page 6, chr2 page 12). 1.33 overshot the
+ * other way and moved the early answers below their lines.
  */
-const SINGLE_LINE_HEIGHT = 1.15
+const SINGLE_LINE_HEIGHT = 1.2
 
 /** The largest line-height the tightening step will leave behind. */
-const MAX_LINE_HEIGHT = 1.15
+const MAX_LINE_HEIGHT = 1.2
 
 /**
  * How much of the stated row height the text is allowed to claim.
  *
- * A line box at 1.15em is the library's model of a line, but a real CJK face draws
- * glyphs above and below it, and the browser rounds each line's height independently.
- * On this deck's header row the difference is the whole problem: two 28pt lines at the
- * deck's 150% need 128.8px of a 134.4px row, leaving 5.6px, and the row is laid out with
- * its padding zeroed so nothing absorbs the shortfall. Holding text to 92% of the row
- * leaves 10.8px instead — enough that a font whose metrics run slightly tall does not
- * push the second line past the edge.
+ * A line box at 1.2em is the library's model of a CJK line, and the browser rounds each
+ * line's height independently. On this deck's header row the difference is the whole
+ * problem: two 28pt lines at the deck's 150% need exactly 134.4px of a 134.4px row, and the row is
+ * laid out with its padding zeroed so nothing absorbs the shortfall. Holding text to 92%
+ * of the row leaves headroom so a font whose metrics run slightly tall does not push the
+ * second line past the edge.
  */
 const ROW_FILL_TARGET = 0.92
 
@@ -347,15 +349,15 @@ function estimatedLines(text: string, fontPx: number, columnPx: number): number 
  *
  * The library lays a fixed-height row out as an absolutely positioned text box with its
  * padding zeroed, so the line-height is the only thing between the text and the row's
- * edge. A 28pt heading at 150% spacing in this deck needs 2 lines * 28pt * 1.5 * 1.15,
- * which is 128.8px of a 134.4px row: 5.6px of margin against a text box that has no
- * padding to absorb a measurement difference.
+ * edge. A 28pt heading at 150% spacing in this deck needs 2 lines * 28pt * 1.5 * 1.2,
+ * which is 134.4px of a 134.4px row: the fit calculation only tightens when a font's
+ * metrics make the text need more than the row states.
  *
- * PowerPoint's own two lines at 150% measure exactly 134.4px — the row height is the
- * text height, with nothing to spare. That is why the fix cannot be "make the text
- * smaller": the deck already sized it to the row. What can move is the multiplier the
- * library applies on top, which is 1.5 * 1.15 = 1.725 rather than the 1.5 PowerPoint
- * means.
+ * PowerPoint sizes the row for two lines, so the fix cannot be "make the text smaller":
+ * what can move is the multiplier the library applies on top. With a CJK face a 150%
+ * line is 1.5 * 1.2 = 1.8em, and a font whose metrics run taller can overflow this fixed
+ * row, so the fit calculation
+ * reduces it until the two lines fit.
  *
  * So the multiplier is reduced until the required number of lines fits, never below one
  * line at the natural height. Row height and text insets are both left exactly as stated:
@@ -388,7 +390,7 @@ export function tightenRowSpacing(
       const vertical =
         ((insets.top ?? 0) + (insets.bottom ?? 0)) / EMU_PER_PX
       // The height the text may claim, leaving the rest as headroom against a font whose
-      // real metrics run taller than the 1.15em line box the library assumes.
+      // real metrics run taller than the 1.2em CJK line box the library assumes.
       const available = (rowHeightPx - vertical) * ROW_FILL_TARGET
       if (available <= 0) return
 
