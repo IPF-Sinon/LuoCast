@@ -988,6 +988,22 @@ export function SettingsSheet({ open, embedded = false, onClose, onSaved }: Sett
           </div>
           <div className="sheet-row" data-section="general">
             <div>
+              <label htmlFor="two-finger-move">放映时双指拖动元素</label>
+              <p className="sheet-hint">默认开启；单指拖动会在底部提示，关闭后恢复单指拖动（鼠标与触控笔不受影响；开启缩放旋转时沿用单指操作）</p>
+            </div>
+            <div className="sheet-actions">
+              <input
+                id="two-finger-move"
+                type="checkbox"
+                data-testid="two-finger-move"
+                checked={settings?.twoFingerElementMove ?? true}
+                disabled={busy || !settings}
+                onChange={(e) => void patch({ twoFingerElementMove: e.target.checked })}
+              />
+            </div>
+          </div>
+          <div className="sheet-row" data-section="general">
+            <div>
               <label htmlFor="keep-move">结束放映后保留移动位置</label>
               <p className="sheet-hint">默认关闭；关闭则每场放映开始时元素回到上次保存的位置</p>
             </div>

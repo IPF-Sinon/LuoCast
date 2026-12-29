@@ -162,6 +162,8 @@ export default function PlaybackPage() {
   const [boardSampleVersion, setBoardSampleVersion] = useState(0)
   const [boardBackground, setBoardBackground] = useState<'paper' | 'blackboard'>('paper')
   const [toast, setToast] = useState('')
+  /** True when the current toast is the bottom gesture hint rather than a top notice. */
+  const [toastAtBottom, setToastAtBottom] = useState(false)
   const [penColor, setPenColor] = useState('#ef4444')
   // 2px reads as a pen on a projector; the old 5px default looked like a marker.
   const [penWidth, setPenWidth] = useState(2)
@@ -195,6 +197,7 @@ export default function PlaybackPage() {
         if (cancelled) return
         setMoveAllowed(settings.allowElementMove)
         setTransformAllowed(settings.allowElementTransform === true)
+        setTwoFingerMove(settings.twoFingerElementMove !== false)
       })
       .catch(() => undefined)
     return () => {
@@ -292,6 +295,13 @@ export default function PlaybackPage() {
   /** Whether the shape grips may appear in THIS show; seeded from the saved default. */
   const [transformAllowed, setTransformAllowed] = useState(false)
   /**
+   * Whether a touch drag needs two fingers in THIS show; seeded from the saved default.
+   *
+   * Default on, so the first run already uses the two-finger presentation gesture; the
+   * setting restores the old single-finger drag for anyone who prefers it.
+   */
+  const [twoFingerMove, setTwoFingerMove] = useState(true)
+  /**
    * Undo stacks for the whiteboard, one per sheet.
    *
    * Separate from historyRef because a board sheet and a slide are different surfaces: the
@@ -325,11 +335,17 @@ export default function PlaybackPage() {
   const pageCount = tab?.pageCount ?? 0
   const doc = tab?.pdfDoc ?? null
 
-  const showToast = useCallback((message: string): void => {
+  const showToast = useCallback((message: string, at: 'top' | 'bottom' = 'top'): void => {
     if (toastTimer.current) window.clearTimeout(toastTimer.current)
+    setToastAtBottom(at === 'bottom')
     setToast(message)
     toastTimer.current = window.setTimeout(() => setToast(''), 3000)
   }, [])
+  /** The bottom hint shown when a single finger tries to move an element in two-finger mode. */
+  const showTouchMoveHint = useCallback(
+    () => showToast('双指拖动元素可移动，当前缩放旋转未启用', 'bottom'),
+    [showToast]
+  )
 
   /**
    * How each piece of chrome hides, read through refs rather than closures.
@@ -1726,6 +1742,8 @@ export default function PlaybackPage() {
                 moveEnabled={moveAllowed && tool === 'pointer' && !boardOpen && decorations?.move !== false}
                 elementTransforms={currentTransforms}
                 allowElementTransform={transformAllowed && tool === 'pointer' && !boardOpen && decorations?.scale !== false}
+                touchMoveMode={twoFingerMove ? 'two-finger' : 'single-finger'}
+                onTouchMoveBlocked={showTouchMoveHint}
                 onTransformCommit={commitTransform}
                 // A gesture belongs to this tab:page. Turning the page mid-drag drops the
                 // release instead of committing it to the next page's shape.
@@ -2116,7 +2134,11 @@ export default function PlaybackPage() {
       />
 
       {toast ? (
-        <div className="play-toast" data-testid="play-toast">
+        <div
+          className={toastAtBottom ? 'play-toast play-toast-bottom' : 'play-toast'}
+          data-testid="play-toast"
+          data-position={toastAtBottom ? 'bottom' : 'top'}
+        >
           {toast}
         </div>
       ) : null}

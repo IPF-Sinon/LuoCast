@@ -93,6 +93,7 @@
     "tests/unit/dialog-lock.test.ts",
     "tests/unit/interaction-guards.test.ts",
     "tests/unit/pptx-math-line-height.test.ts",
-    "tests/unit/pptx-table-row-height.test.ts"
+    "tests/unit/pptx-table-row-height.test.ts",
+    "tests/unit/pptx-tab-indent.test.ts"
   ]
 }

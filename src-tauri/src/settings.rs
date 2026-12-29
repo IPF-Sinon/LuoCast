@@ -113,6 +113,9 @@ pub fn apply_patch(current: &mut AppSettings, patch: SettingsPatch) {
     if let Some(v) = patch.allow_element_transform {
         current.allow_element_transform = v;
     }
+    if let Some(v) = patch.two_finger_element_move {
+        current.two_finger_element_move = v;
+    }
     if let Some(v) = patch.wps_path {
         current.wps_path = v.trim().to_string();
     }
@@ -271,6 +274,9 @@ pub fn parse_settings(value: &serde_json::Value) -> AppSettings {
     }
     if let Some(v) = value.get("allowElementTransform").and_then(|v| v.as_bool()) {
         out.allow_element_transform = v;
+    }
+    if let Some(v) = value.get("twoFingerElementMove").and_then(|v| v.as_bool()) {
+        out.two_finger_element_move = v;
     }
     // Without these two the exit dialog's answer survived only until the next launch:
     // apply_patch wrote them into the running settings, but the file was re-read on every
@@ -726,11 +732,17 @@ mod tests {
         let settings = parse_settings(&serde_json::json!({}));
         assert!(settings.allow_element_move);
         assert!(!settings.allow_element_transform);
+        assert!(settings.two_finger_element_move);
 
         // A patch that carries only one of them leaves the other alone.
         let patched = parse_settings(&serde_json::json!({ "allowElementTransform": true }));
         assert!(patched.allow_element_transform);
         assert!(patched.allow_element_move);
+        assert!(patched.two_finger_element_move);
+
+        // The new gesture is the default; a saved opt-out survives.
+        let single = parse_settings(&serde_json::json!({ "twoFingerElementMove": false }));
+        assert!(!single.two_finger_element_move);
     }
 
     #[test]

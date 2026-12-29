@@ -62,6 +62,7 @@ const SETTINGS_DEFAULT: AppSettings = {
   wpsPath: '',
   allowElementMove: true,
   allowElementTransform: false,
+  twoFingerElementMove: true,
   updateAutoCheck: false,
   updateMirror: '',
   toolbarOpacity: 82,
