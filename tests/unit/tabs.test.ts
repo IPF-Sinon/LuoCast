@@ -22,6 +22,13 @@ describe('samePath', () => {
 })
 
 describe('tab lifecycle', () => {
+  it('keeps view mode overrides isolated per tab', () => {
+    const first = useAppStore.getState().openHomeTab()
+    const second = useAppStore.getState().openUtilityTab('about')
+    useAppStore.getState().setViewMode(first, 'single-column')
+    expect(useAppStore.getState().tabs.find((tab) => tab.tabId === first)?.viewMode).toBe('single-column')
+    expect(useAppStore.getState().tabs.find((tab) => tab.tabId === second)?.viewMode).toBeUndefined()
+  })
   it('opens a tab and makes it active', () => {
     const id = useAppStore.getState().openTab('C:\\Decks\\A.pptx')
     const state = useAppStore.getState()
@@ -220,4 +227,3 @@ describe('re-opening a file that is already open', () => {
     expect(findLoaded('')).toBeUndefined()
   })
 })
-

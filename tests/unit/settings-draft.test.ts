@@ -47,7 +47,6 @@ function base(): AppSettings {
     wpsPath: '',
     allowElementMove: true,
     allowElementTransform: false,
-    twoFingerElementMove: true,
     updateAutoCheck: false,
     updateMirror: '',
     palmThreshold: 28,

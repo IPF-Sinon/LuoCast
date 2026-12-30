@@ -49,12 +49,12 @@ const SECTIONS: Array<{ id: string; label: string }> = [
 
 /** The accent colours offered as one-click presets. */
 const THEME_PRESETS = [
-  { name: '洛天依', color: '#66CCFF' },
-  { name: '言和', color: '#00FFCC' },
-  { name: '乐正绫', color: '#EE0000' },
-  { name: '乐正龙牙', color: '#006666' },
-  { name: '徵羽摩柯', color: '#0080FF' },
-  { name: '墨清弦', color: '#FFFF00' }
+  { name: '中V紫', color: '#7C5CFF' },
+  { name: '中V青', color: '#00B8A9' },
+  { name: '中V珊瑚', color: '#F06C6C' },
+  { name: '中V蓝', color: '#3B82F6' },
+  { name: '中V金', color: '#D99A24' },
+  { name: '中V墨绿', color: '#168A73' }
 ]
 
 /** The categories a user can bind, with the label shown beside each. */
@@ -810,7 +810,7 @@ export function SettingsSheet({ open, embedded = false, onClose, onSaved }: Sett
                   className="theme-picker"
                   aria-label="自定义主题色"
                   data-testid="theme-custom"
-                  value={settings?.themeColor ?? '#66CCFF'}
+                  value={settings?.themeColor ?? '#7C5CFF'}
                   disabled={busy || !settings}
                   onChange={(e) => void patch({ themeColor: e.target.value })}
                 />
@@ -832,7 +832,7 @@ export function SettingsSheet({ open, embedded = false, onClose, onSaved }: Sett
                 className="theme-picker"
                 aria-label="悬浮球颜色"
                 data-testid="toolbar-color"
-                value={settings?.toolbarThemeColor || settings?.themeColor || '#66CCFF'}
+                value={settings?.toolbarThemeColor || settings?.themeColor || '#7C5CFF'}
                 disabled={busy || !settings}
                 onChange={(e) => void patch({ toolbarThemeColor: e.target.value })}
               />
@@ -852,25 +852,6 @@ export function SettingsSheet({ open, embedded = false, onClose, onSaved }: Sett
               <p className="sheet-hint">恢复主题色、透明度与字号，不影响窗口与历史</p>
             </div>
             <div className="sheet-actions">
-              <button
-                type="button"
-                className="btn"
-                data-testid="reset-appearance"
-                disabled={busy || !settings}
-                onClick={() =>
-                  void patch({
-                    themeColor: '#66CCFF',
-                    toolbarThemeColor: '',
-                    toolbarOpacity: 60,
-                    sideNavOpacity: 60,
-                    uiFontSize: 'normal',
-                    readerBackground: 'follow-theme',
-                    readerBackgroundCustom: ''
-                  })
-                }
-              >
-                恢复外观
-              </button>
             </div>
           </div>
           <div className="sheet-row" data-section="appearance">
@@ -983,22 +964,6 @@ export function SettingsSheet({ open, embedded = false, onClose, onSaved }: Sett
                 checked={settings?.allowElementTransform ?? false}
                 disabled={busy || !settings}
                 onChange={(e) => void patch({ allowElementTransform: e.target.checked })}
-              />
-            </div>
-          </div>
-          <div className="sheet-row" data-section="general">
-            <div>
-              <label htmlFor="two-finger-move">放映时双指拖动元素</label>
-              <p className="sheet-hint">默认开启；单指拖动会在底部提示，关闭后恢复单指拖动（鼠标与触控笔不受影响；开启缩放旋转时沿用单指操作）</p>
-            </div>
-            <div className="sheet-actions">
-              <input
-                id="two-finger-move"
-                type="checkbox"
-                data-testid="two-finger-move"
-                checked={settings?.twoFingerElementMove ?? true}
-                disabled={busy || !settings}
-                onChange={(e) => void patch({ twoFingerElementMove: e.target.checked })}
               />
             </div>
           </div>

@@ -79,6 +79,12 @@ export function TabBar({
         return
       }
       setIndicator({ left: element.offsetLeft, width: element.offsetWidth })
+      const left = scroller.scrollLeft
+      const right = left + scroller.clientWidth
+      const elementRight = element.offsetLeft + element.offsetWidth
+      if (element.offsetLeft < left || elementRight > right) {
+        element.scrollIntoView({ block: 'nearest', inline: 'nearest' })
+      }
     }
     measure()
     const observer = typeof ResizeObserver !== 'undefined' ? new ResizeObserver(measure) : null

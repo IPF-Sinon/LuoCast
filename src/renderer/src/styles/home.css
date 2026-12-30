@@ -1,7 +1,7 @@
 /* The home page: a single centred column that reacts to a file being dragged over it. */
 
 /* Every surface here is --bg-panel, the token the rest of the app paints a card with.
-   These rules used to say var(--surface, #fff), which no stylesheet defines: the fallback
+   These rules use the shared panel token so swatches stay aligned with the sheet surface.
    happened to look right on the default light theme, but it was a hard-coded white that
    ignored the token system entirely. */
 
@@ -423,16 +423,16 @@
   width: 42px;
   padding: 1px 0;
   border-radius: 5px;
-  font-size: calc(var(--ui-font-size) * 0.643);
+  font-size: calc(var(--ui-font-size) * 0.75);
   font-weight: 700;
   text-align: center;
   letter-spacing: 0.04em;
 }
 
-.home-recent-tag[data-kind='ppt'] { background: #fff1e6; color: #f97316; }
-.home-recent-tag[data-kind='pdf'] { background: #fee7e7; color: #ef4444; }
-.home-recent-tag[data-kind='xls'] { background: #e5f8f1; color: #10b981; }
-.home-recent-tag[data-kind='docx'] { background: #e5f4fd; color: #0ea5e9; }
+.home-recent-tag[data-kind='ppt'] { background: #fff1e6; color: #b54708; }
+.home-recent-tag[data-kind='pdf'] { background: #fee7e7; color: #b42318; }
+.home-recent-tag[data-kind='xls'] { background: #e5f8f1; color: #087443; }
+.home-recent-tag[data-kind='docx'] { background: #e5f4fd; color: #075985; }
 
 .home-recent-name {
   flex: 1;

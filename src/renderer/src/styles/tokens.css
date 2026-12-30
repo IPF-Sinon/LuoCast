@@ -7,26 +7,26 @@
      of a spreadsheet grid, do not. */
   --ui-font-size: 14px;
 
-  --bg-app: #f3f4f6;
+  --bg-app: #f5f7fb;
   --bg-panel: #ffffff;
   --bg-panel-soft: #fafafa;
-  --bg-stage: #eceef1;
+  --bg-stage: #eef2f7;
   --bg-playback: #000000;
 
-  --text-strong: #111827;
-  --text: #374151;
-  --text-muted: #6b7280;
-  --text-faint: #9ca3af;
+  --text-strong: #172033;
+  --text: #39465d;
+  --text-muted: #68758a;
+  --text-faint: #9aa7ba;
 
-  --line: #e5e7eb;
-  --line-strong: #d1d5db;
+  --line: #e4eaf2;
+  --line-strong: #cbd5e1;
 
   /* The accent is derived from one user-chosen colour rather than set four times.
      --accent-base is the only value written at runtime; the rest are computed from it,
      so changing the theme colour cannot leave one surface out of step. The 82% mix with
      a deep blue keeps white text on a filled button legible even when the base is a pale
      colour like 天依蓝, which on its own is far too light for that. */
-  --accent-base: #66ccff;
+  --accent-base: #7c5cff;
   --accent: color-mix(in srgb, var(--accent-base) 82%, #0284c7);
   --accent-soft: color-mix(in srgb, var(--accent-base) 14%, #ffffff);
   --accent-border: color-mix(in srgb, var(--accent-base) 45%, #ffffff);
@@ -36,7 +36,7 @@
      paper on near-black is the most fatiguing pairing there is, and it is what every
      classroom projector shows worst. This follows the accent by default so the page reads as
      part of the app, and the setting can pin it to grey, white or a night colour. */
-  --reader-bg: color-mix(in srgb, var(--accent-base) 10%, #f4f7fb);
+  --reader-bg: color-mix(in srgb, var(--accent-base) 7%, #f4f7fb);
 
   /* The floating ball and its popovers can be themed apart from the rest of the app. Empty
      by default, which makes the fallback below pick up --accent; a setting writes a colour

@@ -44,10 +44,8 @@ interface PptxTransitionProps {
   elementTransforms?: Record<string, ElementTransform>
   /** True when the shape grips are allowed. */
   allowElementTransform?: boolean
-  /** How a touch drag moves an element: see PptxSlideView. */
-  touchMoveMode?: 'two-finger' | 'single-finger'
-  /** Called once when a single finger tries to drag in two-finger mode. */
-  onTouchMoveBlocked?: () => void
+  /** Enables two-finger pinch scaling on the incoming slide. */
+  touchPinchEnabled?: boolean
   /** Called once per finished move, resize or rotation. */
   onTransformCommit?: (
     nodeId: string,
@@ -107,8 +105,7 @@ export function PptxTransition({
   onMoveCommit,
   elementTransforms,
   allowElementTransform = false,
-  touchMoveMode = 'single-finger',
-  onTouchMoveBlocked,
+  touchPinchEnabled = false,
   onTransformCommit,
   sessionKey
 }: PptxTransitionProps) {
@@ -224,8 +221,7 @@ export function PptxTransition({
           onOpenUrl={onOpenUrl}
           elementTransforms={elementTransforms}
           allowElementTransform={allowElementTransform}
-          touchMoveMode={touchMoveMode}
-          onTouchMoveBlocked={onTouchMoveBlocked}
+          touchPinchEnabled={touchPinchEnabled}
           onTransformCommit={onTransformCommit}
           sessionKey={sessionKey}
         />

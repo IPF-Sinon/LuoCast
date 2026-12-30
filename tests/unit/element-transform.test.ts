@@ -13,6 +13,7 @@ import {
   normaliseTransform,
   resizeTransform,
   rotateTransform,
+  scaleTransform,
   rotationDeltaDegrees,
   rotationHandlePoint,
   sameTransform,
@@ -140,6 +141,14 @@ describe('5. rotation snaps in the PowerPoint step', () => {
   it('turns freely without shift, folded into one range', () => {
     expect(rotateTransform(IDENTITY_TRANSFORM, 10).rotationDeg).toBe(10)
     expect(rotateTransform({ ...IDENTITY_TRANSFORM, rotationDeg: 170 }, 30).rotationDeg).toBe(-160)
+  })
+
+  it('scales uniformly for a pinch without flipping or exceeding the cap', () => {
+    const next = scaleTransform(IDENTITY_TRANSFORM, 2, BOX)
+    expect(next.scaleX).toBe(2)
+    expect(next.scaleY).toBe(2)
+    expect(scaleTransform(IDENTITY_TRANSFORM, -1, BOX).scaleX).toBeGreaterThan(0)
+    expect(scaleTransform(IDENTITY_TRANSFORM, 10, BOX).scaleX).toBe(4)
   })
 
   it('measures the sweep of a pointer around the shape centre', () => {

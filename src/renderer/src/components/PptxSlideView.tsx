@@ -39,6 +39,7 @@ import {
   pointerAngleDegrees,
   resizeTransform,
   rotateTransform,
+  scaleTransform,
   rotationDeltaDegrees,
   rotationHandlePoint,
   roundTo,
@@ -159,16 +160,8 @@ interface PptxSlideViewProps {
     before: ElementTransform | null,
     after: ElementTransform | null
   ) => void
-  /**
-   * How a touch drag moves an element during a show.
-   *
-   * 'two-finger' is the show default: one finger cannot drag a shape; two fingers move it
-   * by the midpoint of both contacts. 'single-finger' restores the old behaviour. Mouse and
-   * pen drags are unchanged either way.
-   */
-  touchMoveMode?: 'two-finger' | 'single-finger'
-  /** Called once when a single finger tries to drag a shape while two-finger mode is on. */
-  onTouchMoveBlocked?: () => void
+  /** Enable a two-finger pinch to scale the touched element during a show. */
+  touchPinchEnabled?: boolean
   /**
    * Which tab and page this view is bound to, such as "tab-3:7".
    *
@@ -210,8 +203,7 @@ export function PptxSlideView({
   elementTransforms,
   allowElementTransform = false,
   onTransformCommit,
-  touchMoveMode = 'single-finger',
-  onTouchMoveBlocked,
+  touchPinchEnabled = false,
   sessionKey,
   fixedZoomPercent
 }: PptxSlideViewProps): React.JSX.Element {
@@ -421,10 +413,8 @@ export function PptxSlideView({
   sessionKeyRef.current = sessionKey ?? ''
   const allowTransformRef = useRef(allowElementTransform)
   allowTransformRef.current = allowElementTransform
-  const touchMoveModeRef = useRef(touchMoveMode)
-  touchMoveModeRef.current = touchMoveMode
-  const onTouchMoveBlockedRef = useRef(onTouchMoveBlocked)
-  onTouchMoveBlockedRef.current = onTouchMoveBlocked
+  const touchPinchEnabledRef = useRef(touchPinchEnabled)
+  touchPinchEnabledRef.current = touchPinchEnabled
   const transformsRef = useRef<Record<string, ElementTransform>>({})
 
   const transforms = useMemo(
@@ -676,42 +666,44 @@ export function PptxSlideView({
     return active.sessionKey === sessionKeyRef.current && active.node.isConnected
   }
 
-  /** Begin a two-finger move from two contacts that are already down. */
-  function startTwoFingerGesture(first: TouchContact, second: TouchContact, captureTarget: Element): void {
+  /** Begin a pinch from a live single-finger drag and a second touch. */
+  function startPinchGesture(
+    first: TouchContact,
+    second: TouchContact,
+    source: TransformGesture,
+    captureTarget: Element
+  ): void {
     if (touchGesture.current) return
-    // The hint toast re-renders the show and the library replaces its slide nodes, so the
-    // first contact may already point at an element that is no longer in the document.
-    // Resolve that same shape id in the new DOM; otherwise a second finger landing on a
-    // neighbour after the toast could move the neighbour instead. The second contact is
-    // only a fallback when the first began on empty page space.
-    const source = first.node ?? second.node
-    if (!source) return
-    const id = source.dataset.rpvNodeId ?? ''
+    // The viewer may repaint while the fingers are down. Keep the first finger's shape id
+    // as the owner; the second contact never redirects the pinch to a neighbour.
+    const sourceNode = first.node ?? second.node
+    if (!sourceNode) return
+    const id = sourceNode.dataset.rpvNodeId ?? ''
     if (!id) return
-    const node = source.isConnected ? source : nodeFor(id)
+    const node = sourceNode.isConnected ? sourceNode : nodeFor(id)
     if (!node) return
-    const metrics = slideMetrics()
-    const start = transformOf(transformsRef.current[id])
+    const start = source.last
+    const distance = Math.hypot(first.x - second.x, first.y - second.y)
     touchGesture.current = {
       pointerIds: [first.pointerId, second.pointerId],
-      startX: (first.x + second.x) / 2,
-      startY: (first.y + second.y) / 2,
+      startDistance: Math.max(1, distance),
       node,
       nodeId: id,
       start,
       last: start,
       box: measureBox(node),
-      scale: metrics.scale,
       anchor: { x: node.offsetLeft, y: node.offsetTop },
-      bounds: metrics.bounds,
+      bounds: slideMetrics().bounds,
       sessionKey: sessionKeyRef.current,
       moved: false
     }
+    gesture.current = null
+    releasePointer(captureTarget, source.pointerId)
     capturePointer(captureTarget, first.pointerId)
     capturePointer(captureTarget, second.pointerId)
   }
 
-  /** Put a two-finger move back without committing anything. */
+  /** Put a pinch back without committing anything. */
   function cancelTwoFingerGesture(pointerId?: number): void {
     const active = touchGesture.current
     if (!active) return
@@ -734,46 +726,11 @@ export function PptxSlideView({
     if (!(event.target instanceof Element)) return
     // One gesture at a time. A second finger arriving mid-drag is ignored rather than
     // merged: two pointers writing one transform is how a shape jumps between fingers.
-    if (gesture.current) return
-    // Default show gesture: a single finger is a tap or a link, never a drag. Two fingers
-    // move the shape under them by their midpoint. Mouse and pen keep the single-pointer
-    // convention, and explicitly allowing resize/rotate keeps the old grips usable.
     if (
-      touchMoveModeRef.current === 'two-finger' &&
-      !allowTransformRef.current &&
-      event.pointerType === 'touch'
-    ) {
-      if (touchGesture.current) return
-      const target = event.target
-      if (
-        target.closest(
-          'a, [role="link"], button, input, video, audio, .luocast-media-veil, .luocast-audio-panel'
-        )
-      ) {
-        return
-      }
-      if (!moveEnabled) return
-      const root = renderedSlide.current?.element
-      const node = outermostNode(target)
-      if (node && root && !root.contains(node)) return
-      touches.current.set(event.pointerId, {
-        pointerId: event.pointerId,
-        node,
-        x: event.clientX,
-        y: event.clientY,
-        startX: event.clientX,
-        startY: event.clientY,
-        hintShown: false
-      })
-      // Do not capture on pointerdown: a plain tap must reach the shape underneath so
-      // links and animation triggers still fire. Capture is taken once the touch is known
-      // to be a drag, or when the second finger starts a two-finger gesture.
-      const contacts = Array.from(touches.current.values())
-      const first = contacts.find((contact) => contact.node)
-      const second = first ? contacts.find((contact) => contact !== first) : undefined
-      if (first && second) startTwoFingerGesture(first, second, event.currentTarget)
-      return
-    }
+      gesture.current &&
+      !(touchPinchEnabledRef.current && event.pointerType === 'touch' && gesture.current.pointerType === 'touch')
+    ) return
+    const existing = gesture.current
     const target = event.target
     const handle = allowTransformRef.current ? handleUnder(target) : null
     let node: HTMLElement | null = null
@@ -807,6 +764,24 @@ export function PptxSlideView({
     }
     const id = node.dataset.rpvNodeId ?? ''
     if (!id) return
+    if (touchPinchEnabledRef.current && event.pointerType === 'touch') {
+      touches.current.set(event.pointerId, {
+        pointerId: event.pointerId,
+        node,
+        x: event.clientX,
+        y: event.clientY,
+        startX: event.clientX,
+        startY: event.clientY
+      })
+      const activeTouch = existing
+      if (activeTouch && activeTouch.pointerId !== event.pointerId) {
+        const first = touches.current.get(activeTouch.pointerId)
+        if (first && first.node?.dataset.rpvNodeId === activeTouch.nodeId) {
+          startPinchGesture(first, touches.current.get(event.pointerId)!, activeTouch, event.currentTarget)
+          return
+        }
+      }
+    }
     const metrics = slideMetrics()
     const start = transformOf(transformsRef.current[id])
     const rect = node.getBoundingClientRect()
@@ -814,6 +789,7 @@ export function PptxSlideView({
     gesture.current = {
       mode: handle === 'rotate' ? 'rotate' : handle ? 'resize' : 'move',
       pointerId: event.pointerId,
+      pointerType: event.pointerType,
       node,
       nodeId: id,
       handle,
@@ -852,17 +828,13 @@ export function PptxSlideView({
       const otherId = two.pointerIds[0] === event.pointerId ? two.pointerIds[1] : two.pointerIds[0]
       const other = touches.current.get(otherId)
       if (!other) return
-      const dx = (contact.x + other.x) / 2 - two.startX
-      const dy = (contact.y + other.y) / 2 - two.startY
-      if (!two.moved && Math.abs(dx) < 3 && Math.abs(dy) < 3) return
+      const distance = Math.hypot(contact.x - other.x, contact.y - other.y)
+      const factor = distance / two.startDistance
+      if (!two.moved && Math.abs(factor - 1) < 0.02) return
       two.moved = true
       event.preventDefault()
       const next = constrainTransform(
-        normaliseTransform({
-          ...two.start,
-          x: two.start.x + dx / two.scale,
-          y: two.start.y + dy / two.scale
-        }),
+        scaleTransform(two.start, factor, two.box),
         two.box,
         two.bounds,
         two.anchor
@@ -870,30 +842,6 @@ export function PptxSlideView({
       two.last = next
       writeTransform(two.node, next)
       paintHandles()
-      return
-    }
-    const contact = touches.current.get(event.pointerId)
-    if (contact) {
-      // Keep the contact current even before a second finger arrives. If the first finger
-      // has already moved when the second lands, the gesture must start from where both
-      // fingers actually are; using the pointerdown position would replay that travel as
-      // the first two-finger delta and make the shape jump.
-      contact.x = event.clientX
-      contact.y = event.clientY
-      const dx = event.clientX - contact.startX
-      const dy = event.clientY - contact.startY
-      if (contact.node && !contact.hintShown && (Math.abs(dx) >= 3 || Math.abs(dy) >= 3)) {
-        contact.hintShown = true
-        justDragged.current = true
-        event.preventDefault()
-        // Capture on the stage now rather than leaving the touch on the shape it landed
-        // on. Raising the hint re-renders the show, the library replaces the slide nodes,
-        // and the implicit capture on the old shape is lost; with the stage holding the
-        // capture the contact survives until the finger lifts. Capturing only here keeps
-        // plain taps on links and triggers working.
-        capturePointer(event.currentTarget, event.pointerId)
-        onTouchMoveBlockedRef.current?.()
-      }
       return
     }
     const active = gesture.current
@@ -904,6 +852,11 @@ export function PptxSlideView({
     }
     const dx = event.clientX - active.startX
     const dy = event.clientY - active.startY
+    const contact = touches.current.get(event.pointerId)
+    if (contact) {
+      contact.x = event.clientX
+      contact.y = event.clientY
+    }
     // A grip answers a one-pixel nudge; moving a shape keeps a small dead zone so a
     // slightly shaky click does not shove a title off its place.
     const threshold = active.mode === 'move' ? 3 : 1
@@ -1337,6 +1290,7 @@ interface NodeBaseline {
 interface TransformGesture {
   mode: 'move' | 'resize' | 'rotate'
   pointerId: number
+  pointerType: string
   node: HTMLElement
   nodeId: string
   handle: GestureHandle | null
@@ -1361,7 +1315,7 @@ interface TransformGesture {
   moved: boolean
 }
 
-/** One finger touching the stage while two-finger move mode is active. */
+  /** One finger touching the stage while pinch support is active. */
 interface TouchContact {
   pointerId: number
   /** The movable shape under the finger, or null when the finger is on the page. */
@@ -1370,22 +1324,17 @@ interface TouchContact {
   y: number
   startX: number
   startY: number
-  /** Set once the blocked single-finger drag has raised its hint. */
-  hintShown: boolean
 }
 
-/** A two-finger move in flight. The shape follows the midpoint of the two fingers. */
+  /** A two-finger pinch in flight. The shape follows the distance between the fingers. */
 interface TwoFingerGesture {
   pointerIds: [number, number]
-  /** Midpoint of the two fingers when the gesture began, in client pixels. */
-  startX: number
-  startY: number
+  startDistance: number
   node: HTMLElement
   nodeId: string
   start: ElementTransform
   last: ElementTransform
   box: { width: number; height: number }
-  scale: number
   anchor: { x: number; y: number }
   bounds: { width: number; height: number }
   sessionKey: string

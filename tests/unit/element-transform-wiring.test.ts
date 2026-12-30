@@ -141,37 +141,19 @@ describe('6. the drop that navigates nothing still records a transform', () => {
   })
 })
 
-describe('7. the two-finger show gesture and its opt-out', () => {
+describe('7. the touch gesture wiring', () => {
   const playback = readCode(PLAYBACK)
   const transition = readCode(TRANSITION)
   const sheets = readCode('src/renderer/src/components/Sheets.tsx')
+  const view = readCode(SLIDE_VIEW)
 
-  it('defaults to two fingers and reads the saved choice', () => {
-    expect(playback).toContain('useState(true)')
-    expect(playback).toContain('setTwoFingerMove(settings.twoFingerElementMove !== false)')
-    expect(playback).toContain("touchMoveMode={twoFingerMove ? 'two-finger' : 'single-finger'}")
-    expect(playback).toContain('onTouchMoveBlocked={showTouchMoveHint}')
-  })
-
-  it('shows the exact hint at the bottom, not the top', () => {
-    expect(playback).toContain('双指拖动元素可移动，当前缩放旋转未启用')
-    expect(playback).toContain("'bottom'")
-    expect(playback).toContain("data-position={toastAtBottom ? 'bottom' : 'top'}")
-    expect(readCode('src/renderer/src/styles/reader.css')).toContain('.play-toast-bottom')
-  })
-
-  it('forwards the mode through the transition to the live layer', () => {
-    expect(transition).toContain('touchMoveMode={touchMoveMode}')
-    expect(transition).toContain('onTouchMoveBlocked={onTouchMoveBlocked}')
+  it('keeps single-finger dragging as the default and forwards pinch support', () => {
+    expect(view).toContain("touchPinchEnabled = false")
+    expect(playback).toContain('touchPinchEnabled=')
+    expect(transition).toContain('touchPinchEnabled={touchPinchEnabled}')
     const incoming = transition.slice(transition.indexOf('slide={slide}'))
-    expect(incoming).toContain('touchMoveMode={touchMoveMode}')
-    expect(incoming).toContain('onTouchMoveBlocked={onTouchMoveBlocked}')
-  })
-
-  it('offers a setting that restores single-finger dragging', () => {
-    expect(sheets).toContain('twoFingerElementMove')
-    expect(sheets).toContain('two-finger-move')
-    expect(sheets).toContain('关闭后恢复单指拖动')
+    expect(incoming).toContain('touchPinchEnabled={touchPinchEnabled}')
+    expect(sheets).not.toContain('two-finger-move')
   })
 })
 

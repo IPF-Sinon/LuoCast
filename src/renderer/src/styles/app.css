@@ -289,7 +289,7 @@ button:disabled {
    and a ring shows the colour itself rather than covering it. */
 .theme-swatch[data-active='true'] {
   border-color: var(--text-strong);
-  box-shadow: 0 0 0 2px var(--surface, #fff) inset;
+  box-shadow: 0 0 0 2px var(--bg-panel) inset;
 }
 
 .theme-picker {
@@ -307,7 +307,7 @@ button:disabled {
   padding: 6px 10px;
   border: 1px solid var(--line);
   border-radius: 8px;
-  background: var(--surface, #fff);
+  background: var(--bg-panel);
   color: var(--text);
   font-size: calc(var(--ui-font-size) * 0.929);
 }

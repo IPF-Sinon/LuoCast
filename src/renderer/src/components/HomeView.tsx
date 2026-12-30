@@ -287,7 +287,7 @@ export function HomeView({
           onLoad={() => {
             // The frame may have started after the last theme change.
             custom.frameRef.current?.contentWindow?.postMessage(
-              { source: 'luocast-host', type: 'theme', accent: accentColor ?? '#66CCFF' },
+              { source: 'luocast-host', type: 'theme', accent: accentColor ?? '#7C5CFF' },
               '*'
             )
           }}
@@ -344,6 +344,16 @@ export function HomeView({
         : null}
 
       <div className="home-actions">
+        <button
+          type="button"
+          className="home-icon-button"
+          title="设置"
+          aria-label="设置"
+          data-testid="home-settings"
+          onClick={onOpenSettings}
+        >
+          <span aria-hidden="true">⚙</span>
+        </button>
         <button
           type="button"
           className="home-icon-button"

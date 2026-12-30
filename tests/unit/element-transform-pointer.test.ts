@@ -528,215 +528,110 @@ describe('7. replaying a page is idempotent', () => {
   })
 })
 
-describe('8. the two-finger show gesture', () => {
-  it('keeps a shape still for one finger and raises the hint once', async () => {
-    const blocked = vi.fn()
+describe('8. touch drag and pinch', () => {
+  it('keeps single-finger touch dragging', async () => {
+    const commit = vi.fn()
     await withRoot(async ({ node }) => {
       await act(async () => {
         pointer(node, 'pointerdown', { pointerId: 1, clientX: 100, clientY: 100, pointerType: 'touch' })
         pointer(node, 'pointermove', { pointerId: 1, clientX: 130, clientY: 100, pointerType: 'touch' })
-        pointer(node, 'pointermove', { pointerId: 1, clientX: 170, clientY: 100, pointerType: 'touch' })
-        pointer(node, 'pointerup', { pointerId: 1, clientX: 170, clientY: 100, pointerType: 'touch' })
+        pointer(node, 'pointerup', { pointerId: 1, clientX: 130, clientY: 100, pointerType: 'touch' })
       })
-      expect(node.dataset.luocastTransform).toBeUndefined()
-      expect(blocked).toHaveBeenCalledTimes(1)
-    }, { touchMoveMode: 'two-finger', onTouchMoveBlocked: blocked })
+      expect(commit).toHaveBeenCalledTimes(1)
+      expect(commit.mock.calls[0][2].x).toBe(30)
+    }, { onTransformCommit: commit })
   })
-
-  it('moves by the midpoint of two fingers and commits once', async () => {
+  it('pinches an element uniformly and commits once', async () => {
     const commit = vi.fn()
-    const blocked = vi.fn()
     await withRoot(async ({ node }) => {
       await act(async () => {
         pointer(node, 'pointerdown', { pointerId: 1, clientX: 100, clientY: 100, pointerType: 'touch' })
         pointer(node, 'pointerdown', { pointerId: 2, clientX: 140, clientY: 100, pointerType: 'touch' })
-        // Midpoint moves from 120 to 140, so the shape follows by 20 slide pixels.
-        pointer(node, 'pointermove', { pointerId: 1, clientX: 120, clientY: 100, pointerType: 'touch' })
+        pointer(node, 'pointermove', { pointerId: 1, clientX: 80, clientY: 100, pointerType: 'touch' })
         pointer(node, 'pointermove', { pointerId: 2, clientX: 160, clientY: 100, pointerType: 'touch' })
       })
-      expect(node.dataset.luocastTransform).toBe('20,0,1,1,0')
+      expect(node.dataset.luocastTransform).toBe('0,0,2,2,0')
       await act(async () => {
         pointer(node, 'pointerup', { pointerId: 1, clientX: 120, clientY: 100, pointerType: 'touch' })
         pointer(node, 'pointerup', { pointerId: 2, clientX: 160, clientY: 100, pointerType: 'touch' })
       })
       expect(commit).toHaveBeenCalledTimes(1)
       expect(commit.mock.calls[0][0]).toBe('7')
-      expect(commit.mock.calls[0][2].x).toBe(20)
-      expect(blocked).not.toHaveBeenCalled()
+      expect(commit.mock.calls[0][2].scaleX).toBe(2)
       expect(captured).toEqual(expect.arrayContaining([1, 2]))
-    }, { touchMoveMode: 'two-finger', onTransformCommit: commit, onTouchMoveBlocked: blocked })
+    }, { touchPinchEnabled: true, onTransformCommit: commit })
   })
 
-  it('does not count travel before the second finger as a drag', async () => {
-    const blocked = vi.fn()
+  it('keeps a single-finger drag frame when the second finger joins', async () => {
+    const commit = vi.fn()
     await withRoot(async ({ node }) => {
       await act(async () => {
         pointer(node, 'pointerdown', { pointerId: 1, clientX: 100, clientY: 100, pointerType: 'touch' })
-        // The first finger crosses the hint threshold before the second finger lands.
-        pointer(node, 'pointermove', { pointerId: 1, clientX: 130, clientY: 100, pointerType: 'touch' })
-        pointer(node, 'pointerdown', { pointerId: 2, clientX: 160, clientY: 100, pointerType: 'touch' })
-        // The gesture starts from the actual midpoint (145); this move advances it to 150.
-        pointer(node, 'pointermove', { pointerId: 1, clientX: 140, clientY: 100, pointerType: 'touch' })
+        pointer(node, 'pointermove', { pointerId: 1, clientX: 120, clientY: 100, pointerType: 'touch' })
+        pointer(node, 'pointerdown', { pointerId: 2, clientX: 140, clientY: 100, pointerType: 'touch' })
+        pointer(node, 'pointermove', { pointerId: 1, clientX: 80, clientY: 100, pointerType: 'touch' })
+        pointer(node, 'pointermove', { pointerId: 2, clientX: 160, clientY: 100, pointerType: 'touch' })
       })
-      expect(node.dataset.luocastTransform).toBe('5,0,1,1,0')
-      expect(blocked).toHaveBeenCalledTimes(1)
-    }, { touchMoveMode: 'two-finger', onTouchMoveBlocked: blocked })
+      expect(node.dataset.luocastTransform).toBe('20,0,4,4,0')
+      await act(async () => {
+        pointer(node, 'pointerup', { pointerId: 1, clientX: 80, clientY: 100, pointerType: 'touch' })
+        pointer(node, 'pointerup', { pointerId: 2, clientX: 160, clientY: 100, pointerType: 'touch' })
+      })
+      expect(commit.mock.calls[0][2].x).toBe(20)
+      expect(commit.mock.calls[0][2].scaleX).toBe(4)
+    }, { touchPinchEnabled: true, onTransformCommit: commit })
   })
 
-  it('leaves a plain tap uncaptured so the shape still receives the click', async () => {
-    await withRoot(async ({ node }) => {
-      let clicks = 0
-      node.addEventListener('click', () => {
-        clicks += 1
-      })
-      await act(async () => {
-        pointer(node, 'pointerdown', { pointerId: 1, clientX: 100, clientY: 100, pointerType: 'touch' })
-      })
-      expect(captured).not.toContain(1)
-      await act(async () => {
-        pointer(node, 'pointerup', { pointerId: 1, clientX: 100, clientY: 100, pointerType: 'touch' })
-      })
-      await act(async () => {
-        node.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true, button: 0 }))
-      })
-      expect(clicks).toBe(1)
-    }, { touchMoveMode: 'two-finger' })
-  })
-
-  it('captures the touch when a one-finger drag raises the hint', async () => {
-    let capturedAtHint = false
-    const blocked = vi.fn(() => {
-      capturedAtHint = captured.includes(1)
-    })
-    await withRoot(async ({ node }) => {
-      await act(async () => {
-        pointer(node, 'pointerdown', { pointerId: 1, clientX: 100, clientY: 100, pointerType: 'touch' })
-      })
-      expect(captured).not.toContain(1)
-      await act(async () => {
-        pointer(node, 'pointermove', { pointerId: 1, clientX: 110, clientY: 100, pointerType: 'touch' })
-      })
-      expect(captured).toContain(1)
-      expect(blocked).toHaveBeenCalledTimes(1)
-      expect(capturedAtHint).toBe(true)
-      await act(async () => {
-        pointer(node, 'pointerup', { pointerId: 1, clientX: 110, clientY: 100, pointerType: 'touch' })
-      })
-      expect(released).toContain(1)
-    }, { touchMoveMode: 'two-finger', onTouchMoveBlocked: blocked })
-  })
-
-  it('keeps a live two-finger frame when the library replaces the nodes', async () => {
+  it('keeps a live pinch frame when the library replaces the nodes', async () => {
     const commit = vi.fn()
     await withRoot(async ({ root }) => {
-      await rerender(root, { touchMoveMode: 'two-finger', onTransformCommit: commit })
+      await rerender(root, { touchPinchEnabled: true, onTransformCommit: commit })
       const first = document.querySelector<HTMLElement>('[data-rpv-node-id="7"]')!
       await act(async () => {
         pointer(first, 'pointerdown', { pointerId: 1, clientX: 100, clientY: 100, pointerType: 'touch' })
         pointer(first, 'pointerdown', { pointerId: 2, clientX: 140, clientY: 100, pointerType: 'touch' })
-        pointer(first, 'pointermove', { pointerId: 1, clientX: 120, clientY: 100, pointerType: 'touch' })
+        pointer(first, 'pointermove', { pointerId: 1, clientX: 80, clientY: 100, pointerType: 'touch' })
         pointer(first, 'pointermove', { pointerId: 2, clientX: 160, clientY: 100, pointerType: 'touch' })
       })
-      expect(first.dataset.luocastTransform).toBe('20,0,1,1,0')
+      expect(first.dataset.luocastTransform).toBe('0,0,2,2,0')
       // The library recreates the shape under the presenter's fingers mid-gesture.
       await act(async () => {
         harness.replace?.()
       })
       const fresh = document.querySelector<HTMLElement>('[data-rpv-node-id="7"]')!
       expect(fresh).not.toBe(first)
-      expect(fresh.dataset.luocastTransform).toBe('20,0,1,1,0')
-      expect(fresh.style.left).toBe('calc(10% + 20px)')
+      expect(fresh.dataset.luocastTransform).toBe('0,0,2,2,0')
       // The next move must continue on the replacement node, not cancel on the old one.
       await act(async () => {
-        pointer(fresh, 'pointermove', { pointerId: 1, clientX: 130, clientY: 100, pointerType: 'touch' })
+        pointer(fresh, 'pointermove', { pointerId: 1, clientX: 70, clientY: 100, pointerType: 'touch' })
         pointer(fresh, 'pointermove', { pointerId: 2, clientX: 170, clientY: 100, pointerType: 'touch' })
       })
-      expect(fresh.dataset.luocastTransform).toBe('30,0,1,1,0')
+      expect(fresh.dataset.luocastTransform).toBe('0,0,2.5,2.5,0')
       await act(async () => {
         pointer(fresh, 'pointerup', { pointerId: 1, clientX: 130, clientY: 100, pointerType: 'touch' })
         pointer(fresh, 'pointerup', { pointerId: 2, clientX: 170, clientY: 100, pointerType: 'touch' })
       })
       expect(commit).toHaveBeenCalledTimes(1)
-      expect(commit.mock.calls[0][2].x).toBe(30)
-    }, { touchMoveMode: 'two-finger', onTransformCommit: commit })
-  })
-
-  it('keeps the first contact usable after the hint replaces the slide nodes', async () => {
-    const commit = vi.fn()
-    const blocked = vi.fn()
-    await withRoot(async ({ node }) => {
-      await act(async () => {
-        pointer(node, 'pointerdown', { pointerId: 1, clientX: 100, clientY: 100, pointerType: 'touch' })
-        pointer(node, 'pointermove', { pointerId: 1, clientX: 110, clientY: 100, pointerType: 'touch' })
-      })
-      expect(blocked).toHaveBeenCalledTimes(1)
-      // The toast re-render replaced the node the first finger landed on.
-      await act(async () => {
-        harness.replace?.()
-      })
-      const fresh = document.querySelector<HTMLElement>('[data-rpv-node-id="7"]')!
-      expect(fresh).not.toBe(node)
-      await act(async () => {
-        pointer(fresh, 'pointerdown', { pointerId: 2, clientX: 140, clientY: 100, pointerType: 'touch' })
-        pointer(fresh, 'pointermove', { pointerId: 1, clientX: 120, clientY: 100, pointerType: 'touch' })
-        pointer(fresh, 'pointermove', { pointerId: 2, clientX: 160, clientY: 100, pointerType: 'touch' })
-      })
-      // Start midpoint (110+140)/2=125; after moves (120+160)/2=140.
-      expect(fresh.dataset.luocastTransform).toBe('15,0,1,1,0')
-      await act(async () => {
-        pointer(fresh, 'pointerup', { pointerId: 1, clientX: 120, clientY: 100, pointerType: 'touch' })
-        pointer(fresh, 'pointerup', { pointerId: 2, clientX: 160, clientY: 100, pointerType: 'touch' })
-      })
-      expect(commit).toHaveBeenCalledTimes(1)
-      expect(commit.mock.calls[0][2].x).toBe(15)
-    }, { touchMoveMode: 'two-finger', onTransformCommit: commit, onTouchMoveBlocked: blocked })
-  })
-
-  it("keeps the first contact's shape when the second finger lands on a neighbour after repaint", async () => {
-    const commit = vi.fn()
-    await withRoot(async ({ root }) => {
-      harness.nodes = ['7', '8']
-      await rerender(root, { touchMoveMode: 'two-finger', onTransformCommit: commit })
-      const firstShape = document.querySelector<HTMLElement>('[data-rpv-node-id="7"]')!
-      await act(async () => {
-        pointer(firstShape, 'pointerdown', { pointerId: 1, clientX: 100, clientY: 100, pointerType: 'touch' })
-        pointer(firstShape, 'pointermove', { pointerId: 1, clientX: 110, clientY: 100, pointerType: 'touch' })
-      })
-      await act(async () => { harness.replace?.() })
-      const firstFresh = document.querySelector<HTMLElement>('[data-rpv-node-id="7"]')!
-      const neighbour = document.querySelector<HTMLElement>('[data-rpv-node-id="8"]')!
-      await act(async () => {
-        pointer(neighbour, 'pointerdown', { pointerId: 2, clientX: 140, clientY: 100, pointerType: 'touch' })
-        pointer(firstFresh, 'pointermove', { pointerId: 1, clientX: 120, clientY: 100, pointerType: 'touch' })
-        pointer(neighbour, 'pointermove', { pointerId: 2, clientX: 160, clientY: 100, pointerType: 'touch' })
-      })
-      expect(firstFresh.dataset.luocastTransform).toBe('15,0,1,1,0')
-      expect(neighbour.dataset.luocastTransform).toBeUndefined()
-      await act(async () => {
-        pointer(firstFresh, 'pointerup', { pointerId: 1, clientX: 120, clientY: 100, pointerType: 'touch' })
-        pointer(neighbour, 'pointerup', { pointerId: 2, clientX: 160, clientY: 100, pointerType: 'touch' })
-      })
-      expect(commit).toHaveBeenCalledTimes(1)
-      expect(commit.mock.calls[0][0]).toBe('7')
-    }, { touchMoveMode: 'two-finger', onTransformCommit: commit })
+      expect(commit.mock.calls[0][2].scaleX).toBe(2.5)
+    }, { touchPinchEnabled: true, onTransformCommit: commit })
   })
 
   it('drops an in-flight gesture when the next page reuses the node id', async () => {
     const commit = vi.fn()
     await withRoot(async ({ root }) => {
-      await rerender(root, { touchMoveMode: 'two-finger', onTransformCommit: commit })
+      await rerender(root, { touchPinchEnabled: true, onTransformCommit: commit })
       const first = document.querySelector<HTMLElement>('[data-rpv-node-id="7"]')!
       await act(async () => {
         pointer(first, 'pointerdown', { pointerId: 1, clientX: 100, clientY: 100, pointerType: 'touch' })
         pointer(first, 'pointerdown', { pointerId: 2, clientX: 140, clientY: 100, pointerType: 'touch' })
-        pointer(first, 'pointermove', { pointerId: 1, clientX: 120, clientY: 100, pointerType: 'touch' })
+        pointer(first, 'pointermove', { pointerId: 1, clientX: 80, clientY: 100, pointerType: 'touch' })
         pointer(first, 'pointermove', { pointerId: 2, clientX: 160, clientY: 100, pointerType: 'touch' })
       })
-      expect(first.dataset.luocastTransform).toBe('20,0,1,1,0')
+      expect(first.dataset.luocastTransform).toBe('0,0,2,2,0')
       await rerender(root, {
         slide: slide(1),
         sessionKey: 'tab-1:1',
-        touchMoveMode: 'two-finger',
+        touchPinchEnabled: true,
         onTransformCommit: commit
       })
       const next = document.querySelector<HTMLElement>('[data-rpv-node-id="7"]')!
@@ -750,10 +645,10 @@ describe('8. the two-finger show gesture', () => {
       })
       expect(next.dataset.luocastTransform).toBeUndefined()
       expect(commit).not.toHaveBeenCalled()
-    }, { touchMoveMode: 'two-finger', onTransformCommit: commit })
+    }, { touchPinchEnabled: true, onTransformCommit: commit })
   })
 
-  it('still lets a mouse drag a shape in two-finger mode', async () => {
+  it('still lets a mouse drag a shape with pinch enabled', async () => {
     const commit = vi.fn()
     await withRoot(async ({ node }) => {
       await act(async () => {
@@ -763,10 +658,10 @@ describe('8. the two-finger show gesture', () => {
       })
       expect(commit).toHaveBeenCalledTimes(1)
       expect(commit.mock.calls[0][2].x).toBe(30)
-    }, { touchMoveMode: 'two-finger', onTransformCommit: commit })
+    }, { touchPinchEnabled: true, onTransformCommit: commit })
   })
 
-  it('restores single-finger touch dragging when the setting is off', async () => {
+  it('restores single-finger touch dragging when pinch is off', async () => {
     const commit = vi.fn()
     await withRoot(async ({ node }) => {
       await act(async () => {
@@ -776,6 +671,6 @@ describe('8. the two-finger show gesture', () => {
       })
       expect(commit).toHaveBeenCalledTimes(1)
       expect(commit.mock.calls[0][2].x).toBe(30)
-    }, { touchMoveMode: 'single-finger', onTransformCommit: commit })
+    }, { touchPinchEnabled: false, onTransformCommit: commit })
   })
 })

@@ -227,7 +227,7 @@ export default function PreviewPage({ active = true }: { active?: boolean }) {
    */
   const [home, setHome] = useState<AppSettings['home'] | null>(null)
   /** Passed to a custom home page so it can theme itself to match the app. */
-  const [themeColor, setThemeColor] = useState<string>('#66CCFF')
+  const [themeColor, setThemeColor] = useState<string>('#7C5CFF')
   /**
    * How each kind of document should be laid out.
    *
@@ -610,14 +610,14 @@ export default function PreviewPage({ active = true }: { active?: boolean }) {
     const target = useAppStore.getState().tabs.find((t) => t.tabId === tabId)
     if (!target) return
     const baseline = inkBaseline.current.get(tabId) ?? []
-    update(tabId, { ink: baseline, inkDirty: false })
     if (target.deckId) {
-      await platform()
-        .saveInk(target.deckId, baseline)
-        .catch(() => {
-          // Nothing more can be done here, and the close must not hang on it.
-        })
+      try {
+        await platform().saveInk(target.deckId, baseline)
+      } catch {
+        throw new Error('批注保存失败')
+      }
     }
+    update(tabId, { ink: baseline, inkDirty: false })
   }, [update])
 
   const askPending = useCallback(

@@ -196,13 +196,6 @@ export interface AppSettings {
   allowElementMove: boolean
   /** Whether elements can be resized and rotated during a show by default. */
   allowElementTransform: boolean
-  /**
-   * Whether a touch drag needs two fingers to move an element during a show.
-   *
-   * Default on, matching the presentation gesture; off restores the original single-finger
-   * drag. Mouse and pen drags are unaffected either way.
-   */
-  twoFingerElementMove: boolean
   /** Whether a launch quietly asks whether a newer release exists. */
   updateAutoCheck: boolean
   /** An HTTPS base URL that proxies the release API, or empty for GitHub itself. */

@@ -491,12 +491,6 @@
   backdrop-filter: blur(10px);
 }
 
-/* The gesture hint sits above the bottom edge, where a finger cannot cover it. */
-.play-toast-bottom {
-  top: auto;
-  bottom: 32px;
-}
-
 /* ------------------------------------------------------------------ magnifier */
 /* The magnifier is now a resizable box that stays where it is put, and its styles live in
    MagnifierOverlay.tsx as inline styles. It is geometry rather than theming — every value

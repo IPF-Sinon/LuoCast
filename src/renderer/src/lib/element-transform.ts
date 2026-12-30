@@ -312,6 +312,35 @@ export function rotateTransform(
 }
 
 /**
+ * Uniformly scale a shape from a touch pinch.
+ *
+ * The independent CSS scale property is centred on the authored layout box, so a pinch
+ * only changes the two scale axes here.  A small floor keeps the shape grabbable; callers
+ * may still run the result through constrainTransform to keep it on the slide.
+ */
+export function scaleTransform(
+  start: ElementTransform,
+  factor: number,
+  box: ElementBox,
+  options: { minSize?: number; maxScale?: number } = {}
+): ElementTransform {
+  const minSize = options.minSize ?? MIN_ELEMENT_PX
+  const maxScale = options.maxScale ?? 4
+  const width = Math.max(EPSILON, box.width * start.scaleX)
+  const height = Math.max(EPSILON, box.height * start.scaleY)
+  const minimum = Math.max(minSize / width, minSize / height)
+  const safeFactor = Math.min(
+    maxScale,
+    Math.max(minimum, Number.isFinite(factor) && factor > 0 ? factor : 1)
+  )
+  return normaliseTransform({
+    ...start,
+    scaleX: start.scaleX * safeFactor,
+    scaleY: start.scaleY * safeFactor
+  })
+}
+
+/**
  * The axis-aligned box a transform draws, in slide pixels.
  *
  * `anchor` is where the deck put the shape's top left corner. Because rotation turns the
