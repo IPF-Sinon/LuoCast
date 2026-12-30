@@ -227,7 +227,7 @@ export default function PreviewPage({ active = true }: { active?: boolean }) {
    */
   const [home, setHome] = useState<AppSettings['home'] | null>(null)
   /** Passed to a custom home page so it can theme itself to match the app. */
-  const [themeColor, setThemeColor] = useState<string>('#7C5CFF')
+  const [themeColor, setThemeColor] = useState<string>('#66CCFF')
   /**
    * How each kind of document should be laid out.
    *

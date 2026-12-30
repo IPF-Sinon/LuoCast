@@ -287,7 +287,7 @@ export function HomeView({
           onLoad={() => {
             // The frame may have started after the last theme change.
             custom.frameRef.current?.contentWindow?.postMessage(
-              { source: 'luocast-host', type: 'theme', accent: accentColor ?? '#7C5CFF' },
+              { source: 'luocast-host', type: 'theme', accent: accentColor ?? '#66CCFF' },
               '*'
             )
           }}

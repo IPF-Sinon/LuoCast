@@ -49,7 +49,7 @@ const SECTIONS: Array<{ id: string; label: string }> = [
 
 /** The accent colours offered as one-click presets. */
 const THEME_PRESETS = [
-  { name: '中V紫', color: '#7C5CFF' },
+  { name: '天依蓝', color: '#66CCFF' },
   { name: '中V青', color: '#00B8A9' },
   { name: '中V珊瑚', color: '#F06C6C' },
   { name: '中V蓝', color: '#3B82F6' },
@@ -810,7 +810,7 @@ export function SettingsSheet({ open, embedded = false, onClose, onSaved }: Sett
                   className="theme-picker"
                   aria-label="自定义主题色"
                   data-testid="theme-custom"
-                  value={settings?.themeColor ?? '#7C5CFF'}
+                  value={settings?.themeColor ?? '#66CCFF'}
                   disabled={busy || !settings}
                   onChange={(e) => void patch({ themeColor: e.target.value })}
                 />
@@ -832,7 +832,7 @@ export function SettingsSheet({ open, embedded = false, onClose, onSaved }: Sett
                 className="theme-picker"
                 aria-label="悬浮球颜色"
                 data-testid="toolbar-color"
-                value={settings?.toolbarThemeColor || settings?.themeColor || '#7C5CFF'}
+                value={settings?.toolbarThemeColor || settings?.themeColor || '#66CCFF'}
                 disabled={busy || !settings}
                 onChange={(e) => void patch({ toolbarThemeColor: e.target.value })}
               />

@@ -26,7 +26,7 @@
      so changing the theme colour cannot leave one surface out of step. The 82% mix with
      a deep blue keeps white text on a filled button legible even when the base is a pale
      colour like 天依蓝, which on its own is far too light for that. */
-  --accent-base: #7c5cff;
+  --accent-base: #66ccff;
   --accent: color-mix(in srgb, var(--accent-base) 82%, #0284c7);
   --accent-soft: color-mix(in srgb, var(--accent-base) 14%, #ffffff);
   --accent-border: color-mix(in srgb, var(--accent-base) 45%, #ffffff);

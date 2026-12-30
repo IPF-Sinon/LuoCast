@@ -174,7 +174,7 @@ export default function App() {
        * became ~69% and read as a solid bar. Blending the colour here and writing the alpha
        * once is what makes the slider mean what it shows.
        */
-      const accentRgb = hexToRgb(settings.toolbarThemeColor || settings.themeColor || '#7C5CFF')
+      const accentRgb = hexToRgb(settings.toolbarThemeColor || settings.themeColor || '#66CCFF')
       const dark = { r: 18, g: 22, b: 30 }
       const white = { r: 255, g: 255, b: 255 }
       const alpha = percent / 100
@@ -243,7 +243,7 @@ const PlaybackLazy = lazy(() => import('./pages/Playback'))
 /** A #rrggbb colour as channels, or the theme's blue when the value is not one. */
 function hexToRgb(value: string): { r: number; g: number; b: number } {
   const match = /^#([0-9a-f]{6})$/i.exec(value.trim())
-  if (!match) return { r: 124, g: 92, b: 255 }
+  if (!match) return { r: 102, g: 204, b: 255 }
   const number = parseInt(match[1], 16)
   return { r: (number >> 16) & 255, g: (number >> 8) & 255, b: number & 255 }
 }
