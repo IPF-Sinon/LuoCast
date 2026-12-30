@@ -187,6 +187,16 @@ button:disabled {
   border-bottom: none;
 }
 
+/* A per-category override row sits under its category header row, so it reads as a
+   sub-row: indented slightly and without the full-height border between siblings. */
+.sheet-row-compact {
+  padding: 8px 0 8px 16px;
+}
+
+.sheet-row-compact + .sheet-row-compact {
+  border-bottom: none;
+}
+
 .sheet-row label {
   font-size: calc(var(--ui-font-size) * 0.929);
   color: var(--text-strong);

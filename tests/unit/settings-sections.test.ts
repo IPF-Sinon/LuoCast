@@ -35,4 +35,14 @@ describe('the settings sheet tabs', () => {
     expect(sheet).toContain('patch({ autostart: e.target.checked })')
     expect(sheet).toContain('patch({ closeToTray: e.target.checked })')
   })
+
+  it('offers a per-category override for every playback row shown globally', () => {
+    // 每种文件类型可以单独绑定放映设置：每个全局放映行都在类别绑定里有一个
+    // "跟随默认" 的覆盖项，缺省时一个字段都不写，旧设置文件的行为不变。
+    for (const id of ['nav-position', 'toolbar-auto-hide', 'side-nav-auto-hide', 'keep-toolbar']) {
+      expect(sheet, 'missing override for ' + id).toContain("id={'" + id + "-' + key}")
+    }
+    expect(sheet).toContain("value={binding?.navPosition ?? 'default'}")
+    expect(sheet).toContain('跟随默认')
+  })
 })

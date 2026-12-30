@@ -78,7 +78,10 @@ import { platform } from '../platform/api'
 const FAB_POSITION_KEY = 'ppt-player.fab-position'
 
 /** Reading a show opens with, before the saved binding is known. */
-const FALLBACK_BINDING: CategoryBinding = { viewMode: 'slide', toolbarStyle: 'bar' }
+const FALLBACK_BINDING: CategoryBinding = {
+  viewMode: 'slide',
+  toolbarStyle: 'bar'
+}
 
 function readFabPosition(): FabPosition | null {
   try {
@@ -1307,14 +1310,8 @@ export default function PlaybackPage() {
       const settings = await platform().getSettings()
       if (cancelled) return
       setTransitionsOn(settings.enableTransitions !== false)
-      // Only an explicit "bottom" moves them into the bar. A settings file written before
-      // the field existed has no opinion on the matter, and the default is the side.
-      setNavPosition(settings.navButtonPosition === 'bottom' ? 'bottom' : 'side')
-      setKeepToolbar(settings.keepToolbarInInkMode !== false)
       // The hide schedules, read before the first poke, so a show does not open with a bar
       // counting down on the fallback delay instead of the configured one.
-      toolbarAutoHideRef.current = settings.toolbarAutoHide ?? DEFAULT_TOOLBAR_AUTO_HIDE
-      sideNavAutoHideRef.current = settings.sideNavAutoHide ?? DEFAULT_SIDE_NAV_AUTO_HIDE
       setInkOnExit(settings.inkOnExit ?? 'ask')
       setKeepElementMove(settings.keepElementMove === true)
       setKeepElementScale(settings.keepElementScale === true)
@@ -1323,7 +1320,16 @@ export default function PlaybackPage() {
       // time, a document reads as one column. Older settings files carry no
       // bindings at all, so the fallback stays a slide with the familiar bar.
       const category = categoryOf(tab?.filePath ?? '')
-      setBinding(settings.bindings?.[category] ?? FALLBACK_BINDING)
+      const resolved = settings.bindings?.[category] ?? FALLBACK_BINDING
+      setBinding(resolved)
+      // The chrome rows follow the binding: where the paging buttons sit, when the
+      // bars hide, whether writing keeps the toolbar up. An older settings file whose
+      // binding predates these fields falls back to the app-wide value, then to the
+      // shipped default, so a per-category value wins only where it exists.
+      setNavPosition(resolved.navPosition ?? (settings.navButtonPosition === 'bottom' ? 'bottom' : 'side'))
+      setKeepToolbar(resolved.keepToolbarInInkMode ?? settings.keepToolbarInInkMode !== false)
+      toolbarAutoHideRef.current = resolved.toolbarAutoHide ?? settings.toolbarAutoHide ?? DEFAULT_TOOLBAR_AUTO_HIDE
+      sideNavAutoHideRef.current = resolved.sideNavAutoHide ?? settings.sideNavAutoHide ?? DEFAULT_SIDE_NAV_AUTO_HIDE
       // Only now is it safe to let the chrome make its first decision. Poking before this
       // point would use the fallback schedule, and poking *again* afterwards would undo a
       // hide the presenter had already seen: a second setVisible(true) is exactly the

@@ -72,6 +72,23 @@ describe('the paging buttons default to the side', () => {
     expect(sheets).toMatch(/settings\?\.navButtonPosition \?\? DEFAULT_NAV_POSITION/)
   })
 
+  it('lets a file type override the playback rows, defaulting to the app-wide value', () => {
+    // 每种文件类型单独绑定放映设置：per-category values win where present, and the
+    // app-wide row is the fallback for a binding that never chose anything.
+    expect(playback).toMatch(/resolved\.navPosition \?\? \(settings\.navButtonPosition === 'bottom' \? 'bottom' : 'side'\)/)
+    expect(playback).toMatch(/resolved\.toolbarAutoHide \?\? settings\.toolbarAutoHide \?\? DEFAULT_TOOLBAR_AUTO_HIDE/)
+    expect(playback).toMatch(/resolved\.sideNavAutoHide \?\? settings\.sideNavAutoHide \?\? DEFAULT_SIDE_NAV_AUTO_HIDE/)
+    expect(playback).toMatch(/resolved\.keepToolbarInInkMode \?\? settings\.keepToolbarInInkMode !== false/)
+  })
+
+  it('matches the per-category override in the Rust settings parser', () => {
+    const settings = readSource('src-tauri/src/settings.rs')
+    const types = readSource('src-tauri/src/types.rs')
+    expect(settings).toMatch(/entry\.get\("navPosition"\)/)
+    expect(settings).toMatch(/slot\.toolbar_auto_hide = Some\(parse_auto_hide/)
+    expect(types).toMatch(/pub nav_position: Option<NavPosition>,/)
+  })
+
   it('is pinned on the Rust side too, default and parse alike', () => {
     const types = readSource('src-tauri/src/types.rs')
     const settings = readSource('src-tauri/src/settings.rs')

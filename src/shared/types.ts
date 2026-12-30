@@ -347,9 +347,21 @@ export type ViewMode = 'slide' | 'single-column'
 /** How the playback toolbar is presented. */
 export type ToolbarStyle = 'bar' | 'fab'
 
+/** Where the previous/next buttons sit during a show. */
+export type NavPosition = 'bottom' | 'side'
+
 export interface CategoryBinding {
   viewMode: ViewMode
   toolbarStyle: ToolbarStyle
+  /**
+   * Presentation chrome overrides, per file type. Absent means "follow the app-wide
+   * default" — the four rows at the top of the reading section — so an older settings
+   * file keeps behaving exactly as it did, and only an explicit choice here wins.
+   */
+  navPosition?: NavPosition
+  toolbarAutoHide?: AutoHideConfig
+  sideNavAutoHide?: AutoHideConfig
+  keepToolbarInInkMode?: boolean
 }
 
 /** Which layout this launch is using on disk. */

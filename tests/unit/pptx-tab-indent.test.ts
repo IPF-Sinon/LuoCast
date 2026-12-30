@@ -109,6 +109,43 @@ describe('hanging-indent leading tabs', () => {
     root.remove()
   })
 
+  it('keeps an explicit stop as a first-line indent when the paragraph has no hanging indent', () => {
+    // 第6课时 page 54: the answer paragraph starts with a tab at the authored 463px stop
+    // and has no hanging indent. The stop must advance only the line carrying the tab;
+    // the grid column used to park the wrapped second line under the stop too, running
+    // the red answer into the question text above it.
+    const { root, line } = mount(
+      '0px',
+      '<span data-rpv-tab-row style="display:grid;grid-template-columns: 463.067px minmax(0px, 1fr)">' +
+        '<span data-rpv-tab-cell="0"></span>' +
+        '<span data-rpv-tab-cell="1" style="grid-column:2">杀死不含光控表达载体的杂菌</span>' +
+        '</span>'
+    )
+    const row = line.querySelector<HTMLElement>('[data-rpv-tab-row]')!
+    applyHangingTabIndents(root)
+    expect(row.style.gridTemplateColumns).toBe('0px minmax(0px, 1fr)')
+    const text = row.querySelector<HTMLElement>('[data-rpv-tab-cell="1"]')!
+    expect(text.style.textIndent).toBe('463.067px')
+    expect(row.dataset.luocastHangingTab).toBe('fixed')
+    root.remove()
+  })
+
+  it('leaves a fractional-only stop column alone when the paragraph has no hanging indent', () => {
+    const { root, line } = mount(
+      '0px',
+      '<span data-rpv-tab-row style="display:grid;grid-template-columns: minmax(0px, 1fr)">' +
+        '<span data-rpv-tab-cell="0"></span>' +
+        '<span data-rpv-tab-cell="1" style="grid-column:2">文字</span>' +
+        '</span>'
+    )
+    const row = line.querySelector<HTMLElement>('[data-rpv-tab-row]')!
+    const before = row.style.gridTemplateColumns
+    applyHangingTabIndents(root)
+    expect(row.style.gridTemplateColumns).toBe(before)
+    expect(row.dataset.luocastHangingTab).toBeUndefined()
+    root.remove()
+  })
+
   it('leaves later tabs as layout', () => {
     const { root, line } = mount('-50.4px', '\t一\t二')
     applyHangingTabIndents(root)

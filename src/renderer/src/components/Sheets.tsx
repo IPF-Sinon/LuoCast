@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react'
+import { Fragment, useEffect, useRef, useState } from 'react'
 import { invoke } from '@tauri-apps/api/core'
 import type {
   AppSettings,
@@ -168,6 +168,111 @@ function AutoHideRow(props: {
                   e.preventDefault()
                   e.stopPropagation()
                   setDraft(String(value.seconds))
+                  setEditing(false)
+                }
+              }}
+              onBlur={commit}
+            />
+            秒
+          </span>
+        ) : null}
+      </div>
+    </div>
+  )
+}
+
+/** The choices for a per-category override of one auto-hide schedule. */
+const OVERRIDE_MODES: Array<{ value: AutoHideMode | 'default'; label: string }> = [
+  { value: 'default', label: '跟随默认' },
+  { value: 'never', label: '永不隐藏' },
+  { value: 'delay', label: '定时隐藏' },
+  { value: 'always', label: '始终隐藏' }
+]
+
+/**
+ * One per-category chrome override row.
+ *
+ * The app-wide rows above are the defaults; a category that has never chosen anything
+ * shows "跟随默认" and stores no value at all, so an older settings file keeps behaving
+ * exactly as it did.
+ */
+function OverrideAutoHideRow(props: {
+  id: string
+  label: string
+  value: AutoHideConfig | undefined
+  fallback: AutoHideConfig
+  disabled: boolean
+  onChange: (next: AutoHideConfig | undefined) => void
+}): React.ReactElement {
+  const { id, label, value, fallback, disabled, onChange } = props
+  const effective = value ?? fallback
+  const [draft, setDraft] = useState(String(effective.seconds))
+  const [editing, setEditing] = useState(false)
+  useEffect(() => {
+    if (!editing) setDraft(String(effective.seconds))
+  }, [effective.seconds, editing])
+
+  const commit = (): void => {
+    setEditing(false)
+    if (!value) return
+    const seconds = parseAutoHideDraft(draft, effective.seconds)
+    setDraft(String(seconds))
+    if (seconds !== value.seconds) onChange({ ...value, seconds })
+  }
+
+  return (
+    <div className="sheet-row sheet-row-compact" data-section="reading">
+      <div>
+        <label htmlFor={id}>{label}</label>
+      </div>
+      <div className="sheet-actions">
+        <select
+          id={id}
+          className="sheet-select"
+          data-testid={id}
+          value={value ? value.mode : 'default'}
+          disabled={disabled}
+          onChange={(e) => {
+            const mode = e.target.value
+            if (mode === 'default') {
+              onChange(undefined)
+              return
+            }
+            onChange({
+              ...(value ?? fallback),
+              mode: mode === 'always' ? 'always' : mode === 'delay' ? 'delay' : 'never'
+            })
+          }}
+        >
+          {OVERRIDE_MODES.map((choice) => (
+            <option key={choice.value} value={choice.value}>
+              {choice.label}
+            </option>
+          ))}
+        </select>
+        {effective.mode === 'delay' && value ? (
+          <span style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}>
+            <input
+              type="text"
+              inputMode="numeric"
+              className="sheet-select"
+              data-testid={id + '-seconds'}
+              style={{ width: '4.5em' }}
+              value={draft}
+              disabled={disabled}
+              aria-label={label + '的秒数'}
+              onChange={(e) => {
+                setEditing(true)
+                setDraft(filterAutoHideInput(e.target.value))
+              }}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter') {
+                  e.preventDefault()
+                  commit()
+                } else if (e.key === 'Escape') {
+                  e.preventDefault()
+                  e.stopPropagation()
+                  setDraft(String(effective.seconds))
                   setEditing(false)
                 }
               }}
@@ -673,7 +778,8 @@ export function SettingsSheet({ open, embedded = false, onClose, onSaved }: Sett
               })
             }
             return (
-              <div className="sheet-row" data-section="reading" key={key}>
+              <Fragment key={key}>
+              <div className="sheet-row" data-section="reading">
                 <div>
                   <label>{label}</label>
                   <p className="sheet-hint">默认视图与工具栏样式</p>
@@ -707,6 +813,80 @@ export function SettingsSheet({ open, embedded = false, onClose, onSaved }: Sett
                   </select>
                 </div>
               </div>
+              {/* The four playback rows above are the app-wide defaults; a file type
+                  that has never chosen anything follows them. */}
+              <div className="sheet-row sheet-row-compact" data-section="reading">
+                <div>
+                  <label htmlFor={'nav-position-' + key}>翻页按钮位置</label>
+                </div>
+                <div className="sheet-actions">
+                  <select
+                    id={'nav-position-' + key}
+                    className="sheet-select"
+                    data-testid={'nav-position-' + key}
+                    value={binding?.navPosition ?? 'default'}
+                    disabled={busy || !binding}
+                    onChange={(e) => {
+                      const value = e.target.value
+                      setBinding({
+                        navPosition: value === 'default' ? undefined : value === 'bottom' ? 'bottom' : 'side'
+                      })
+                    }}
+                  >
+                    <option value="default">跟随默认</option>
+                    <option value="side">屏幕两侧</option>
+                    <option value="bottom">底栏</option>
+                  </select>
+                </div>
+              </div>
+              <OverrideAutoHideRow
+                id={'toolbar-auto-hide-' + key}
+                label="底栏自动隐藏"
+                value={binding?.toolbarAutoHide}
+                fallback={settings?.toolbarAutoHide ?? DEFAULT_TOOLBAR_AUTO_HIDE}
+                disabled={busy || !binding}
+                onChange={(next) => setBinding({ toolbarAutoHide: next })}
+              />
+              {(() => {
+                const sideValue = binding?.sideNavAutoHide
+                const sideFallback = settings?.sideNavAutoHide ?? DEFAULT_SIDE_NAV_AUTO_HIDE
+                const sideApplicable = (binding?.navPosition ?? settings?.navButtonPosition ?? DEFAULT_NAV_POSITION) !== 'bottom'
+                return sideApplicable ? (
+                  <OverrideAutoHideRow
+                    id={'side-nav-auto-hide-' + key}
+                    label="侧边翻页按钮自动隐藏"
+                    value={sideValue}
+                    fallback={sideFallback}
+                    disabled={busy || !binding}
+                    onChange={(next) => setBinding({ sideNavAutoHide: next })}
+                  />
+                ) : null
+              })()}
+              <div className="sheet-row sheet-row-compact" data-section="reading">
+                <div>
+                  <label htmlFor={'keep-toolbar-' + key}>写字时底栏常驻</label>
+                </div>
+                <div className="sheet-actions">
+                  <select
+                    id={'keep-toolbar-' + key}
+                    className="sheet-select"
+                    data-testid={'keep-toolbar-' + key}
+                    value={binding?.keepToolbarInInkMode === undefined ? 'default' : binding.keepToolbarInInkMode ? 'yes' : 'no'}
+                    disabled={busy || !binding}
+                    onChange={(e) =>
+                      setBinding({
+                        keepToolbarInInkMode:
+                          e.target.value === 'default' ? undefined : e.target.value === 'yes'
+                      })
+                    }
+                  >
+                    <option value="default">跟随默认</option>
+                    <option value="yes">常驻</option>
+                    <option value="no">跟随隐藏</option>
+                  </select>
+                </div>
+              </div>
+              </Fragment>
             )
           })}
 

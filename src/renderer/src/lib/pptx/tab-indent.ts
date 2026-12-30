@@ -22,7 +22,7 @@ export function applyHangingTabIndents(root: HTMLElement): void {
     // The library writes text-indent inline; only fall back to computed style when it did
     // not, so a repaint does not force a style recalc for every paragraph on the page.
     const indent = Number.parseFloat(line.style.textIndent || getComputedStyle(line).textIndent)
-    if (!(indent < -0.5)) continue
+    const hanging = indent < -0.5
 
     const rows = Array.from(line.querySelectorAll<HTMLElement>('[data-rpv-tab-row]'))
     if (rows.length > 0) {
@@ -38,17 +38,31 @@ export function applyHangingTabIndents(root: HTMLElement): void {
         // the authored stop; rebuilding either row's columns would move its text to the
         // wrong place, so leave them on the explicit layout.
         if (cells[1].style.gridColumn !== '2') continue
-        // A zero-width first column plus zero text-indent puts both the first line and
-        // any wrapped continuation at the paragraph's hanging margin. Keeping a
-        // non-zero first column would leave continuation lines one indent to the right,
-        // because CSS text-indent only shifts the first line of the cell.
-        row.style.gridTemplateColumns = '0px minmax(0, 1fr)'
-        cells[1].style.textIndent = '0px'
+        if (hanging) {
+          // A zero-width first column plus zero text-indent puts both the first line and
+          // any wrapped continuation at the paragraph's hanging margin. Keeping a
+          // non-zero first column would leave continuation lines one indent to the right,
+          // because CSS text-indent only shifts the first line of the cell.
+          row.style.gridTemplateColumns = '0px minmax(0, 1fr)'
+          cells[1].style.textIndent = '0px'
+        } else {
+          // No hanging indent: PowerPoint advances only the line that carries the tab to
+          // the explicit stop; a wrapped continuation starts at the paragraph's left
+          // margin. The grid column would park every continuation under the stop, which
+          // ran the answer's second line on page 54 of 第6课时 into the question's
+          // "（答出2点即可）。" text. Keep the stop as a first-line indent instead.
+          const stop = /^([\d.]+)px\b/.exec(row.style.gridTemplateColumns)
+          const px = stop ? Number.parseFloat(stop[1]) : Number.NaN
+          if (!(px > 0)) continue
+          row.style.gridTemplateColumns = '0px minmax(0, 1fr)'
+          cells[1].style.textIndent = px + 'px'
+        }
         row.dataset.luocastHangingTab = 'fixed'
       }
       continue
     }
 
+    if (!hanging) continue
     // A leading tab with no explicit tab list is plain text: the browser's tab advance is
     // not the hanging stop either. A zero tab-size plus zero text-indent puts the run at
     // the paragraph's left margin. Only one leading tab is handled; later tabs are layout.

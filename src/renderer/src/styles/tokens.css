@@ -12,6 +12,11 @@
   --bg-panel-soft: #fafafa;
   --bg-stage: #eef2f7;
   --bg-playback: #000000;
+  /* Chrome surfaces the window header, tab strip and their hover feedback paint with.
+     They were referenced as var(--bg-chrome) and var(--bg-hover) but defined nowhere,
+     so the strip fell back to transparent and hover never showed. */
+  --bg-chrome: var(--bg-app);
+  --bg-hover: rgba(17, 24, 39, 0.06);
 
   --text-strong: #172033;
   --text: #39465d;

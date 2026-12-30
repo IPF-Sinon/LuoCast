@@ -59,12 +59,12 @@ export function TabBar({
   onViewMode,
   draggable = true
 }: TabBarProps) {
-  const [closing, setClosing] = useState<string | null>(null)
+  const [closing, setClosing] = useState<ReadonlySet<string>>(new Set())
   const [indicator, setIndicator] = useState<{ left: number; width: number } | null>(null)
   const scrollRef = useRef<HTMLDivElement | null>(null)
-  const timer = useRef<number | null>(null)
+  const timers = useRef(new Map<string, number>())
   useEffect(() => () => {
-    if (timer.current !== null) window.clearTimeout(timer.current)
+    for (const timeout of timers.current.values()) window.clearTimeout(timeout)
   }, [])
   useLayoutEffect(() => {
     const scroller = scrollRef.current
@@ -94,14 +94,29 @@ export function TabBar({
     }
   }, [activeTabId, tabs.length, closing])
 
+  // Switching tabs from the keyboard or the tray can move the active tab outside the
+  // visible strip. 'nearest' leaves the scroll position alone while it is in view.
+  useEffect(() => {
+    const scroller = scrollRef.current
+    if (!scroller || !activeTabId) return
+    scroller
+      .querySelector<HTMLElement>('[data-testid="tab-' + activeTabId + '"]')
+      ?.scrollIntoView({ block: 'nearest', inline: 'nearest' })
+  }, [activeTabId])
+
   const closeAnimated = (tabId: string): void => {
-    if (closing) return
-    setClosing(tabId)
-    timer.current = window.setTimeout(() => {
-      timer.current = null
-      setClosing(null)
+    if (closing.has(tabId)) return
+    setClosing((previous) => new Set(previous).add(tabId))
+    const timeout = window.setTimeout(() => {
+      timers.current.delete(tabId)
+      setClosing((previous) => {
+        const next = new Set(previous)
+        next.delete(tabId)
+        return next
+      })
       onClose(tabId)
     }, 180)
+    timers.current.set(tabId, timeout)
   }
   return (
     <div
@@ -109,7 +124,17 @@ export function TabBar({
       data-testid="tabbar"
       data-tauri-drag-region={draggable ? '' : undefined}
     >
-      <div className="tabbar-scroll" ref={scrollRef}>
+      <div
+        className="tabbar-scroll"
+        ref={scrollRef}
+        role="tablist"
+        onWheel={(event) => {
+          const scroller = scrollRef.current
+          if (!scroller || scroller.scrollWidth <= scroller.clientWidth) return
+          if (Math.abs(event.deltaY) <= Math.abs(event.deltaX)) return
+          scroller.scrollLeft += event.deltaY
+        }}
+      >
         {indicator ? (
           <span
             className="tab-indicator"
@@ -123,7 +148,7 @@ export function TabBar({
             key={tab.tabId}
             className="tab"
             data-active={tab.tabId === activeTabId}
-            data-closing={closing === tab.tabId ? 'true' : undefined}
+            data-closing={closing.has(tab.tabId) ? 'true' : undefined}
             data-testid={'tab-' + tab.tabId}
             title={tab.filePath}
             onClick={() => onActivate(tab.tabId)}
@@ -131,7 +156,10 @@ export function TabBar({
             aria-selected={tab.tabId === activeTabId}
             tabIndex={0}
             onKeyDown={(event) => {
-              if (event.key === 'Enter' || event.key === ' ') onActivate(tab.tabId)
+              if (event.key === 'Enter' || event.key === ' ') {
+                event.preventDefault()
+                onActivate(tab.tabId)
+              }
             }}
           >
             <span className="tab-dot" data-state={statusOf(tab)} aria-hidden="true" />
