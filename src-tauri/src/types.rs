@@ -495,6 +495,19 @@ pub enum ToolbarStyle {
 pub struct CategoryBinding {
     pub view_mode: ViewMode,
     pub toolbar_style: ToolbarStyle,
+    /// Presentation chrome overrides, per file type. None follows the app-wide default.
+    #[serde(default)]
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub nav_position: Option<NavPosition>,
+    #[serde(default)]
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub toolbar_auto_hide: Option<AutoHideConfig>,
+    #[serde(default)]
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub side_nav_auto_hide: Option<AutoHideConfig>,
+    #[serde(default)]
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub keep_toolbar_in_ink_mode: Option<bool>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -515,18 +528,34 @@ impl Default for Bindings {
             ppt: CategoryBinding {
                 view_mode: ViewMode::Slide,
                 toolbar_style: ToolbarStyle::Bar,
+                nav_position: None,
+                toolbar_auto_hide: None,
+                side_nav_auto_hide: None,
+                keep_toolbar_in_ink_mode: None,
             },
             pdf: CategoryBinding {
                 view_mode: ViewMode::SingleColumn,
                 toolbar_style: ToolbarStyle::Fab,
+                nav_position: None,
+                toolbar_auto_hide: None,
+                side_nav_auto_hide: None,
+                keep_toolbar_in_ink_mode: None,
             },
             docx: CategoryBinding {
                 view_mode: ViewMode::SingleColumn,
                 toolbar_style: ToolbarStyle::Fab,
+                nav_position: None,
+                toolbar_auto_hide: None,
+                side_nav_auto_hide: None,
+                keep_toolbar_in_ink_mode: None,
             },
             xls: CategoryBinding {
                 view_mode: ViewMode::SingleColumn,
                 toolbar_style: ToolbarStyle::Fab,
+                nav_position: None,
+                toolbar_auto_hide: None,
+                side_nav_auto_hide: None,
+                keep_toolbar_in_ink_mode: None,
             },
         }
     }

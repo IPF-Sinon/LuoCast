@@ -511,6 +511,28 @@ fn parse_bindings(value: &serde_json::Value) -> crate::types::Bindings {
                 ..*slot
             };
         }
+        if let Some(v) = entry.get("navPosition").and_then(|v| v.as_str()) {
+            let parsed = match v {
+                "bottom" => Some(crate::types::NavPosition::Bottom),
+                "side" => Some(crate::types::NavPosition::Side),
+                // An unrecognised value is no override at all, so the app-wide default
+                // stands rather than the category pinning a value the user never chose.
+                _ => None,
+            };
+            slot.nav_position = parsed;
+        }
+        if let Some(v) = entry.get("toolbarAutoHide") {
+            slot.toolbar_auto_hide = Some(parse_auto_hide(
+                v,
+                crate::types::AutoHideConfig::delay(crate::types::AUTO_HIDE_DEFAULT_SECONDS),
+            ));
+        }
+        if let Some(v) = entry.get("sideNavAutoHide") {
+            slot.side_nav_auto_hide = Some(parse_auto_hide(v, crate::types::AutoHideConfig::never()));
+        }
+        if let Some(v) = entry.get("keepToolbarInInkMode").and_then(|v| v.as_bool()) {
+            slot.keep_toolbar_in_ink_mode = Some(v);
+        }
     }
     out
 }
