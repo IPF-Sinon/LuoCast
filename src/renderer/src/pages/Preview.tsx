@@ -610,14 +610,14 @@ export default function PreviewPage({ active = true }: { active?: boolean }) {
     const target = useAppStore.getState().tabs.find((t) => t.tabId === tabId)
     if (!target) return
     const baseline = inkBaseline.current.get(tabId) ?? []
-    if (target.deckId) {
-      try {
-        await platform().saveInk(target.deckId, baseline)
-      } catch {
-        throw new Error('批注保存失败')
-      }
-    }
     update(tabId, { ink: baseline, inkDirty: false })
+    if (target.deckId) {
+      await platform()
+        .saveInk(target.deckId, baseline)
+        .catch(() => {
+          // Nothing more can be done here, and the close must not hang on it.
+        })
+    }
   }, [update])
 
   const askPending = useCallback(

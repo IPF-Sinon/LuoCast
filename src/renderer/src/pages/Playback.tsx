@@ -1248,10 +1248,7 @@ export default function PlaybackPage() {
       keepElementScale: inkOnExit === 'discard' ? false : keepElementScale
     }
     void persistKeptTransforms(answer, strokes).then((failure) => {
-      if (failure) {
-        setToast('无法保存批注：' + failure)
-        return
-      }
+      if (failure) setToast('无法保存批注：' + failure)
       leaveNow()
     })
   }, [

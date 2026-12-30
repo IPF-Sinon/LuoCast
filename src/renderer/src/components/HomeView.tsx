@@ -347,16 +347,6 @@ export function HomeView({
         <button
           type="button"
           className="home-icon-button"
-          title="设置"
-          aria-label="设置"
-          data-testid="home-settings"
-          onClick={onOpenSettings}
-        >
-          <span aria-hidden="true">⚙</span>
-        </button>
-        <button
-          type="button"
-          className="home-icon-button"
           title="关于洛映"
           aria-label="关于洛映"
           data-testid="home-about"
