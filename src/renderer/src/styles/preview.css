@@ -511,10 +511,46 @@
   scrollbar-width: none;
   flex: 1;
   min-width: 0;
+  /* The strip fades at the sides where tabs are hidden. The widths are variables so
+     an edge with nothing hidden stays a hard edge instead of a permanent fade. */
+  --fade-left: 0px;
+  --fade-right: 0px;
+  mask-image: linear-gradient(
+    to right,
+    transparent 0,
+    #000 var(--fade-left),
+    #000 calc(100% - var(--fade-right)),
+    transparent 100%
+  );
+  -webkit-mask-image: linear-gradient(
+    to right,
+    transparent 0,
+    #000 var(--fade-left),
+    #000 calc(100% - var(--fade-right)),
+    transparent 100%
+  );
 }
 
 .tabbar-scroll::-webkit-scrollbar {
   display: none;
+}
+
+.tabbar-scroll[data-overflow-left='true'] {
+  --fade-left: 22px;
+}
+
+.tabbar-scroll[data-overflow-right='true'] {
+  --fade-right: 22px;
+}
+
+.tabbar-scroll[data-overflow-left='true'],
+.tabbar-scroll[data-overflow-right='true'] {
+  cursor: grab;
+}
+
+.tabbar-scroll[data-panning='true'] {
+  cursor: grabbing;
+  user-select: none;
 }
 
 .topbar-actions {
@@ -529,7 +565,6 @@
   align-items: center;
   gap: 6px;
   height: 28px;
-  flex-shrink: 0;
   padding: 0 6px 0 9px;
   border-radius: 7px;
   border: 1px solid transparent;
@@ -538,7 +573,10 @@
   font-size: 12.5px;
   white-space: nowrap;
   cursor: pointer;
-  flex: none;
+  /* Like a browser's tabs: each tab shrinks as more open, down to a readable minimum,
+     and only then does the strip scroll. */
+  flex: 0 1 auto;
+  min-width: 76px;
   max-width: 220px;
   transition: background 120ms ease, color 120ms ease;
 }
@@ -560,6 +598,7 @@
   text-overflow: ellipsis;
   white-space: nowrap;
   max-width: 140px;
+  flex: 0 1 auto;
 }
 
 .tab-dot {

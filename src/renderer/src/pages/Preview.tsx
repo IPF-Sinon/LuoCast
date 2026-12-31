@@ -3,6 +3,7 @@ import type { PointerEvent as ReactPointerEvent } from 'react'
 import { zh } from '@shared/strings.zh'
 import { categoryOf, formatLabel } from '@shared/formats'
 import { samePath, useAppStore } from '../store'
+import type { TabItem } from '../lib/tabs'
 import { loadPdf, preloadPdfjs, readFirstPageSize, readPageSizes } from '../lib/pdf'
 import { RenderQueue } from '../lib/render'
 import { loadReactPptxDeck, readRawDeck } from '../lib/pptx/deck'
@@ -259,9 +260,7 @@ export default function PreviewPage({ active = true }: { active?: boolean }) {
   const update = store.getState().updateTab
 
   /** Release whatever the given tab holds, in renderer and main. */
-  const releaseTab = useCallback(async (tabId: string): Promise<void> => {
-    const target = useAppStore.getState().tabs.find((t) => t.tabId === tabId)
-    if (!target) return
+  const releaseTarget = useCallback(async (target: TabItem): Promise<void> => {
     if (target.pdfDoc) {
       try {
         await target.pdfDoc.destroy()
@@ -270,6 +269,13 @@ export default function PreviewPage({ active = true }: { active?: boolean }) {
       }
     }
     if (target.deckId) {
+      // The release now runs after the tab has left the store. If the same file was
+      // reopened in the meantime, its tab already points at this deck id and the release
+      // must not tear down the fresh copy it just prepared.
+      const stillUsed = useAppStore
+        .getState()
+        .tabs.some((tab) => tab.tabId !== target.tabId && tab.deckId === target.deckId)
+      if (stillUsed) return
       // A prepared document is keyed by deck id, and the id is derived from the
       // file's path, size and mtime: closing the deck must drop the parsed copy, or
       // an edited file would be reopened from a stale parse.
@@ -278,6 +284,14 @@ export default function PreviewPage({ active = true }: { active?: boolean }) {
       await platform().closeDeck(target.deckId)
     }
   }, [])
+
+  const releaseTab = useCallback(
+    async (tabId: string): Promise<void> => {
+      const target = useAppStore.getState().tabs.find((t) => t.tabId === tabId)
+      if (target) await releaseTarget(target)
+    },
+    [releaseTarget]
+  )
 
   const mountPdf = useCallback(
     async (
@@ -709,11 +723,14 @@ export default function PreviewPage({ active = true }: { active?: boolean }) {
       const proceed = await drainPendingChanges('close-tab', tabId)
       if (!proceed) return
 
-      await releaseTab(tabId)
+      // Drop the tab from the store first so the neighbour becomes active on this frame.
+      // Awaiting the release used to hold the switch until the deck/PDF was torn down,
+      // which is what made closing a tab feel like a hitch.
       useAppStore.getState().closeTab(tabId)
       inkBaseline.current.delete(tabId)
+      void releaseTarget(target)
     },
-    [releaseTab, drainPendingChanges]
+    [releaseTarget, drainPendingChanges]
   )
 
   const pick = useCallback(async (category?: HomeCategory): Promise<void> => {
