@@ -232,7 +232,13 @@ const browserApi: PlatformApi = {
     path: 'browser://snapshot/' + request.pageIndex,
     bytes: request.pngBase64.length
   }),
-  recordRecentFile: async () => undefined,
+  recordRecentFile: async (path) => {
+    // The real IPC returns the updated list; returning undefined made the renderer's
+    // recent list undefined and crashed the next render that read recent.length.
+    const next = [path, ...settings.recentFiles.filter((item) => item !== path)].slice(0, 12)
+    settings = { ...settings, recentFiles: next }
+    return next
+  },
   getUpdateStatus: async () => ({ status: 'idle' }),
   checkForUpdates: async () => undefined,
   openUpdatePage: async () => undefined,

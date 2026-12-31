@@ -79,6 +79,12 @@ export function TabBar({
         return
       }
       setIndicator({ left: element.offsetLeft, width: element.offsetWidth })
+      const left = scroller.scrollLeft
+      const right = left + scroller.clientWidth
+      const elementRight = element.offsetLeft + element.offsetWidth
+      if (element.offsetLeft < left || elementRight > right) {
+        element.scrollIntoView({ block: 'nearest', inline: 'nearest' })
+      }
     }
     measure()
     const observer = typeof ResizeObserver !== 'undefined' ? new ResizeObserver(measure) : null
@@ -93,16 +99,6 @@ export function TabBar({
       window.removeEventListener('resize', measure)
     }
   }, [activeTabId, tabs.length, closing])
-
-  // Switching tabs from the keyboard or the tray can move the active tab outside the
-  // visible strip. 'nearest' leaves the scroll position alone while it is in view.
-  useEffect(() => {
-    const scroller = scrollRef.current
-    if (!scroller || !activeTabId) return
-    scroller
-      .querySelector<HTMLElement>('[data-testid="tab-' + activeTabId + '"]')
-      ?.scrollIntoView({ block: 'nearest', inline: 'nearest' })
-  }, [activeTabId])
 
   const closeAnimated = (tabId: string): void => {
     if (closing.has(tabId)) return

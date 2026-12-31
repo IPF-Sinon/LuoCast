@@ -45,4 +45,12 @@ describe('the settings sheet tabs', () => {
     expect(sheet).toContain("value={binding?.navPosition ?? 'default'}")
     expect(sheet).toContain('跟随默认')
   })
+
+  it('asks about an unsaved settings draft only where it is at risk', () => {
+    // 关闭别的无修改标签页不能被设置草稿挡住：只有退出应用、最小化关标签，或关掉的
+    // 就是设置标签本身时，才询问是否保存。
+    const preview = readSource('src/renderer/src/pages/Preview.tsx')
+    expect(preview).toContain("const asksAboutSettings = reason !== 'close-tab' || targetId === useAppStore.getState().tabs.find((t) => t.kind === 'settings')?.tabId")
+    expect(preview).toContain('if (asksAboutSettings && settingsDraftIsDirty())')
+  })
 })

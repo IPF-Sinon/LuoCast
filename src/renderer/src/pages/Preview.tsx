@@ -359,7 +359,10 @@ export default function PreviewPage({ active = true }: { active?: boolean }) {
         void platform()
           .recordRecentFile(opened)
           .then((list) => {
-            if (token === openTokens.current[tabId]) setRecent(list)
+            // A host that breaks the Promise<string[]> contract must not turn the recent
+            // list undefined: the next render reading recent.length would take the whole
+            // window down with it.
+            if (token === openTokens.current[tabId] && Array.isArray(list)) setRecent(list)
           })
           .catch(() => undefined)
       }
@@ -636,7 +639,12 @@ export default function PreviewPage({ active = true }: { active?: boolean }) {
       if (queueRunning.current) return false
       queueRunning.current = true
       try {
-        if (settingsDraftIsDirty()) {
+        // Closing one tab is about that tab: an unsaved settings draft is not the tab's
+        // loss to answer for, and prompting for it here blocks closing an untouched
+        // neighbour. The draft is asked about where it is actually at risk — app exit
+        // and the minimize-then-close path — not on every individual close.
+        const asksAboutSettings = reason !== 'close-tab' || targetId === useAppStore.getState().tabs.find((t) => t.kind === 'settings')?.tabId
+        if (asksAboutSettings && settingsDraftIsDirty()) {
           const decision = await askPending('是否保存未保存的设置项？', '有设置修改尚未写入磁盘。')
           if (decision === 'cancel') return false
           if (decision === 'save') {

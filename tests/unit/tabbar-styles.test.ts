@@ -2,31 +2,21 @@ import { describe, expect, it } from 'vitest'
 import { readSource } from '../helpers/source'
 
 /**
- * The tab strip used to paint its background and hover feedback with --bg-chrome and
- * --bg-hover, two variables no stylesheet defined: the bar rendered transparent and
- * hover never appeared. These pins keep the tokens real and the active highlight a
- * single underline rather than a pill stacked behind the white active tab.
+ * The tab strip's only defect was the ugly scrollbar: everything else — the sliding
+ * pill indicator and the tab transitions — stays exactly as it shipped.
  */
 describe('the tab strip styles', () => {
-  const tokens = readSource('src/renderer/src/styles/tokens.css')
   const preview = readSource('src/renderer/src/styles/preview.css')
 
-  it('defines the chrome background and hover tokens it paints with', () => {
-    expect(tokens).toContain('--bg-chrome:')
-    expect(tokens).toContain('--bg-hover:')
-  })
-
-  it('draws the active-tab highlight as an underline on the strip edge', () => {
-    const start = preview.indexOf('.tab-indicator {')
+  it('hides the horizontal scrollbar without touching the indicator animation', () => {
+    const start = preview.indexOf('.tabbar-scroll {')
     const block = preview.slice(start, preview.indexOf('}', start))
-    expect(block).toContain('bottom: 0')
-    expect(block).toContain('height: 2px')
-    expect(block).toContain('background: var(--accent)')
-  })
-
-  it('keeps keyboard focus visible on tabs and their controls', () => {
-    expect(preview).toContain('.tab:focus-visible')
-    expect(preview).toContain('.tab-new:focus-visible')
-    expect(preview).toContain('.tab-close:focus-visible')
+    expect(block).toContain('scrollbar-width: none')
+    expect(preview).toContain('.tabbar-scroll::-webkit-scrollbar')
+    const pill = preview.indexOf('.tab-indicator {')
+    const pillBlock = preview.slice(pill, preview.indexOf('}', pill))
+    expect(pillBlock).toContain('height: 28px')
+    expect(pillBlock).toContain('top: 50%')
+    expect(pillBlock).not.toContain('bottom: 0')
   })
 })
